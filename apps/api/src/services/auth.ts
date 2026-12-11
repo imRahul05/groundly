@@ -126,7 +126,14 @@ export async function verifyNeonAuthToken(
       name,
       authSource: 'neon',
     };
-  } catch {
+  } catch (err) {
+    const code =
+      err instanceof Error && 'code' in err
+        ? String((err as Error & { code?: string }).code)
+        : err instanceof Error
+          ? err.name
+          : 'UnknownError';
+    console.warn(`[auth] Neon JWT verification failed (${code})`);
     return null;
   }
 }
