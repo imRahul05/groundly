@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_TYPES } from '@verilens/shared';
 import {
   csvToMarkdownTable,
+  decidePdfLlamaParseRouting,
   htmlToMarkdown,
   validateUploadedFile,
 } from '../services/parser.js';
+import { mapWithConcurrency } from '../services/providers.js';
 import { chunkParsedPages } from '../services/chunker.js';
 
 describe('Parser and chunker edge cases', () => {
@@ -213,6 +215,78 @@ describe('Parser and chunker edge cases', () => {
       expect(page3Chunk).toBeDefined();
       expect(page3Chunk?.sectionPath).toBe('Commercial Terms > Confidentiality');
       expect(page3Chunk?.content).not.toContain('Late balances accrue simple interest');
+    });
+  });
+
+  describe('decidePdfLlamaParseRouting', () => {
+    it('fast-paths large digital PDFs (>20 pages with clean text) locally without LlamaParse', () => {
+      const extractedPages = Array.from({ length: 65 }, (_, idx) => ({
+        pageNumber: idx + 1,
+        markdown: 'Policy wording clause text with clear coverage limits and exclusions. '.repeat(25),
+      }));
+
+      const decision = decidePdfLlamaParseRouting({
+        totalPages: 65,
+        extractedPages,
+      });
+
+      expect(decision.useLlamaParse).toBe(false);
+      expect(decision.reason).toBe('large-digital-fast-path');
+      expect(decision.avgCharsPerPage).toBeGreaterThanOrEqual(120);
+    });
+
+    it('routes scanned or image-only PDFs to LlamaParse regardless of page count', () => {
+      const decision = decidePdfLlamaParseRouting({
+        totalPages: 45,
+        extractedPages: [{ pageNumber: 1, markdown: 'Cover' }],
+      });
+
+      expect(decision.useLlamaParse).toBe(true);
+      expect(decision.reason).toBe('scanned-or-sparse');
+      expect(decision.timeoutMs).toBe(40_000);
+    });
+
+    it('routes small-to-medium digital PDFs (<=20 pages) to LlamaParse with bounded timeout', () => {
+      const extractedPages = Array.from({ length: 12 }, (_, idx) => ({
+        pageNumber: idx + 1,
+        markdown: 'Detailed financial statement row values and notes. '.repeat(20),
+      }));
+
+      const decision = decidePdfLlamaParseRouting({
+        totalPages: 12,
+        extractedPages,
+      });
+
+      expect(decision.useLlamaParse).toBe(true);
+      expect(decision.reason).toBe('small-or-medium');
+      expect(decision.timeoutMs).toBe(22_000);
+    });
+  });
+
+  describe('mapWithConcurrency', () => {
+    it('preserves exact input order while bounding active workers', async () => {
+      const delays = [45, 5, 30, 10, 25, 1];
+      let active = 0;
+      let peakActive = 0;
+
+      const results = await mapWithConcurrency(delays, 3, async (delayMs, idx) => {
+        active++;
+        peakActive = Math.max(peakActive, active);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        active--;
+        return `item-${idx}`;
+      });
+
+      expect(peakActive).toBeLessThanOrEqual(3);
+      expect(peakActive).toBeGreaterThan(1);
+      expect(results).toEqual([
+        'item-0',
+        'item-1',
+        'item-2',
+        'item-3',
+        'item-4',
+        'item-5',
+      ]);
     });
   });
 });

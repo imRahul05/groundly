@@ -383,9 +383,63 @@ export function csvToMarkdownTable(csvText: string): string {
   return [normalizeRow(header), separator, ...bodyRows].join('\n');
 }
 
+export const LARGE_DIGITAL_PDF_PAGE_THRESHOLD = 20;
+export const SCANNED_PDF_MIN_CHARS_PER_PAGE = 120;
+const LLAMAPARSE_SCANNED_TIMEOUT_MS = 40_000;
+const LLAMAPARSE_STANDARD_TIMEOUT_MS = 22_000;
+
+export interface PdfRoutingDecision {
+  useLlamaParse: boolean;
+  reason: 'scanned-or-sparse' | 'small-or-medium' | 'large-digital-fast-path';
+  timeoutMs: number;
+  avgCharsPerPage: number;
+}
+
+export function decidePdfLlamaParseRouting(params: {
+  totalPages: number;
+  extractedPages: ParsedPage[];
+}): PdfRoutingDecision {
+  const { totalPages, extractedPages } = params;
+  const effectivePages = Math.max(totalPages, extractedPages.length, 1);
+  const totalChars = extractedPages.reduce(
+    (sum, page) => sum + page.markdown.length,
+    0
+  );
+  const avgCharsPerPage = Math.round(totalChars / effectivePages);
+
+  if (
+    extractedPages.length === 0 ||
+    avgCharsPerPage < SCANNED_PDF_MIN_CHARS_PER_PAGE
+  ) {
+    return {
+      useLlamaParse: true,
+      reason: 'scanned-or-sparse',
+      timeoutMs: LLAMAPARSE_SCANNED_TIMEOUT_MS,
+      avgCharsPerPage,
+    };
+  }
+
+  if (effectivePages > LARGE_DIGITAL_PDF_PAGE_THRESHOLD) {
+    return {
+      useLlamaParse: false,
+      reason: 'large-digital-fast-path',
+      timeoutMs: 0,
+      avgCharsPerPage,
+    };
+  }
+
+  return {
+    useLlamaParse: true,
+    reason: 'small-or-medium',
+    timeoutMs: LLAMAPARSE_STANDARD_TIMEOUT_MS,
+    avgCharsPerPage,
+  };
+}
+
 async function parseWithLlamaParse(
   filePath: string,
-  apiKey: string
+  apiKey: string,
+  timeoutMs: number = LLAMAPARSE_STANDARD_TIMEOUT_MS
 ): Promise<ParsedPage[]> {
   const client = new LlamaCloud({ apiKey });
 
@@ -397,8 +451,8 @@ async function parseWithLlamaParse(
       expand: ['markdown', 'text'],
     },
     {
-      pollingInterval: 1500,
-      timeout: 45_000,
+      pollingInterval: 1000,
+      timeout: timeoutMs,
     }
   );
 
@@ -427,21 +481,35 @@ async function parseWithLlamaParse(
   return pages;
 }
 
-async function parsePdfLocally(buffer: Buffer): Promise<ParsedPage[]> {
+interface LocalPdfResult {
+  pages: ParsedPage[];
+  totalPages: number;
+}
+
+function isPasswordProtectedPdfError(error: Error): boolean {
+  const detail = `${error.name} ${error.message}`;
+  return /password|encrypted|need a password|incorrect password/i.test(detail);
+}
+
+async function parsePdfLocally(buffer: Buffer): Promise<LocalPdfResult> {
   try {
     const pdf = await getDocumentProxy(new Uint8Array(buffer));
     const { text } = await extractText(pdf, { mergePages: false });
     const rawPages = Array.isArray(text) ? text : [text];
 
-    return rawPages
+    const pages = rawPages
       .map((pageText, index) => ({
         pageNumber: index + 1,
         markdown: pageText.trim(),
       }))
       .filter((page) => page.markdown.length > 0);
+
+    return {
+      pages,
+      totalPages: Math.max(rawPages.length, pages.length, 1),
+    };
   } catch (error) {
-    const detail = error instanceof Error ? `${error.name} ${error.message}` : '';
-    if (/password|encrypted|need a password|incorrect password/i.test(detail)) {
+    if (error instanceof Error && isPasswordProtectedPdfError(error)) {
       throw new Error(
         'This PDF is password-protected or encrypted. Remove the password and re-upload.'
       );
@@ -484,36 +552,39 @@ export async function parseDocumentFile(params: {
     };
   }
 
-  // Use LlamaParse for complex PDFs / DOCX when user or server provides a LlamaCloud key
+  // Use LlamaParse for scanned PDFs and small/medium complex PDFs/DOCX when available
   const llamaKey = await resolveProviderKey(
     userId,
     KEY_PROVIDERS.LLAMAPARSE,
     sessionOverrides
   );
 
-  if (llamaKey && (ext === '.pdf' || ext === '.docx')) {
-    try {
-      const llamaPages = await withTempFile(buffer, ext, (tempFilePath) =>
-        parseWithLlamaParse(tempFilePath, llamaKey.apiKey)
-      );
-      if (llamaPages.length > 0) {
-        return {
-          pages: llamaPages,
-          parserUsed: 'llamaparse',
-          pageCount: llamaPages.length,
-          detectedMimeType: mimeType,
-        };
-      }
-    } catch (error) {
-      // Gracefully fall back to local parser if LlamaParse quota/network fails
-      console.warn(
-        'LlamaParse failed, falling back to local parser:',
-        error instanceof Error ? error.message : 'unknown error'
-      );
-    }
-  }
-
   if (ext === '.docx') {
+    if (llamaKey) {
+      try {
+        const llamaPages = await withTempFile(buffer, ext, (tempFilePath) =>
+          parseWithLlamaParse(
+            tempFilePath,
+            llamaKey.apiKey,
+            LLAMAPARSE_STANDARD_TIMEOUT_MS
+          )
+        );
+        if (llamaPages.length > 0) {
+          return {
+            pages: llamaPages,
+            parserUsed: 'llamaparse',
+            pageCount: llamaPages.length,
+            detectedMimeType: mimeType,
+          };
+        }
+      } catch (error) {
+        console.warn(
+          'LlamaParse failed for DOCX, falling back to local mammoth parser:',
+          error instanceof Error ? error.message : 'unknown error'
+        );
+      }
+    }
+
     const { value } = await mammoth.convertToHtml({ buffer });
     const markdown = htmlToMarkdown(value);
     return {
@@ -524,11 +595,71 @@ export async function parseDocumentFile(params: {
     };
   }
 
-  const localPages = await parsePdfLocally(buffer);
+  // For PDFs: extract locally first (~0.5-1.5s) to detect page count & text density.
+  // Large digital PDFs (>20 pages with clean text) skip remote LlamaParse to avoid
+  // multi-minute remote parsing bottlenecks, while scanned or <=20-page PDFs still
+  // get LlamaParse with instant fallback to the already-extracted local pages.
+  let localResult: LocalPdfResult | null = null;
+  let localError: Error | null = null;
+
+  try {
+    localResult = await parsePdfLocally(buffer);
+  } catch (error) {
+    localError =
+      error instanceof Error
+        ? error
+        : new Error(
+            'This PDF file appears corrupted or unreadable and could not be parsed.'
+          );
+    if (isPasswordProtectedPdfError(localError)) {
+      throw localError;
+    }
+  }
+
+  const routing = localResult
+    ? decidePdfLlamaParseRouting({
+        totalPages: localResult.totalPages,
+        extractedPages: localResult.pages,
+      })
+    : {
+        useLlamaParse: true,
+        reason: 'scanned-or-sparse' as const,
+        timeoutMs: LLAMAPARSE_SCANNED_TIMEOUT_MS,
+        avgCharsPerPage: 0,
+      };
+
+  if (llamaKey && routing.useLlamaParse) {
+    try {
+      const llamaPages = await withTempFile(buffer, ext, (tempFilePath) =>
+        parseWithLlamaParse(tempFilePath, llamaKey.apiKey, routing.timeoutMs)
+      );
+      if (llamaPages.length > 0) {
+        return {
+          pages: llamaPages,
+          parserUsed: 'llamaparse',
+          pageCount: llamaPages.length,
+          detectedMimeType: mimeType,
+        };
+      }
+    } catch (error) {
+      console.warn(
+        `LlamaParse failed (${routing.reason}), falling back to local PDF text:`,
+        error instanceof Error ? error.message : 'unknown error'
+      );
+    }
+  }
+
+  if (localError && !localResult) {
+    throw localError;
+  }
+
+  const pages = localResult?.pages ?? [];
+  const totalPages = localResult?.totalPages ?? Math.max(pages.length, 1);
+
   return {
-    pages: localPages,
+    pages,
     parserUsed: 'unpdf-local',
-    pageCount: Math.max(localPages.length, 1),
+    pageCount: totalPages,
     detectedMimeType: mimeType,
   };
 }

@@ -386,6 +386,37 @@ export async function resolveEmbeddingProvider(
   );
 }
 
+const EMBEDDING_BATCH_SIZE = 100;
+const EMBEDDING_BATCH_CONCURRENCY = 4;
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  async function runWorker(): Promise<void> {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex++;
+      const item = items[currentIndex];
+      if (item !== undefined) {
+        results[currentIndex] = await worker(item, currentIndex);
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: limit }, () => runWorker()));
+  return results;
+}
+
 export async function generateEmbeddingsBatch(
   userId: string,
   texts: string[],
@@ -408,35 +439,55 @@ export async function generateEmbeddingsBatch(
     { strictPreferred: Boolean(preferredProvider) }
   );
 
-  const batchSize = 50;
-  const allEmbeddings: number[][] = [];
+  const slices: string[][] = [];
+  for (let i = 0; i < texts.length; i += EMBEDDING_BATCH_SIZE) {
+    slices.push(texts.slice(i, i + EMBEDDING_BATCH_SIZE));
+  }
 
-  for (let i = 0; i < texts.length; i += batchSize) {
-    const slice = texts.slice(i, i + batchSize);
-    if (resolved.provider === LLM_PROVIDERS.GOOGLE) {
-      const google = createGoogleGenerativeAI({ apiKey: resolved.apiKey });
-      const { embeddings } = await withEmbeddingRetry(
-        () =>
-          embedMany({
-            model: google.embeddingModel(EMBEDDING_MODEL_IDS.GOOGLE),
-            values: slice,
-            ...(abortSignal ? { abortSignal } : {}),
-            providerOptions: {
-              google: {
-                outputDimensionality: EMBEDDING_DIMENSION,
-                taskType: 'RETRIEVAL_DOCUMENT',
+  const googleModel =
+    resolved.provider === LLM_PROVIDERS.GOOGLE
+      ? createGoogleGenerativeAI({ apiKey: resolved.apiKey }).embeddingModel(
+          EMBEDDING_MODEL_IDS.GOOGLE
+        )
+      : null;
+  const openaiModel =
+    resolved.provider === LLM_PROVIDERS.OPENAI
+      ? createOpenAI({ apiKey: resolved.apiKey }).embeddingModel(
+          EMBEDDING_MODEL_IDS.OPENAI
+        )
+      : null;
+
+  const batchEmbeddings = await mapWithConcurrency(
+    slices,
+    EMBEDDING_BATCH_CONCURRENCY,
+    async (slice) => {
+      if (googleModel) {
+        const { embeddings } = await withEmbeddingRetry(
+          () =>
+            embedMany({
+              model: googleModel,
+              values: slice,
+              ...(abortSignal ? { abortSignal } : {}),
+              providerOptions: {
+                google: {
+                  outputDimensionality: EMBEDDING_DIMENSION,
+                  taskType: 'RETRIEVAL_DOCUMENT',
+                },
               },
-            },
-          }),
-        abortSignal
-      );
-      allEmbeddings.push(...embeddings);
-    } else {
-      const openai = createOpenAI({ apiKey: resolved.apiKey });
+            }),
+          abortSignal
+        );
+        return embeddings;
+      }
+
+      if (!openaiModel) {
+        throw new Error('Failed to initialize embedding provider model.');
+      }
+
       const { embeddings } = await withEmbeddingRetry(
         () =>
           embedMany({
-            model: openai.embeddingModel(EMBEDDING_MODEL_IDS.OPENAI),
+            model: openaiModel,
             values: slice,
             ...(abortSignal ? { abortSignal } : {}),
             providerOptions: {
@@ -447,12 +498,12 @@ export async function generateEmbeddingsBatch(
           }),
         abortSignal
       );
-      allEmbeddings.push(...embeddings);
+      return embeddings;
     }
-  }
+  );
 
   return {
-    embeddings: allEmbeddings,
+    embeddings: batchEmbeddings.flat(),
     provider: resolved.provider,
     modelName: resolved.modelName,
   };
