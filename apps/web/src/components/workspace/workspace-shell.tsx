@@ -9,6 +9,7 @@ import {
   BookOpen,
   FileText,
   KeyRound,
+  Loader2,
   LogOut,
   Menu,
   RefreshCw,
@@ -65,7 +66,6 @@ import {
   useConversations,
 } from '@/hooks/use-conversations';
 import { useVoiceInput } from '@/hooks/use-voice-input';
-import { fetchConversationMessages } from '@/lib/api/conversations.api';
 import { buildSessionKeyHeaders } from '@/lib/session-keys';
 import { getNeonAuthBearerToken } from '@/lib/auth/client';
 
@@ -233,6 +233,9 @@ export function WorkspaceShell({
   const [activeConversationId, setActiveConversationId] = useState<
     string | null
   >(null);
+  const [loadingConversationId, setLoadingConversationId] = useState<
+    string | null
+  >(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [activeCitation, setActiveCitation] = useState<CitationItem | null>(
     null
@@ -245,6 +248,8 @@ export function WorkspaceShell({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const lastSubmittedPromptRef = useRef<string | null>(null);
+  const activeConversationIdRef = useRef<string | null>(null);
+  const activeLoadRequestRef = useRef(0);
 
   const vault = useKeys(true);
   const docs = useDocuments(true);
@@ -270,6 +275,7 @@ export function WorkspaceShell({
     transport,
     onData: (dataPart) => {
       if (dataPart.type === 'data-conversation') {
+        activeConversationIdRef.current = dataPart.data.id;
         setActiveConversationId(dataPart.data.id);
       }
     },
@@ -277,6 +283,9 @@ export function WorkspaceShell({
       lastSubmittedPromptRef.current = null;
       setLastFailedPrompt(null);
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
+      if (activeConversationIdRef.current) {
+        convs.invalidateConversationMessages(activeConversationIdRef.current);
+      }
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     },
     onError: (err) => {
@@ -435,6 +444,7 @@ export function WorkspaceShell({
     }
 
     chat.setMessages([]);
+    activeConversationIdRef.current = null;
     setActiveConversationId(null);
     handleSendPrompt(promptText, null);
   }
@@ -465,21 +475,60 @@ export function WorkspaceShell({
   }
 
   async function handleSelectConversation(convId: string) {
+    if (isStreaming) {
+      toast.info('Wait for the current response to finish before switching chats.');
+      return;
+    }
+
+    // Ignore redundant clicks on the already-loaded conversation or an in-flight load of the same chat
+    if (convId === loadingConversationId) {
+      return;
+    }
+    if (
+      convId === activeConversationId &&
+      loadingConversationId === null &&
+      chat.messages.length > 0
+    ) {
+      setIsMobileSidebarOpen(false);
+      return;
+    }
+
+    const requestId = ++activeLoadRequestRef.current;
+    const isCached = convs.hasFreshConversationCache(convId);
+
+    if (!isCached) {
+      setLoadingConversationId(convId);
+    }
+
     try {
-      const persisted = await fetchConversationMessages(convId);
+      const persisted = await convs.loadConversationMessages(convId);
+      if (requestId !== activeLoadRequestRef.current) {
+        return;
+      }
+      activeConversationIdRef.current = convId;
       setActiveConversationId(convId);
       setLastFailedPrompt(null);
       lastSubmittedPromptRef.current = null;
       chat.setMessages(mapPersistedToUiMessages(persisted));
       setIsMobileSidebarOpen(false);
     } catch (err) {
+      if (requestId !== activeLoadRequestRef.current) {
+        return;
+      }
       toast.error(
         err instanceof Error ? err.message : 'Could not load conversation'
       );
+    } finally {
+      if (requestId === activeLoadRequestRef.current) {
+        setLoadingConversationId(null);
+      }
     }
   }
 
   function handleNewConversation() {
+    activeLoadRequestRef.current += 1;
+    activeConversationIdRef.current = null;
+    setLoadingConversationId(null);
     setActiveConversationId(null);
     setLastFailedPrompt(null);
     lastSubmittedPromptRef.current = null;
@@ -542,6 +591,7 @@ export function WorkspaceShell({
       documents={docs.documents}
       conversations={convs.conversations}
       activeConversationId={activeConversationId}
+      loadingConversationId={loadingConversationId}
       selectedDocumentIds={selectedDocIds}
       onToggleSelectDocument={handleToggleSelectDocument}
       onUploadFile={async (params) => docs.uploadMutation.mutateAsync(params)}
@@ -693,7 +743,29 @@ export function WorkspaceShell({
 
           <ScrollArea className="flex-1">
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
-              {chat.messages.length === 0 ? (
+              {loadingConversationId !== null ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="space-y-4 py-6"
+                >
+                  <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Fetching conversation messages…</span>
+                  </div>
+                  <div className="flex justify-end">
+                    <div className="h-10 w-64 max-w-[75%] animate-pulse rounded-2xl bg-muted/80" />
+                  </div>
+                  <div className="space-y-3 rounded-2xl border border-border/60 bg-card/70 p-5">
+                    <div className="h-3.5 w-44 animate-pulse rounded bg-muted" />
+                    <div className="space-y-2 pt-1">
+                      <div className="h-3.5 w-full animate-pulse rounded bg-muted/80" />
+                      <div className="h-3.5 w-11/12 animate-pulse rounded bg-muted/80" />
+                      <div className="h-3.5 w-4/5 animate-pulse rounded bg-muted/70" />
+                    </div>
+                  </div>
+                </div>
+              ) : chat.messages.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-14 text-center space-y-5">
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
                     <Sparkles className="h-5 w-5 text-foreground/80" />

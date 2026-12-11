@@ -41,6 +41,7 @@ interface DocumentSidebarProps {
   documents: DocumentItem[];
   conversations: ConversationSummary[];
   activeConversationId: string | null;
+  loadingConversationId?: string | null;
   selectedDocumentIds: string[];
   onToggleSelectDocument: (documentId: string) => void;
   onUploadFile: (params: { file: File; targetDocumentId?: string }) => Promise<{
@@ -72,6 +73,7 @@ export function DocumentSidebar({
   documents,
   conversations,
   activeConversationId,
+  loadingConversationId = null,
   selectedDocumentIds,
   onToggleSelectDocument,
   onUploadFile,
@@ -436,26 +438,33 @@ export function DocumentSidebar({
             <div className="space-y-1.5">
               {conversations.map((conv) => {
                 const isActive = conv.id === activeConversationId;
+                const isLoadingThis = conv.id === loadingConversationId;
                 return (
                   <div
                     key={conv.id}
+                    aria-busy={isLoadingThis}
                     className={`group flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors ${
-                      isActive
+                      isActive || isLoadingThis
                         ? 'border-foreground/30 bg-card font-medium'
                         : 'border-transparent hover:bg-card/70'
                     }`}
                   >
                     <button
                       type="button"
+                      disabled={isLoadingThis}
                       onClick={() => onSelectConversation(conv.id)}
-                      className="flex-1 truncate text-left"
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left disabled:cursor-wait"
                     >
-                      {conv.title}
+                      {isLoadingThis && (
+                        <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
+                      )}
+                      <span className="truncate">{conv.title}</span>
                     </button>
                     <button
                       type="button"
+                      disabled={isLoadingThis}
                       onClick={() => void onDeleteConversation(conv.id)}
-                      className="opacity-0 group-hover:opacity-100 rounded p-1 text-muted-foreground hover:text-destructive"
+                      className="cursor-pointer opacity-0 group-hover:opacity-100 rounded p-1 text-muted-foreground hover:text-destructive disabled:pointer-events-none"
                       aria-label="Delete conversation"
                     >
                       <Trash2 className="h-3 w-3" />
