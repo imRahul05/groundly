@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   BookOpen,
+  ChevronDown,
   FileText,
   KeyRound,
   Loader2,
@@ -47,7 +48,6 @@ import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { TracePanel } from '@/components/ai-elements/trace';
 import { ReasoningBlock } from '@/components/ai-elements/reasoning';
 import { CitedMarkdown } from '@/components/ai-elements/inline-citation';
-import { ContextMeter } from '@/components/ai-elements/context-meter';
 import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { CheckpointDivider } from '@/components/ai-elements/checkpoint';
 import {
@@ -187,6 +187,20 @@ function extractMessageView(msg: VeriLensUIMessage): ExtractedMessageView {
   };
 }
 
+function extractConversationDocumentIds(
+  persisted: PersistedMessage[]
+): string[] {
+  const seen = new Set<string>();
+  for (const msg of persisted) {
+    for (const citation of msg.citations) {
+      if (citation.documentId) {
+        seen.add(citation.documentId);
+      }
+    }
+  }
+  return Array.from(seen);
+}
+
 function mapPersistedToUiMessages(
   persisted: PersistedMessage[]
 ): VeriLensUIMessage[] {
@@ -244,6 +258,9 @@ export function WorkspaceShell({
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [lastFailedPrompt, setLastFailedPrompt] =
     useState<FailedTurnState | null>(null);
+  const [expandedCitationsIds, setExpandedCitationsIds] = useState<string[]>(
+    []
+  );
   const [expandedUncitedIds, setExpandedUncitedIds] = useState<string[]>([]);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -466,6 +483,14 @@ export function WorkspaceShell({
     handleSendPrompt(promptToRetry);
   }
 
+  function handleToggleCitations(messageId: string) {
+    setExpandedCitationsIds((prev) =>
+      prev.includes(messageId)
+        ? prev.filter((id) => id !== messageId)
+        : [...prev, messageId]
+    );
+  }
+
   function handleToggleUncited(messageId: string) {
     setExpandedUncitedIds((prev) =>
       prev.includes(messageId)
@@ -510,6 +535,19 @@ export function WorkspaceShell({
       setLastFailedPrompt(null);
       lastSubmittedPromptRef.current = null;
       chat.setMessages(mapPersistedToUiMessages(persisted));
+
+      const referencedDocIds = extractConversationDocumentIds(persisted);
+      if (referencedDocIds.length > 0) {
+        const availableIds = new Set(docs.documents.map((d) => d.id));
+        const nextSelected =
+          availableIds.size > 0
+            ? referencedDocIds.filter((id) => availableIds.has(id))
+            : referencedDocIds;
+        if (nextSelected.length > 0) {
+          setSelectedDocIds(nextSelected);
+        }
+      }
+
       setIsMobileSidebarOpen(false);
     } catch (err) {
       if (requestId !== activeLoadRequestRef.current) {
@@ -619,37 +657,37 @@ export function WorkspaceShell({
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-border/70 bg-background/95 px-3 sm:px-5">
-        <div className="flex items-center gap-2.5">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/95 px-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2">
           <Button
             type="button"
             variant="ghost"
             size="icon"
             onClick={() => setIsMobileSidebarOpen(true)}
-            className="h-8 w-8 lg:hidden"
+            className="h-8 w-8 shrink-0 lg:hidden"
             aria-label="Open documents sidebar"
           >
             <Menu className="h-4 w-4" />
           </Button>
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-foreground text-background font-mono text-sm font-bold">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-foreground text-background font-mono text-sm font-bold">
             G
           </div>
-          <span className="text-sm font-semibold tracking-tight">Groundly</span>
+          <span className="truncate text-sm font-semibold tracking-tight">
+            Groundly
+          </span>
           <Badge
             variant="outline"
-            className="hidden sm:inline-flex font-mono text-[10px] font-normal"
+            className="hidden sm:inline-flex shrink-0 font-mono text-[10px] font-normal"
           >
             {docs.documents.filter((d) => d.activeVersion).length} active docs
           </Badge>
         </div>
 
-        <div className="flex items-center gap-2">
-          <ContextMeter usage={latestUsage} />
-
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setIsVaultOpen(true)}
-            className={`group inline-flex h-8 items-center gap-2 rounded-full border px-2.5 sm:px-3 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+            className={`group inline-flex h-8 items-center gap-1.5 sm:gap-2 rounded-full border px-2 sm:px-3 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
               hasAnyLlmKey
                 ? 'border-border/85 bg-muted/45 text-foreground hover:border-foreground/30 hover:bg-muted'
                 : 'border-amber-500/50 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
@@ -682,7 +720,7 @@ export function WorkspaceShell({
             variant="ghost"
             size="icon"
             onClick={() => void handleDeleteAccountClick()}
-            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
             title="Permanently delete account & all data"
             aria-label="Delete account"
           >
@@ -694,8 +732,9 @@ export function WorkspaceShell({
             variant="ghost"
             size="sm"
             onClick={() => void onLogout()}
-            className="h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            className="h-8 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
             title={user.email}
+            aria-label="Sign out"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Sign out</span>
@@ -704,8 +743,10 @@ export function WorkspaceShell({
       </header>
 
       {/* Main Split Workspace */}
-      <div className="flex flex-1 overflow-hidden">
-        <div className="hidden w-72 shrink-0 lg:block xl:w-80">{sidebarContent}</div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="hidden min-h-0 w-72 shrink-0 lg:block xl:w-80">
+          {sidebarContent}
+        </div>
 
         <Sheet
           open={isMobileSidebarOpen}
@@ -718,7 +759,7 @@ export function WorkspaceShell({
         </Sheet>
 
         {/* Chat Canvas */}
-        <main className="flex flex-1 flex-col overflow-hidden">
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {!hasAnyLlmKey && (
             <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
               <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
@@ -741,7 +782,7 @@ export function WorkspaceShell({
             </div>
           )}
 
-          <ScrollArea className="flex-1">
+          <ScrollArea className="min-h-0 flex-1">
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
               {loadingConversationId !== null ? (
                 <div
@@ -827,6 +868,9 @@ export function WorkspaceShell({
                           !view.verification?.citedIndices.includes(c.index)
                       )
                     : [];
+                  const isCitationsExpanded = expandedCitationsIds.includes(
+                    msg.id
+                  );
                   const isUncitedExpanded = expandedUncitedIds.includes(msg.id);
                   const checkpointTargetId =
                     view.persistedAssistantId ?? msg.id;
@@ -875,92 +919,126 @@ export function WorkspaceShell({
                             {(view.citations.length > 0 ||
                               isAbstained ||
                               verificationNotice !== null) && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {isAbstained ? (
-                                    <Badge
-                                      variant="outline"
-                                      className="gap-1 border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-400"
-                                    >
-                                      <ShieldAlert className="h-3 w-3" />
-                                      Abstained — insufficient source evidence
-                                    </Badge>
-                                  ) : (
-                                    <>
-                                      {citedSources.map((c) => (
+                              <div className="space-y-2.5 border-t border-border/60 pt-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {isAbstained ? (
+                                      <Badge
+                                        variant="outline"
+                                        className="gap-1 border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-400"
+                                      >
+                                        <ShieldAlert className="h-3 w-3" />
+                                        Abstained — insufficient source evidence
+                                      </Badge>
+                                    ) : (
+                                      (citedSources.length > 0 ||
+                                        uncitedSources.length > 0) && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleToggleCitations(msg.id)
+                                          }
+                                          aria-expanded={isCitationsExpanded}
+                                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 font-mono text-[10.5px] font-medium text-foreground/85 transition-colors hover:border-foreground/35 hover:bg-muted"
+                                        >
+                                          <FileText className="h-3 w-3 text-muted-foreground" />
+                                          <span>
+                                            {citedSources.length > 0
+                                              ? `${citedSources.length} ${
+                                                  citedSources.length === 1
+                                                    ? 'citation'
+                                                    : 'citations'
+                                                }`
+                                              : `${uncitedSources.length} retrieved`}
+                                          </span>
+                                          <ChevronDown
+                                            className={`h-3 w-3 text-muted-foreground transition-transform duration-200 ${
+                                              isCitationsExpanded
+                                                ? 'rotate-180'
+                                                : 'rotate-0'
+                                            }`}
+                                          />
+                                        </button>
+                                      )
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {verificationNotice && (
+                                      <Badge
+                                        variant="outline"
+                                        title={verificationNotice.title}
+                                        className="gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-400"
+                                      >
+                                        <AlertTriangle className="h-3 w-3" />
+                                        {verificationNotice.label}
+                                      </Badge>
+                                    )}
+
+                                    {view.confidence && !isAbstained && (
+                                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
+                                        <ShieldCheck className="h-3 w-3" />
+                                        {view.confidence} grounding
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {!isAbstained && isCitationsExpanded && (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    {citedSources.map((c) => (
+                                      <button
+                                        key={c.chunkId}
+                                        type="button"
+                                        onClick={() => setActiveCitation(c)}
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
+                                      >
+                                        <span className="font-semibold">
+                                          [{c.index}]
+                                        </span>
+                                        <span className="max-w-36 truncate">
+                                          {c.documentTitle}
+                                        </span>
+                                        <span className="text-muted-foreground">
+                                          v{c.versionNumber}·p.{c.pageNumber}
+                                        </span>
+                                      </button>
+                                    ))}
+
+                                    {uncitedSources.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleToggleUncited(msg.id)
+                                        }
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                                        title="Retrieved context passages not explicitly cited in this answer"
+                                      >
+                                        {isUncitedExpanded
+                                          ? 'Hide retrieved'
+                                          : `+${uncitedSources.length} retrieved`}
+                                      </button>
+                                    )}
+
+                                    {isUncitedExpanded &&
+                                      uncitedSources.map((c) => (
                                         <button
                                           key={c.chunkId}
                                           type="button"
                                           onClick={() => setActiveCitation(c)}
-                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
+                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/20 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
                                         >
-                                          <span className="font-semibold">
-                                            [{c.index}]
-                                          </span>
-                                          <span className="max-w-32 truncate">
+                                          <span>[{c.index}]</span>
+                                          <span className="max-w-36 truncate">
                                             {c.documentTitle}
                                           </span>
-                                          <span className="text-muted-foreground">
+                                          <span>
                                             v{c.versionNumber}·p.{c.pageNumber}
                                           </span>
                                         </button>
                                       ))}
-
-                                      {uncitedSources.length > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleToggleUncited(msg.id)
-                                          }
-                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-                                          title="Retrieved context passages not explicitly cited in this answer"
-                                        >
-                                          {isUncitedExpanded
-                                            ? 'Hide retrieved'
-                                            : `+${uncitedSources.length} retrieved`}
-                                        </button>
-                                      )}
-
-                                      {isUncitedExpanded &&
-                                        uncitedSources.map((c) => (
-                                          <button
-                                            key={c.chunkId}
-                                            type="button"
-                                            onClick={() => setActiveCitation(c)}
-                                            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/20 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-                                          >
-                                            <span>[{c.index}]</span>
-                                            <span className="max-w-32 truncate">
-                                              {c.documentTitle}
-                                            </span>
-                                            <span>
-                                              v{c.versionNumber}·p.{c.pageNumber}
-                                            </span>
-                                          </button>
-                                        ))}
-                                    </>
-                                  )}
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-2">
-                                  {verificationNotice && (
-                                    <Badge
-                                      variant="outline"
-                                      title={verificationNotice.title}
-                                      className="gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-400"
-                                    >
-                                      <AlertTriangle className="h-3 w-3" />
-                                      {verificationNotice.label}
-                                    </Badge>
-                                  )}
-
-                                  {view.confidence && !isAbstained && (
-                                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
-                                      <ShieldCheck className="h-3 w-3" />
-                                      {view.confidence} grounding
-                                    </span>
-                                  )}
-                                </div>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1001,12 +1079,7 @@ export function WorkspaceShell({
                                     }}
                                   >
                                     <BookOpen className="h-3.5 w-3.5" />
-                                    <span>
-                                      {citedSources.length}{' '}
-                                      {citedSources.length === 1
-                                        ? 'source'
-                                        : 'sources'}
-                                    </span>
+                                    <span>Inspect sources</span>
                                   </MessageAction>
                                 )}
                               </MessageActions>
@@ -1092,6 +1165,7 @@ export function WorkspaceShell({
                 audioLevels={voice.audioLevels}
                 hasDeepgramKey={hasDeepgramKey}
                 onToggleVoice={() => void voice.toggleRecording()}
+                contextUsage={latestUsage}
               />
             </div>
           </div>

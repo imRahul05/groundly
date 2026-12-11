@@ -227,7 +227,7 @@ export function DocumentSidebar({
 
         <TabsContent
           value="documents"
-          className="mt-0 flex flex-1 flex-col overflow-hidden"
+          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <div className="p-3">
             <div
@@ -419,7 +419,7 @@ export function DocumentSidebar({
 
         <TabsContent
           value="chats"
-          className="mt-0 flex flex-1 flex-col overflow-hidden"
+          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <div className="p-3">
             <Button

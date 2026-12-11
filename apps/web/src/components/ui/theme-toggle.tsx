@@ -4,26 +4,31 @@ import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useTheme } from 'next-themes';
 import { Monitor, Moon, Sun } from 'lucide-react';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 
 export const THEME_MODES = {
   LIGHT: 'light',
-  SYSTEM: 'system',
   DARK: 'dark',
+  SYSTEM: 'system',
 } as const;
 
 export type ThemeMode = (typeof THEME_MODES)[keyof typeof THEME_MODES];
 
-interface ThemeOptionItem {
-  value: ThemeMode;
-  label: string;
-  icon: typeof Sun;
-}
-
-const THEME_OPTIONS: readonly ThemeOptionItem[] = [
-  { value: THEME_MODES.LIGHT, label: 'Light', icon: Sun },
-  { value: THEME_MODES.SYSTEM, label: 'System', icon: Monitor },
-  { value: THEME_MODES.DARK, label: 'Dark', icon: Moon },
+const THEME_CYCLE: readonly ThemeMode[] = [
+  THEME_MODES.LIGHT,
+  THEME_MODES.DARK,
+  THEME_MODES.SYSTEM,
 ] as const;
+
+const THEME_META: Record<ThemeMode, { label: string; icon: typeof Sun }> = {
+  light: { label: 'Light', icon: Sun },
+  dark: { label: 'Dark', icon: Moon },
+  system: { label: 'System', icon: Monitor },
+};
 
 function subscribeNoop(): () => void {
   return () => undefined;
@@ -90,51 +95,44 @@ export function ThemeToggle() {
       ? theme
       : THEME_MODES.SYSTEM;
 
-  function handleSelectTheme(nextMode: ThemeMode) {
-    if (nextMode === activeTheme) {
-      return;
-    }
+  const currentIdx = THEME_CYCLE.indexOf(activeTheme);
+  const nextTheme: ThemeMode =
+    THEME_CYCLE[(currentIdx + 1) % THEME_CYCLE.length] ?? THEME_MODES.LIGHT;
 
+  const CurrentIcon = THEME_META[activeTheme].icon;
+  const currentLabel = THEME_META[activeTheme].label;
+  const nextLabel = THEME_META[nextTheme].label;
+
+  function handleCycleTheme() {
     const currentAppearance: 'light' | 'dark' =
       resolvedTheme === 'dark' ? 'dark' : 'light';
-    const nextAppearance = resolveEffectiveAppearance(nextMode);
+    const nextAppearance = resolveEffectiveAppearance(nextTheme);
 
     if (currentAppearance === nextAppearance) {
-      setTheme(nextMode);
+      setTheme(nextTheme);
       return;
     }
 
-    runDirectionalThemeTransition(nextAppearance, () => setTheme(nextMode));
+    runDirectionalThemeTransition(nextAppearance, () => setTheme(nextTheme));
   }
 
   return (
-    <div
-      role="group"
-      aria-label="Color theme"
-      className="inline-flex h-8 items-center gap-0.5 rounded-full border border-border/80 bg-muted/45 p-0.5"
-    >
-      {THEME_OPTIONS.map((option) => {
-        const Icon = option.icon;
-        const isSelected = isMounted && activeTheme === option.value;
-
-        return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
           <button
-            key={option.value}
             type="button"
-            onClick={() => handleSelectTheme(option.value)}
-            aria-label={`${option.label} theme`}
-            aria-pressed={isSelected}
-            title={`${option.label} theme`}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-              isSelected
-                ? 'bg-background text-foreground shadow-xs ring-1 ring-border/70'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            <Icon className="h-3.5 w-3.5" />
-          </button>
-        );
-      })}
-    </div>
+            onClick={handleCycleTheme}
+            aria-label={`Theme: ${currentLabel}. Click to switch to ${nextLabel}`}
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/80 bg-muted/45 text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          />
+        }
+      >
+        <CurrentIcon className="h-3.5 w-3.5" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={6}>
+        Theme: {currentLabel} · Click for {nextLabel}
+      </TooltipContent>
+    </Tooltip>
   );
 }

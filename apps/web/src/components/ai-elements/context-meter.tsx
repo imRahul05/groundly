@@ -11,9 +11,10 @@ import { Progress } from '@/components/ui/progress';
 
 interface ContextMeterProps {
   usage: TokenUsageMetrics | null;
+  compact?: boolean;
 }
 
-export function ContextMeter({ usage }: ContextMeterProps) {
+export function ContextMeter({ usage, compact = false }: ContextMeterProps) {
   if (!usage) {
     return null;
   }
@@ -27,15 +28,30 @@ export function ContextMeter({ usage }: ContextMeterProps) {
   return (
     <HoverCard>
       <HoverCardTrigger
-        delay={150}
+        delay={120}
+        closeDelay={120}
         render={
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-background px-2.5 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-          />
+          compact ? (
+            <button
+              type="button"
+              aria-label={`Context usage: ${usage.totalTokens.toLocaleString()} tokens (${ratio}%)`}
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            />
+          ) : (
+            <button
+              type="button"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-background px-2.5 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+            />
+          )
         }
       >
-        {usage.wasAbstained ? (
+        {compact ? (
+          usage.wasAbstained ? (
+            <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          ) : (
+            <Gauge className="h-4 w-4" />
+          )
+        ) : usage.wasAbstained ? (
           <>
             <ShieldCheck className="h-3 w-3 text-emerald-600" />
             <span>0 LLM tokens (abstained)</span>
@@ -49,17 +65,25 @@ export function ContextMeter({ usage }: ContextMeterProps) {
         )}
       </HoverCardTrigger>
 
-      <HoverCardContent align="end" className="w-64 space-y-2.5 p-3 text-xs">
-        <div className="flex items-center justify-between">
+      <HoverCardContent
+        side={compact ? 'top' : 'bottom'}
+        align="end"
+        sideOffset={8}
+        className="w-64 space-y-2.5 p-3 text-xs"
+      >
+        <div className="flex items-center justify-between gap-2">
           <span className="font-semibold text-foreground">
-            Token Efficiency Budget
+            Context Budget ({ratio}%)
           </span>
-          <span className="font-mono text-[10px] text-muted-foreground">
+          <span className="truncate font-mono text-[10px] text-muted-foreground">
             {usage.modelId}
           </span>
         </div>
 
-        <Progress value={Math.min(100, Math.max(ratio, usage.totalTokens > 0 ? 2 : 0))} className="h-1.5" />
+        <Progress
+          value={Math.min(100, Math.max(ratio, usage.totalTokens > 0 ? 2 : 0))}
+          className="h-1.5"
+        />
 
         <div className="space-y-1 font-mono text-[11px]">
           <MetricRow label="Context chunks" value={usage.contextChunkTokens} />
@@ -68,7 +92,7 @@ export function ContextMeter({ usage }: ContextMeterProps) {
           <MetricRow label="Output" value={usage.outputTokens} />
           <div className="flex items-center justify-between border-t border-border/60 pt-1 font-semibold text-foreground">
             <span>Total</span>
-            <span>{usage.totalTokens.toLocaleString()}</span>
+            <span>{usage.totalTokens.toLocaleString()} tok</span>
           </div>
         </div>
       </HoverCardContent>

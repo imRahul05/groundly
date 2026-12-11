@@ -13,6 +13,7 @@ import {
   type KeyProvider,
   type ModelId,
   type ReasoningEffort,
+  type TokenUsageMetrics,
 } from '@verilens/shared';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -24,6 +25,7 @@ import {
 } from '@/components/ui/tooltip';
 import type { VoiceMode } from '@/hooks/use-voice-input';
 import { ModelSelector, ReasoningSelector } from './model-selector';
+import { ContextMeter } from './context-meter';
 
 interface PromptInputProps {
   value: string;
@@ -46,6 +48,7 @@ interface PromptInputProps {
   audioLevels: number[];
   hasDeepgramKey: boolean;
   onToggleVoice: () => void;
+  contextUsage?: TokenUsageMetrics | null;
 }
 
 function formatTimer(seconds: number): string {
@@ -75,6 +78,7 @@ export function PromptInput({
   audioLevels,
   hasDeepgramKey,
   onToggleVoice,
+  contextUsage = null,
 }: PromptInputProps) {
   const activeModel = getModelById(modelId);
 
@@ -228,6 +232,8 @@ export function PromptInput({
               Refining…
             </span>
           )}
+
+          <ContextMeter usage={contextUsage} compact />
 
           <Tooltip>
             <TooltipTrigger
