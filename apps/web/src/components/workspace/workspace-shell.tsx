@@ -379,9 +379,9 @@ export function WorkspaceShell({
   );
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {/* Top Bar */}
-      <header className="flex h-13 shrink-0 items-center justify-between border-b border-border/70 bg-background/95 px-3 sm:px-5">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-border/70 bg-background/95 px-3 sm:px-5">
         <div className="flex items-center gap-2.5">
           <Button
             type="button"
@@ -449,7 +449,7 @@ export function WorkspaceShell({
 
       {/* Main Split Workspace */}
       <div className="flex flex-1 overflow-hidden">
-        <div className="hidden w-80 shrink-0 lg:block">{sidebarContent}</div>
+        <div className="hidden w-72 shrink-0 lg:block xl:w-80">{sidebarContent}</div>
 
         <Sheet
           open={isMobileSidebarOpen}
@@ -486,7 +486,7 @@ export function WorkspaceShell({
           )}
 
           <ScrollArea className="flex-1">
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
               {chat.messages.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-14 text-center space-y-5">
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
@@ -636,8 +636,8 @@ export function WorkspaceShell({
           </ScrollArea>
 
           {/* Bottom Composer */}
-          <div className="shrink-0 border-t border-border/70 bg-background/95 px-4 py-3 sm:px-6">
-            <div className="mx-auto max-w-3xl space-y-2">
+          <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
+            <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
               <PromptInput
                 value={input}
                 onChange={setInput}
