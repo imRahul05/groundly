@@ -78,18 +78,21 @@ webhooksRouter.post(
         getLlamaParseWebhookSecret()
       );
       if (!isSignatureValid) {
+        console.warn('[webhook:llamaparse] rejected: invalid LC-Signature');
         res.status(401).json({ error: 'Invalid webhook signature.' });
         return;
       }
 
       const token = verifyLlamaWebhookToken(tokenHeader);
       if (!token) {
+        console.warn('[webhook:llamaparse] rejected: invalid or expired webhook token');
         res.status(401).json({ error: 'Invalid or expired webhook token.' });
         return;
       }
 
       const payload = parseLlamaWebhookPayload(rawBody);
       if (!payload) {
+        console.warn('[webhook:llamaparse] rejected: malformed payload');
         res.status(400).json({ error: 'Malformed LlamaParse webhook payload.' });
         return;
       }
@@ -100,6 +103,9 @@ webhooksRouter.post(
         eventType: payload.eventType,
       });
 
+      console.info(
+        `[webhook:llamaparse] event=${payload.eventType} job=${payload.jobId} version=${token.versionId} outcome=${outcome.status}`
+      );
       res.status(200).json({ ok: true, status: outcome.status });
     } catch (err) {
       next(err);

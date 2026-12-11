@@ -429,6 +429,13 @@ function extractPagesFromLlamaResult(result: {
   return pages;
 }
 
+export type LlamaJobStatus =
+  | 'CANCELLED'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'PENDING'
+  | 'RUNNING';
+
 export async function submitLlamaParseWebhookJob(params: {
   buffer: Buffer;
   ext: string;
@@ -436,7 +443,7 @@ export async function submitLlamaParseWebhookJob(params: {
   webhookUrl: string;
   webhookSigningSecret: string;
   webhookToken: string;
-}): Promise<{ jobId: string }> {
+}): Promise<{ jobId: string; status: LlamaJobStatus }> {
   const {
     buffer,
     ext,
@@ -474,8 +481,17 @@ export async function submitLlamaParseWebhookJob(params: {
       throw new Error('LlamaParse did not return a job ID.');
     }
 
-    return { jobId: job.id };
+    return { jobId: job.id, status: job.status };
   });
+}
+
+export async function getLlamaParseJobStatus(
+  jobId: string,
+  apiKey: string
+): Promise<LlamaJobStatus> {
+  const client = new LlamaCloud({ apiKey });
+  const result = await client.parsing.get(jobId);
+  return result.job.status;
 }
 
 export async function fetchLlamaParseJobPages(

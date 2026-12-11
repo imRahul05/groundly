@@ -1,7 +1,18 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { waitUntil } from '@vercel/functions';
-import { and, desc, eq, gt, inArray, isNull, lt, ne, or } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+} from 'drizzle-orm';
 import { generateText } from 'ai';
 import { z } from 'zod';
 import {
@@ -32,6 +43,7 @@ import {
 } from '../db/schema.js';
 import {
   fetchLlamaParseJobPages,
+  getLlamaParseJobStatus,
   parseDocumentFile,
   parseDocumentLocally,
   submitLlamaParseWebhookJob,
@@ -52,6 +64,7 @@ import {
 import { resolveProviderKey, type SessionKeyOverrides } from './vault.js';
 
 const STALE_INGESTION_TIMEOUT_MS = 6 * 60 * 1000;
+const WEBHOOK_RECONCILE_DELAY_MS = 15_000;
 const ORIENTATION_TIMEOUT_MS = 8_000;
 
 const IN_PROGRESS_STATUSES = [
@@ -561,7 +574,7 @@ async function processDocumentVersion(params: {
           mimeType,
           preferredEmbeddingProvider,
         });
-        const { jobId } = await submitLlamaParseWebhookJob({
+        const { jobId, status: jobStatus } = await submitLlamaParseWebhookJob({
           buffer,
           ext,
           apiKey: llamaKey.apiKey,
@@ -569,6 +582,69 @@ async function processDocumentVersion(params: {
           webhookSigningSecret: getLlamaParseWebhookSecret(),
           webhookToken,
         });
+
+        // LlamaCloud caches identical PDFs and returns status="COMPLETED" immediately
+        // without firing a webhook. Handle immediate terminal states right away!
+        if (jobStatus === 'COMPLETED') {
+          const parseStart = Date.now();
+          let parsed: ParsedDocumentResult | null = null;
+          try {
+            const pages = await fetchLlamaParseJobPages(jobId, llamaKey.apiKey);
+            if (pages.length > 0) {
+              parsed = {
+                pages,
+                parserUsed: 'llamaparse',
+                pageCount: pages.length,
+                detectedMimeType: mimeType,
+              };
+            }
+          } catch (cacheFetchErr) {
+            console.warn(
+              `Failed fetching cached LlamaParse job ${jobId}, falling back to local parser:`,
+              cacheFetchErr instanceof Error ? cacheFetchErr.message : 'unknown error'
+            );
+          }
+
+          if (!parsed) {
+            parsed = await parseDocumentLocally({ buffer, ext, mimeType });
+          }
+
+          await finalizeParsedDocumentVersion({
+            userId,
+            documentId,
+            versionId,
+            title,
+            parsed,
+            preferredEmbeddingProvider,
+            sessionOverrides,
+            startedAt,
+            parseMs: Date.now() - parseStart,
+            mode: 'webhook',
+          });
+          return;
+        }
+
+        if (jobStatus === 'FAILED' || jobStatus === 'CANCELLED') {
+          const parseStart = Date.now();
+          const localParsed = await parseDocumentLocally({
+            buffer,
+            ext,
+            mimeType,
+          });
+          await finalizeParsedDocumentVersion({
+            userId,
+            documentId,
+            versionId,
+            title,
+            parsed: localParsed,
+            preferredEmbeddingProvider,
+            sessionOverrides,
+            startedAt,
+            parseMs: Date.now() - parseStart,
+            mode: 'webhook',
+          });
+          return;
+        }
 
         // Store llamaJobId only if the webhook hasn't already claimed & advanced this version
         await withTenantDb(userId, async (tx) => {
@@ -585,7 +661,7 @@ async function processDocumentVersion(params: {
         });
 
         console.info(
-          `[ingestion] submitted webhook job=${jobId} version=${versionId} submitMs=${Date.now() - startedAt}`
+          `[ingestion] submitted webhook job=${jobId} status=${jobStatus} version=${versionId} submitMs=${Date.now() - startedAt}`
         );
         return;
       } catch (webhookSubmitError) {
@@ -1166,6 +1242,124 @@ export async function initiateCommittedS3Upload(params: {
     forceNewVersion,
     sessionOverrides,
   });
+}
+
+export async function reconcilePendingLlamaWebhookJobs(
+  userId: string
+): Promise<number> {
+  const cutoff = new Date(Date.now() - WEBHOOK_RECONCILE_DELAY_MS);
+
+  const pending = await withTenantDb(userId, async (tx) => {
+    const rows = await tx
+      .select({
+        versionId: documentVersions.id,
+        documentId: documentVersions.documentId,
+        llamaJobId: documentVersions.llamaJobId,
+        canonicalFilename: documents.canonicalFilename,
+        mimeType: documents.mimeType,
+      })
+      .from(documentVersions)
+      .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+      .where(
+        and(
+          eq(documentVersions.userId, userId),
+          eq(documentVersions.status, DOCUMENT_STATUSES.PARSING),
+          isNotNull(documentVersions.llamaJobId),
+          lt(documentVersions.createdAt, cutoff)
+        )
+      )
+      .limit(3);
+
+    if (rows.length === 0) {
+      return { rows, preferredEmbeddingProvider: null as LlmProvider | null };
+    }
+
+    const existingEmb = await tx
+      .select({ embeddingProvider: documentVersions.embeddingProvider })
+      .from(documentVersions)
+      .where(
+        and(
+          eq(documentVersions.userId, userId),
+          eq(documentVersions.isActive, true)
+        )
+      )
+      .limit(1);
+
+    const embStr = existingEmb[0]?.embeddingProvider;
+    const preferredEmbeddingProvider: LlmProvider | null =
+      embStr === LLM_PROVIDERS.GOOGLE || embStr === LLM_PROVIDERS.OPENAI
+        ? embStr
+        : null;
+
+    return { rows, preferredEmbeddingProvider };
+  });
+
+  if (pending.rows.length === 0) {
+    return 0;
+  }
+
+  const llamaKey = await resolveProviderKey(userId, KEY_PROVIDERS.LLAMAPARSE);
+  if (!llamaKey) {
+    return 0;
+  }
+
+  let reconciledCount = 0;
+
+  for (const row of pending.rows) {
+    if (!row.llamaJobId) {
+      continue;
+    }
+    try {
+      const status = await getLlamaParseJobStatus(
+        row.llamaJobId,
+        llamaKey.apiKey
+      );
+      if (
+        status !== 'COMPLETED' &&
+        status !== 'FAILED' &&
+        status !== 'CANCELLED'
+      ) {
+        continue;
+      }
+
+      const rawExt = path.extname(row.canonicalFilename).toLowerCase();
+      const ext: '.pdf' | '.docx' = rawExt === '.docx' ? '.docx' : '.pdf';
+      const eventType =
+        status === 'COMPLETED'
+          ? 'parse.success'
+          : status === 'FAILED'
+            ? 'parse.error'
+            : 'parse.cancelled';
+
+      const outcome = await handleLlamaParseWebhookEvent({
+        token: {
+          userId,
+          documentId: row.documentId,
+          versionId: row.versionId,
+          ext,
+          mimeType: row.mimeType,
+          preferredEmbeddingProvider: pending.preferredEmbeddingProvider,
+          exp: Date.now() + 60_000,
+        },
+        jobId: row.llamaJobId,
+        eventType,
+      });
+
+      if (outcome.status === 'accepted') {
+        reconciledCount++;
+        console.info(
+          `[ingestion] reconciled pending webhook job=${row.llamaJobId} status=${status} version=${row.versionId}`
+        );
+      }
+    } catch (err) {
+      console.warn(
+        `[ingestion] reconcile check failed for job=${row.llamaJobId}:`,
+        err instanceof Error ? err.message : 'unknown error'
+      );
+    }
+  }
+
+  return reconciledCount;
 }
 
 export async function reapStaleIngestions(userId: string): Promise<number> {

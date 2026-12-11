@@ -29,6 +29,7 @@ import {
   initiateCommittedS3Upload,
   initiateDocumentUpload,
   reapStaleIngestions,
+  reconcilePendingLlamaWebhookJobs,
   retryDocumentVersion,
 } from '../services/ingestion.js';
 import {
@@ -93,6 +94,7 @@ function serializeVersion(
 
 documentsRouter.get('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
+  await reconcilePendingLlamaWebhookJobs(authReq.user.userId);
   await reapStaleIngestions(authReq.user.userId);
 
   const items: DocumentItem[] = await withTenantDb(

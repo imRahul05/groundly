@@ -14,17 +14,45 @@ import {
 
 export const DOCUMENTS_QUERY_KEY = ['documents'] as const;
 
-function hasInProgressDocument(docs: DocumentItem[] | undefined): boolean {
+function getInProgressPollIntervalMs(
+  docs: DocumentItem[] | undefined
+): number | false {
   if (!docs) return false;
-  return docs.some((doc) => {
-    const status = doc.latestVersion?.status;
-    return (
-      status === DOCUMENT_STATUSES.QUEUED ||
-      status === DOCUMENT_STATUSES.PARSING ||
-      status === DOCUMENT_STATUSES.CHUNKING ||
-      status === DOCUMENT_STATUSES.EMBEDDING
-    );
-  });
+
+  let oldestCreatedMs: number | null = null;
+  for (const doc of docs) {
+    const latest = doc.latestVersion;
+    if (!latest) continue;
+    const isInProgress =
+      latest.status === DOCUMENT_STATUSES.QUEUED ||
+      latest.status === DOCUMENT_STATUSES.PARSING ||
+      latest.status === DOCUMENT_STATUSES.CHUNKING ||
+      latest.status === DOCUMENT_STATUSES.EMBEDDING;
+    if (isInProgress) {
+      const createdMs = Date.parse(latest.createdAt);
+      if (Number.isFinite(createdMs)) {
+        oldestCreatedMs =
+          oldestCreatedMs === null
+            ? createdMs
+            : Math.min(oldestCreatedMs, createdMs);
+      } else if (oldestCreatedMs === null) {
+        oldestCreatedMs = Date.now();
+      }
+    }
+  }
+
+  if (oldestCreatedMs === null) {
+    return false;
+  }
+
+  const elapsedMs = Math.max(0, Date.now() - oldestCreatedMs);
+  if (elapsedMs < 15_000) return 3000;
+  if (elapsedMs < 45_000) return 5000;
+  return 8000;
+}
+
+function hasInProgressDocument(docs: DocumentItem[] | undefined): boolean {
+  return getInProgressPollIntervalMs(docs) !== false;
 }
 
 export function useDocuments(isAuthenticated: boolean) {
@@ -34,8 +62,7 @@ export function useDocuments(isAuthenticated: boolean) {
     queryKey: DOCUMENTS_QUERY_KEY,
     queryFn: fetchDocuments,
     enabled: isAuthenticated,
-    refetchInterval: (query) =>
-      hasInProgressDocument(query.state.data) ? 2000 : false,
+    refetchInterval: (query) => getInProgressPollIntervalMs(query.state.data),
   });
 
   const uploadMutation = useMutation({
