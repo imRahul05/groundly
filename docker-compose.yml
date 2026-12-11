@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: verilens-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: verilens
+      POSTGRES_PASSWORD: verilens_dev
+      POSTGRES_DB: verilens
+    ports:
+      - "5432:5432"
+    volumes:
+      - verilens_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U verilens -d verilens"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  verilens_pgdata:

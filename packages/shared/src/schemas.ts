@@ -1,0 +1,256 @@
+import { z } from 'zod';
+import {
+  CHUNK_TYPES,
+  CONFIDENCE_LEVELS,
+  DOCUMENT_STATUSES,
+  KEY_PROVIDERS,
+  LLM_PROVIDERS,
+  REASONING_EFFORTS,
+} from './constants.js';
+
+export const keyProviderSchema = z.enum([
+  KEY_PROVIDERS.GOOGLE,
+  KEY_PROVIDERS.OPENAI,
+  KEY_PROVIDERS.ANTHROPIC,
+  KEY_PROVIDERS.LLAMAPARSE,
+  KEY_PROVIDERS.DEEPGRAM,
+]);
+
+export const llmProviderSchema = z.enum([
+  LLM_PROVIDERS.GOOGLE,
+  LLM_PROVIDERS.OPENAI,
+  LLM_PROVIDERS.ANTHROPIC,
+]);
+
+export const reasoningEffortSchema = z.enum([
+  REASONING_EFFORTS.OFF,
+  REASONING_EFFORTS.LOW,
+  REASONING_EFFORTS.MEDIUM,
+  REASONING_EFFORTS.HIGH,
+]);
+
+export const documentStatusSchema = z.enum([
+  DOCUMENT_STATUSES.QUEUED,
+  DOCUMENT_STATUSES.PARSING,
+  DOCUMENT_STATUSES.CHUNKING,
+  DOCUMENT_STATUSES.EMBEDDING,
+  DOCUMENT_STATUSES.READY,
+  DOCUMENT_STATUSES.FAILED,
+]);
+
+export const chunkTypeSchema = z.enum([CHUNK_TYPES.TEXT, CHUNK_TYPES.TABLE]);
+
+export const confidenceLevelSchema = z.enum([
+  CONFIDENCE_LEVELS.HIGH,
+  CONFIDENCE_LEVELS.MEDIUM,
+  CONFIDENCE_LEVELS.ABSTAINED,
+]);
+
+// --- Auth ---
+export const registerSchema = z.object({
+  email: z.string().trim().email().max(254),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  name: z.string().trim().min(1).max(80),
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().email().max(254),
+  password: z.string().min(1).max(128),
+});
+
+export const authUserSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  name: z.string(),
+  createdAt: z.string(),
+});
+
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type AuthUser = z.infer<typeof authUserSchema>;
+
+// --- API Key Vault ---
+export const upsertKeySchema = z.object({
+  provider: keyProviderSchema,
+  apiKey: z.string().trim().min(8, 'API key is too short').max(300),
+});
+
+export const keyStatusItemSchema = z.object({
+  provider: keyProviderSchema,
+  hasUserKey: z.boolean(),
+  hasServerDemoKey: z.boolean(),
+  keyHint: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+
+export const keyStatusResponseSchema = z.object({
+  keys: z.array(keyStatusItemSchema),
+  activeEmbeddingProvider: llmProviderSchema.nullable(),
+});
+
+export const testKeySchema = z.object({
+  provider: keyProviderSchema,
+  apiKey: z.string().trim().min(8).max(300).optional(),
+});
+
+export const testKeyResponseSchema = z.object({
+  isValid: z.boolean(),
+  provider: keyProviderSchema,
+  message: z.string(),
+});
+
+export type UpsertKeyInput = z.infer<typeof upsertKeySchema>;
+export type KeyStatusItem = z.infer<typeof keyStatusItemSchema>;
+export type KeyStatusResponse = z.infer<typeof keyStatusResponseSchema>;
+export type TestKeyResponse = z.infer<typeof testKeyResponseSchema>;
+
+// --- Documents & Versions ---
+export const documentVersionSchema = z.object({
+  id: z.string().uuid(),
+  documentId: z.string().uuid(),
+  versionNumber: z.number().int().positive(),
+  status: documentStatusSchema,
+  parserUsed: z.string(),
+  embeddingModel: z.string().nullable(),
+  pageCount: z.number().int().nonnegative(),
+  chunkCount: z.number().int().nonnegative(),
+  tableCount: z.number().int().nonnegative(),
+  fileSizeBytes: z.number().int().nonnegative(),
+  summary: z.string().nullable(),
+  suggestedQuestions: z.array(z.string()),
+  isActive: z.boolean(),
+  errorMessage: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const documentItemSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string(),
+  canonicalFilename: z.string(),
+  mimeType: z.string(),
+  activeVersionId: z.string().uuid().nullable(),
+  activeVersion: documentVersionSchema.nullable(),
+  latestVersion: documentVersionSchema.nullable(),
+  versionCount: z.number().int().nonnegative(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const documentDetailSchema = documentItemSchema.extend({
+  versions: z.array(documentVersionSchema),
+});
+
+export const chunkDetailSchema = z.object({
+  id: z.string().uuid(),
+  documentId: z.string().uuid(),
+  versionId: z.string().uuid(),
+  documentTitle: z.string(),
+  versionNumber: z.number().int().positive(),
+  chunkIndex: z.number().int().nonnegative(),
+  pageNumber: z.number().int().positive(),
+  sectionPath: z.string(),
+  chunkType: chunkTypeSchema,
+  content: z.string(),
+  tokenCount: z.number().int().nonnegative(),
+});
+
+export type DocumentVersionItem = z.infer<typeof documentVersionSchema>;
+export type DocumentItem = z.infer<typeof documentItemSchema>;
+export type DocumentDetail = z.infer<typeof documentDetailSchema>;
+export type ChunkDetail = z.infer<typeof chunkDetailSchema>;
+
+// --- Citations, Trace, Token Usage ---
+export const citationItemSchema = z.object({
+  index: z.number().int().positive(),
+  chunkId: z.string().uuid(),
+  documentId: z.string().uuid(),
+  documentTitle: z.string(),
+  versionNumber: z.number().int().positive(),
+  pageNumber: z.number().int().positive(),
+  sectionPath: z.string(),
+  chunkType: chunkTypeSchema,
+  excerpt: z.string(),
+  content: z.string(),
+  semanticScore: z.number(),
+  lexicalScore: z.number(),
+  rrfScore: z.number(),
+});
+
+export const traceStepSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  detail: z.string(),
+  status: z.enum(['running', 'done', 'abstained', 'error']),
+  durationMs: z.number().int().nonnegative().optional(),
+});
+
+export const tokenUsageSchema = z.object({
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  reasoningTokens: z.number().int().nonnegative(),
+  contextChunkTokens: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  contextWindow: z.number().int().positive(),
+  wasAbstained: z.boolean(),
+  modelId: z.string(),
+});
+
+export type CitationItem = z.infer<typeof citationItemSchema>;
+export type TraceStep = z.infer<typeof traceStepSchema>;
+export type TokenUsageMetrics = z.infer<typeof tokenUsageSchema>;
+
+// --- Conversations & Chat ---
+export const conversationSummarySchema = z.object({
+  id: z.string().uuid(),
+  title: z.string(),
+  updatedAt: z.string(),
+  createdAt: z.string(),
+});
+
+export const persistedMessageSchema = z.object({
+  id: z.string().uuid(),
+  conversationId: z.string().uuid(),
+  role: z.enum(['user', 'assistant']),
+  content: z.string(),
+  reasoning: z.string().nullable(),
+  citations: z.array(citationItemSchema),
+  trace: z.array(traceStepSchema),
+  usage: tokenUsageSchema.nullable(),
+  confidence: confidenceLevelSchema.nullable(),
+  createdAt: z.string(),
+});
+
+export const chatMessagePartSchema = z.object({
+  type: z.string(),
+  text: z.string().optional(),
+});
+
+export const incomingUiMessageSchema = z.object({
+  id: z.string().optional(),
+  role: z.enum(['user', 'assistant', 'system']),
+  parts: z.array(chatMessagePartSchema).optional(),
+  content: z.string().optional(),
+});
+
+export const chatRequestSchema = z.object({
+  conversationId: z.string().uuid().optional(),
+  messages: z.array(incomingUiMessageSchema).min(1),
+  modelId: z.string().min(1).default('gemini-2.5-flash'),
+  reasoningEffort: reasoningEffortSchema.default('low'),
+  documentIds: z.array(z.string().uuid()).optional(),
+});
+
+export const checkpointRequestSchema = z.object({
+  keepUntilMessageId: z.string().uuid(),
+});
+
+export const sttResponseSchema = z.object({
+  transcript: z.string(),
+  provider: z.enum(['deepgram']),
+  durationSeconds: z.number().nonnegative().optional(),
+});
+
+export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
+export type PersistedMessage = z.infer<typeof persistedMessageSchema>;
+export type ChatRequest = z.infer<typeof chatRequestSchema>;
+export type SttResponse = z.infer<typeof sttResponseSchema>;
