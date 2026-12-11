@@ -36,6 +36,18 @@ const TARGET_TEXT_CHARS = 1400;
 const OVERLAP_TEXT_CHARS = 220;
 const MAX_TABLE_CHARS = 4000;
 
+function cleanHeadingText(raw: string): string {
+  return raw
+    .replace(/\[([^\]]+)\]\((?:[^)]+)\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s).,;:!?])/g, '$1$2')
+    .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s).,;:!?])/g, '$1$2')
+    .replace(/\*\*/g, '')
+    .trim();
+}
+
 export function estimateTokenCount(text: string): number {
   return Math.max(1, Math.ceil(text.trim().length / 4));
 }
@@ -139,7 +151,7 @@ function parseMarkdownBlocks(
       blocks.push({
         type: 'heading',
         level: headingMatch[1]?.length ?? 1,
-        text: (headingMatch[2] ?? '').trim(),
+        text: cleanHeadingText(headingMatch[2] ?? ''),
       });
       i++;
       continue;

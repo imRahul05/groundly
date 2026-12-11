@@ -6,10 +6,12 @@ import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  BookOpen,
   FileText,
   KeyRound,
   LogOut,
   Menu,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
@@ -47,6 +49,11 @@ import { CitedMarkdown } from '@/components/ai-elements/inline-citation';
 import { ContextMeter } from '@/components/ai-elements/context-meter';
 import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { CheckpointDivider } from '@/components/ai-elements/checkpoint';
+import {
+  CopyActionButton,
+  MessageAction,
+  MessageActions,
+} from '@/components/ai-elements/message-actions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import { DocumentSidebar } from '@/components/documents/document-sidebar';
@@ -357,7 +364,10 @@ export function WorkspaceShell({
     );
   }
 
-  function handleSendPrompt(promptText?: string) {
+  function handleSendPrompt(
+    promptText?: string,
+    overrideConversationId?: string | null
+  ) {
     const text = (promptText ?? input).trim();
     if (!text || isStreaming) return;
 
@@ -367,6 +377,11 @@ export function WorkspaceShell({
       return;
     }
 
+    const effectiveConversationId =
+      overrideConversationId !== undefined
+        ? overrideConversationId
+        : activeConversationId;
+
     lastSubmittedPromptRef.current = text;
     setLastFailedPrompt(null);
     updateInput('');
@@ -374,13 +389,54 @@ export function WorkspaceShell({
       { text },
       {
         body: {
-          conversationId: activeConversationId ?? undefined,
+          conversationId: effectiveConversationId ?? undefined,
           modelId,
           reasoningEffort,
           documentIds: selectedDocIds.length > 0 ? selectedDocIds : undefined,
         },
       }
     );
+  }
+
+  async function handleRegenerateMessage(assistantIndex: number) {
+    if (isStreaming) return;
+
+    let userIndex = -1;
+    for (let i = assistantIndex - 1; i >= 0; i--) {
+      if (chat.messages[i]?.role === 'user') {
+        userIndex = i;
+        break;
+      }
+    }
+    if (userIndex < 0) return;
+
+    const userMsg = chat.messages[userIndex];
+    if (!userMsg) return;
+    const promptText = extractMessageView(userMsg).text.trim();
+    if (!promptText) return;
+
+    const prevAssistant =
+      userIndex > 0 ? chat.messages[userIndex - 1] : undefined;
+
+    if (prevAssistant && activeConversationId) {
+      const prevView = extractMessageView(prevAssistant);
+      const prevTargetId = prevView.persistedAssistantId ?? prevAssistant.id;
+      try {
+        await convs.rewindMutation.mutateAsync({
+          conversationId: activeConversationId,
+          keepUntilMessageId: prevTargetId,
+        });
+      } catch {
+        // Proceed with local regeneration even if rewind endpoint reports a transient error
+      }
+      chat.setMessages(chat.messages.slice(0, userIndex));
+      handleSendPrompt(promptText, activeConversationId);
+      return;
+    }
+
+    chat.setMessages([]);
+    setActiveConversationId(null);
+    handleSendPrompt(promptText, null);
   }
 
   function handleRetryFailedPrompt() {
@@ -706,8 +762,15 @@ export function WorkspaceShell({
                   return (
                     <div key={msg.id} className="space-y-3">
                       {msg.role === 'user' ? (
-                        <div className="flex justify-end">
-                          <div className="max-w-[85%] rounded-2xl bg-foreground px-4 py-2.5 text-sm text-background">
+                        <div className="group flex items-center justify-end gap-1.5">
+                          <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                            <CopyActionButton
+                              text={view.text}
+                              tooltip="Copy prompt"
+                              className="h-7 w-7 px-0"
+                            />
+                          </div>
+                          <div className="max-w-[85%] rounded-2xl bg-foreground px-4 py-2.5 font-prose text-[14.5px] leading-relaxed text-background">
                             {view.text}
                           </div>
                         </div>
@@ -727,7 +790,7 @@ export function WorkspaceShell({
                             }
                           />
 
-                          <div className="rounded-2xl border border-border/75 bg-card px-4 py-3.5 shadow-2xs space-y-3">
+                          <div className="rounded-2xl border border-border/75 bg-card px-5 py-4.5 sm:px-6 sm:py-5 shadow-2xs space-y-4">
                             <CitedMarkdown
                               content={
                                 view.text ||
@@ -740,7 +803,7 @@ export function WorkspaceShell({
                             {(view.citations.length > 0 ||
                               isAbstained ||
                               verificationNotice !== null) && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   {isAbstained ? (
                                     <Badge
@@ -757,7 +820,7 @@ export function WorkspaceShell({
                                           key={c.chunkId}
                                           type="button"
                                           onClick={() => setActiveCitation(c)}
-                                          className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
+                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
                                         >
                                           <span className="font-semibold">
                                             [{c.index}]
@@ -777,7 +840,7 @@ export function WorkspaceShell({
                                           onClick={() =>
                                             handleToggleUncited(msg.id)
                                           }
-                                          className="inline-flex items-center gap-1 rounded-md border border-dashed border-border/70 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
                                           title="Retrieved context passages not explicitly cited in this answer"
                                         >
                                           {isUncitedExpanded
@@ -792,7 +855,7 @@ export function WorkspaceShell({
                                             key={c.chunkId}
                                             type="button"
                                             onClick={() => setActiveCitation(c)}
-                                            className="inline-flex items-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/20 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                                            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/20 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
                                           >
                                             <span>[{c.index}]</span>
                                             <span className="max-w-32 truncate">
@@ -829,6 +892,53 @@ export function WorkspaceShell({
                               </div>
                             )}
                           </div>
+
+                          {!(isStreaming && isLastMessage) &&
+                            view.text.trim().length > 0 && (
+                              <MessageActions className="px-1">
+                                <CopyActionButton
+                                  text={view.text}
+                                  tooltip="Copy answer"
+                                  showLabel
+                                />
+
+                                <MessageAction
+                                  label="Regenerate response"
+                                  tooltip="Regenerate response"
+                                  onClick={() =>
+                                    void handleRegenerateMessage(index)
+                                  }
+                                  disabled={
+                                    isStreaming ||
+                                    convs.rewindMutation.isPending
+                                  }
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                  <span>Regenerate</span>
+                                </MessageAction>
+
+                                {citedSources.length > 0 && (
+                                  <MessageAction
+                                    label="Inspect cited sources"
+                                    tooltip="Open cited source passage"
+                                    onClick={() => {
+                                      const firstSource = citedSources[0];
+                                      if (firstSource) {
+                                        setActiveCitation(firstSource);
+                                      }
+                                    }}
+                                  >
+                                    <BookOpen className="h-3.5 w-3.5" />
+                                    <span>
+                                      {citedSources.length}{' '}
+                                      {citedSources.length === 1
+                                        ? 'source'
+                                        : 'sources'}
+                                    </span>
+                                  </MessageAction>
+                                )}
+                              </MessageActions>
+                            )}
 
                           {isAssistant &&
                             !isLastMessage &&

@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { cleanSectionPath, stripLeadingSectionHeader } from '@/lib/format';
 
 interface SourceDrawerProps {
   citation: CitationItem | null;
@@ -31,6 +32,12 @@ function isSafeHttpUrl(href: string | undefined): href is string {
 
 export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
   const isTable = citation?.chunkType === CHUNK_TYPES.TABLE;
+  const formattedSectionPath = citation
+    ? cleanSectionPath(citation.sectionPath)
+    : '';
+  const cleanedPassage = citation
+    ? stripLeadingSectionHeader(citation.content)
+    : '';
 
   return (
     <Sheet open={Boolean(citation)} onOpenChange={(open) => !open && onClose()}>
@@ -59,9 +66,12 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
                 {citation.documentTitle}
               </SheetTitle>
 
-              <SheetDescription className="flex items-center gap-1.5 text-xs">
+              <SheetDescription
+                className="flex items-center gap-1.5 font-prose text-xs"
+                title={formattedSectionPath}
+              >
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{citation.sectionPath}</span>
+                <span className="truncate">{formattedSectionPath}</span>
               </SheetDescription>
             </SheetHeader>
 
@@ -94,7 +104,7 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
                 <span>Verbatim indexed source passage</span>
               </div>
 
-              <div className="rounded-xl border border-border/80 bg-card p-4 text-xs leading-relaxed">
+              <div className="rounded-xl border border-border/80 bg-card p-4 font-prose text-[13.5px] leading-[1.7] text-foreground/90">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   disallowedElements={['img']}
@@ -116,30 +126,45 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
                       );
                     },
                     table: ({ children }) => (
-                      <div className="my-2 overflow-x-auto rounded border border-border/70">
+                      <div className="my-3 overflow-x-auto rounded-lg border border-border/70">
                         <table className="w-full border-collapse text-xs">
                           {children}
                         </table>
                       </div>
                     ),
                     th: ({ children }) => (
-                      <th className="border border-border/70 bg-muted/60 px-2 py-1.5 text-left font-semibold">
+                      <th className="border border-border/70 bg-muted/60 px-2.5 py-1.5 text-left font-semibold">
                         {children}
                       </th>
                     ),
                     td: ({ children }) => (
-                      <td className="border border-border/70 px-2 py-1.5">
+                      <td className="border border-border/70 px-2.5 py-1.5">
                         {children}
                       </td>
                     ),
+                    ul: ({ children }) => (
+                      <ul className="my-2.5 list-disc space-y-1.5 pl-5">
+                        {children}
+                      </ul>
+                    ),
+                    ol: ({ children }) => (
+                      <ol className="my-2.5 list-decimal space-y-1.5 pl-5">
+                        {children}
+                      </ol>
+                    ),
+                    strong: ({ children }) => (
+                      <strong className="font-semibold text-foreground">
+                        {children}
+                      </strong>
+                    ),
                     p: ({ children }) => (
-                      <p className="mb-2 last:mb-0 whitespace-pre-wrap">
+                      <p className="mb-3 last:mb-0 whitespace-pre-wrap">
                         {children}
                       </p>
                     ),
                   }}
                 >
-                  {citation.content}
+                  {cleanedPassage}
                 </ReactMarkdown>
               </div>
             </div>

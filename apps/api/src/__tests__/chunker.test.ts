@@ -60,4 +60,24 @@ describe('Table-aware hierarchical Markdown chunker', () => {
       expect(chunk.content).toContain('[Section: Appendix A: Rate Card]');
     }
   });
+
+  it('strips inline markdown wrappers from heading titles in sectionPath', () => {
+    const pages = [
+      {
+        pageNumber: 1,
+        markdown: [
+          '# **HDFC ERGO General Insurance Company Limited**',
+          '## **Policy Wording**',
+          '### **my: Optima Secure**',
+          'Waiting period is 36 months.',
+        ].join('\n'),
+      },
+    ];
+
+    const result = chunkParsedPages(pages, 'Policy');
+    expect(result.chunks[0]?.sectionPath).toBe(
+      'HDFC ERGO General Insurance Company Limited > Policy Wording > my: Optima Secure'
+    );
+    expect(result.chunks[0]?.sectionPath).not.toContain('**');
+  });
 });
