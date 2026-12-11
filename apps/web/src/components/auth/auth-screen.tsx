@@ -38,16 +38,27 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
 
   return (
     <div className="min-h-dvh w-full bg-background text-foreground grid grid-cols-1 lg:grid-cols-2">
-      {/* Left Half: Dark Editorial Animated Showcase (Desktop/Laptop) */}
-      <section className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-zinc-950 p-10 xl:p-14 text-zinc-100">
-        {/* Subtle Architectural Grid + Soft Ambient Glow */}
+      {/* Left Half: Theme-Aware Editorial Animated Showcase (Desktop/Laptop) */}
+      <section className="relative hidden lg:flex flex-col justify-between overflow-hidden border-r border-border/70 bg-muted/35 p-10 xl:p-14 text-foreground dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-100">
+        {/* Subtle Ambient Glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(16,185,129,0.12),transparent_48%),radial-gradient(circle_at_80%_85%,rgba(255,255,255,0.06),transparent_45%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(16,185,129,0.10),transparent_48%),radial-gradient(circle_at_80%_85%,rgba(15,23,42,0.04),transparent_45%)] dark:bg-[radial-gradient(circle_at_25%_20%,rgba(16,185,129,0.12),transparent_48%),radial-gradient(circle_at_80%_85%,rgba(255,255,255,0.06),transparent_45%)]"
         />
+        {/* Light Mode Dot Grid */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.18]"
+          className="pointer-events-none absolute inset-0 opacity-60 dark:hidden"
+          style={{
+            backgroundImage:
+              'radial-gradient(rgba(15,23,42,0.12) 1px, transparent 1px)',
+            backgroundSize: '24px 24px',
+          }}
+        />
+        {/* Dark Mode Dot Grid */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 hidden opacity-[0.18] dark:block"
           style={{
             backgroundImage:
               'radial-gradient(rgba(255,255,255,0.45) 1px, transparent 1px)',
@@ -58,14 +69,14 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
         {/* Brand Header */}
         <div className="relative z-10 flex items-center justify-between">
           <div className="inline-flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-zinc-950 text-xs font-bold tracking-tight">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background text-xs font-bold tracking-tight">
               VL
             </div>
-            <span className="text-sm font-semibold tracking-tight text-white">
+            <span className="text-sm font-semibold tracking-tight">
               VeriLens
             </span>
           </div>
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] uppercase tracking-widest text-zinc-400">
+          <span className="rounded-full border border-border/80 bg-background/75 px-2.5 py-1 text-[10px] uppercase tracking-widest text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
             Grounded RAG
           </span>
         </div>
@@ -73,12 +84,14 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
         {/* Center Headline + Animated Live Verification Showcase */}
         <div className="relative z-10 my-auto py-8 space-y-8">
           <div className="mx-auto max-w-[460px] space-y-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-white xl:text-3xl leading-snug">
+            <h1 className="text-2xl font-semibold tracking-tight xl:text-3xl leading-snug">
               Answers you can verify.
               <br />
-              <span className="text-zinc-400">Privacy you can prove.</span>
+              <span className="text-muted-foreground">
+                Privacy you can prove.
+              </span>
             </h1>
-            <p className="text-xs leading-relaxed text-zinc-400">
+            <p className="text-xs leading-relaxed text-muted-foreground">
               Every answer grounded in exact pages, tables, and active versions.
             </p>
           </div>
@@ -87,7 +100,7 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
         </div>
 
         {/* Minimal Left Footer */}
-        <div className="relative z-10 flex items-center justify-between text-[11px] text-zinc-500">
+        <div className="relative z-10 flex items-center justify-between text-[11px] text-muted-foreground">
           <span>Zero-leakage tenant isolation</span>
           <span>1536-dim hybrid retrieval</span>
         </div>
@@ -95,7 +108,7 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
 
       {/* Right Half: Ultra-Clean Sign-In Surface */}
       <section className="flex min-h-dvh flex-col justify-between bg-background px-5 py-6 sm:px-8 lg:px-12">
-        {/* Top Row (Mobile Brand / Desktop Status) */}
+        {/* Top Row (Mobile Brand / Desktop Status + Theme Toggle) */}
         <header className="flex items-center justify-between">
           <div className="inline-flex items-center gap-2.5 lg:invisible">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background text-xs font-bold">
@@ -168,7 +181,7 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
 
           {/* Compact Animated Showcase for Mobile / Tablet Below the Fold */}
           <div className="pt-4 lg:hidden">
-            <div className="rounded-2xl bg-zinc-950 p-4 text-zinc-100 shadow-lg">
+            <div className="rounded-2xl border border-border/80 bg-muted/35 p-4 text-foreground shadow-sm dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-100">
               <VerificationShowcase />
             </div>
           </div>
