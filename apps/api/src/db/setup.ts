@@ -1,0 +1,195 @@
+import { sql } from 'drizzle-orm';
+import { db, pool } from './client.js';
+
+export async function initializeDatabase(): Promise<void> {
+  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
+  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS users (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      email text NOT NULL UNIQUE,
+      name text NOT NULL,
+      password_hash text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS user_api_keys (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider text NOT NULL,
+      encrypted_key text NOT NULL,
+      iv text NOT NULL,
+      auth_tag text NOT NULL,
+      key_hint text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS user_api_keys_user_provider_idx
+    ON user_api_keys (user_id, provider)
+  `);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS documents (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title text NOT NULL,
+      canonical_filename text NOT NULL,
+      mime_type text NOT NULL,
+      active_version_id uuid,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS documents_user_canonical_idx
+    ON documents (user_id, canonical_filename)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS documents_user_idx ON documents (user_id)
+  `);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS document_versions (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      document_id uuid NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      version_number integer NOT NULL,
+      status text NOT NULL DEFAULT 'queued',
+      parser_used text NOT NULL DEFAULT 'local',
+      embedding_provider text,
+      embedding_model text,
+      page_count integer NOT NULL DEFAULT 0,
+      chunk_count integer NOT NULL DEFAULT 0,
+      table_count integer NOT NULL DEFAULT 0,
+      file_size_bytes integer NOT NULL DEFAULT 0,
+      file_hash text NOT NULL,
+      storage_path text NOT NULL,
+      summary text,
+      suggested_questions jsonb NOT NULL DEFAULT '[]'::jsonb,
+      is_active boolean NOT NULL DEFAULT false,
+      error_message text,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS doc_versions_doc_ver_idx
+    ON document_versions (document_id, version_number)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS doc_versions_user_active_idx
+    ON document_versions (user_id, is_active)
+  `);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS document_chunks (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      version_id uuid NOT NULL REFERENCES document_versions(id) ON DELETE CASCADE,
+      document_id uuid NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      chunk_index integer NOT NULL,
+      page_number integer NOT NULL DEFAULT 1,
+      section_path text NOT NULL DEFAULT 'Document',
+      chunk_type text NOT NULL DEFAULT 'text',
+      content text NOT NULL,
+      token_count integer NOT NULL DEFAULT 0,
+      embedding vector(1536),
+      search_vector tsvector GENERATED ALWAYS AS (
+        to_tsvector('english', coalesce(section_path, '') || ' ' || coalesce(content, ''))
+      ) STORED,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS doc_chunks_version_idx ON document_chunks (version_id)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS doc_chunks_user_doc_idx ON document_chunks (user_id, document_id)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS doc_chunks_fts_idx ON document_chunks USING GIN (search_vector)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS doc_chunks_embedding_hnsw_idx
+    ON document_chunks USING hnsw (embedding vector_cosine_ops)
+  `);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS conversations (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title text NOT NULL DEFAULT 'New Conversation',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS conversations_user_idx ON conversations (user_id)
+  `);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS messages (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role text NOT NULL,
+      content text NOT NULL,
+      reasoning text,
+      citations jsonb NOT NULL DEFAULT '[]'::jsonb,
+      trace jsonb NOT NULL DEFAULT '[]'::jsonb,
+      usage jsonb,
+      confidence text,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS messages_conversation_idx
+    ON messages (conversation_id, created_at)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS messages_user_idx ON messages (user_id)
+  `);
+
+  // Defense-in-depth Row-Level Security (RLS) on every tenant table
+  const tenantTables = [
+    'user_api_keys',
+    'documents',
+    'document_versions',
+    'document_chunks',
+    'conversations',
+    'messages',
+  ];
+
+  for (const table of tenantTables) {
+    await db.execute(sql.raw(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`));
+    await db.execute(
+      sql.raw(`DROP POLICY IF EXISTS tenant_isolation_policy ON ${table}`)
+    );
+    await db.execute(
+      sql.raw(`
+        CREATE POLICY tenant_isolation_policy ON ${table}
+        USING (user_id::text = current_setting('app.current_user_id', true))
+        WITH CHECK (user_id::text = current_setting('app.current_user_id', true))
+      `)
+    );
+  }
+}
+
+const isDirectExecution =
+  process.argv[1] && process.argv[1].endsWith('setup.ts');
+
+if (isDirectExecution) {
+  initializeDatabase()
+    .then(() => {
+      console.log('VeriLens database initialized (pgvector, tsvector, HNSW, RLS).');
+      return pool.end();
+    })
+    .catch((error: Error) => {
+      console.error('Database initialization failed:', error.message);
+      process.exit(1);
+    });
+}

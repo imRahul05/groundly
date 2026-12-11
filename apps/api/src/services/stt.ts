@@ -1,0 +1,79 @@
+import { z } from 'zod';
+import { KEY_PROVIDERS } from '@verilens/shared';
+import {
+  resolveProviderKey,
+  type SessionKeyOverrides,
+} from './vault.js';
+
+const deepgramResponseSchema = z.object({
+  metadata: z
+    .object({
+      duration: z.number().optional(),
+    })
+    .optional(),
+  results: z
+    .object({
+      channels: z
+        .array(
+          z.object({
+            alternatives: z.array(
+              z.object({
+                transcript: z.string(),
+              })
+            ),
+          })
+        )
+        .optional(),
+    })
+    .optional(),
+});
+
+export interface TranscriptionResult {
+  transcript: string;
+  durationSeconds?: number;
+}
+
+export async function transcribeWithDeepgram(
+  userId: string,
+  audioBuffer: Buffer,
+  mimeType: string,
+  sessionOverrides?: SessionKeyOverrides
+): Promise<TranscriptionResult> {
+  const resolved = await resolveProviderKey(
+    userId,
+    KEY_PROVIDERS.DEEPGRAM,
+    sessionOverrides
+  );
+
+  if (!resolved) {
+    throw new Error(
+      'No Deepgram API key configured. Add a Deepgram key in the API Key Vault or use browser voice dictation.'
+    );
+  }
+
+  const endpoint =
+    'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true';
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Token ${resolved.apiKey}`,
+      'Content-Type': mimeType || 'audio/webm',
+    },
+    body: new Uint8Array(audioBuffer),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Deepgram STT failed (${response.status}): ${errorBody.slice(0, 200)}`);
+  }
+
+  const parsed = deepgramResponseSchema.parse(await response.json());
+  const transcript =
+    parsed.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() ?? '';
+
+  return {
+    transcript,
+    durationSeconds: parsed.metadata?.duration,
+  };
+}

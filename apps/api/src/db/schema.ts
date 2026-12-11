@@ -1,0 +1,177 @@
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  boolean,
+  timestamp,
+  jsonb,
+  uniqueIndex,
+  index,
+  vector,
+  customType,
+} from 'drizzle-orm/pg-core';
+import {
+  EMBEDDING_DIMENSION,
+  type CitationItem,
+  type TokenUsageMetrics,
+  type TraceStep,
+} from '@verilens/shared';
+
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return 'tsvector';
+  },
+});
+
+export const users = pgTable('users', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const userApiKeys = pgTable(
+  'user_api_keys',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    encryptedKey: text('encrypted_key').notNull(),
+    iv: text('iv').notNull(),
+    authTag: text('auth_tag').notNull(),
+    keyHint: text('key_hint').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_api_keys_user_provider_idx').on(table.userId, table.provider),
+  ]
+);
+
+export const documents = pgTable(
+  'documents',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    canonicalFilename: text('canonical_filename').notNull(),
+    mimeType: text('mime_type').notNull(),
+    activeVersionId: uuid('active_version_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('documents_user_canonical_idx').on(
+      table.userId,
+      table.canonicalFilename
+    ),
+    index('documents_user_idx').on(table.userId),
+  ]
+);
+
+export const documentVersions = pgTable(
+  'document_versions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    versionNumber: integer('version_number').notNull(),
+    status: text('status').notNull().default('queued'),
+    parserUsed: text('parser_used').notNull().default('local'),
+    embeddingProvider: text('embedding_provider'),
+    embeddingModel: text('embedding_model'),
+    pageCount: integer('page_count').notNull().default(0),
+    chunkCount: integer('chunk_count').notNull().default(0),
+    tableCount: integer('table_count').notNull().default(0),
+    fileSizeBytes: integer('file_size_bytes').notNull().default(0),
+    fileHash: text('file_hash').notNull(),
+    storagePath: text('storage_path').notNull(),
+    summary: text('summary'),
+    suggestedQuestions: jsonb('suggested_questions').$type<string[]>().default([]).notNull(),
+    isActive: boolean('is_active').notNull().default(false),
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('doc_versions_doc_ver_idx').on(table.documentId, table.versionNumber),
+    index('doc_versions_user_active_idx').on(table.userId, table.isActive),
+  ]
+);
+
+export const documentChunks = pgTable(
+  'document_chunks',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    versionId: uuid('version_id')
+      .notNull()
+      .references(() => documentVersions.id, { onDelete: 'cascade' }),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    chunkIndex: integer('chunk_index').notNull(),
+    pageNumber: integer('page_number').notNull().default(1),
+    sectionPath: text('section_path').notNull().default('Document'),
+    chunkType: text('chunk_type').notNull().default('text'),
+    content: text('content').notNull(),
+    tokenCount: integer('token_count').notNull().default(0),
+    embedding: vector('embedding', { dimensions: EMBEDDING_DIMENSION }),
+    searchVector: tsvector('search_vector'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('doc_chunks_version_idx').on(table.versionId),
+    index('doc_chunks_user_doc_idx').on(table.userId, table.documentId),
+  ]
+);
+
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    title: text('title').notNull().default('New Conversation'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('conversations_user_idx').on(table.userId)]
+);
+
+export const messages = pgTable(
+  'messages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    content: text('content').notNull(),
+    reasoning: text('reasoning'),
+    citations: jsonb('citations').$type<CitationItem[]>().default([]).notNull(),
+    trace: jsonb('trace').$type<TraceStep[]>().default([]).notNull(),
+    usage: jsonb('usage').$type<TokenUsageMetrics | null>().default(null),
+    confidence: text('confidence'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('messages_conversation_idx').on(table.conversationId, table.createdAt),
+    index('messages_user_idx').on(table.userId),
+  ]
+);
