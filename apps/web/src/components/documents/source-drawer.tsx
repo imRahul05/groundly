@@ -1,0 +1,124 @@
+'use client';
+
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { FileText, Layers, MapPin, Table2 } from 'lucide-react';
+import { CHUNK_TYPES, type CitationItem } from '@verilens/shared';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+
+interface SourceDrawerProps {
+  citation: CitationItem | null;
+  onClose: () => void;
+}
+
+export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
+  const isTable = citation?.chunkType === CHUNK_TYPES.TABLE;
+
+  return (
+    <Sheet open={Boolean(citation)} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="w-full sm:max-w-xl overflow-y-auto">
+        {citation && (
+          <div className="space-y-4">
+            <SheetHeader className="space-y-2 text-left">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="font-mono text-xs">
+                  Source [{citation.index}]
+                </Badge>
+                <Badge variant="secondary" className="gap-1 font-mono text-[11px]">
+                  {isTable ? (
+                    <Table2 className="h-3 w-3 text-emerald-600" />
+                  ) : (
+                    <FileText className="h-3 w-3" />
+                  )}
+                  {isTable ? 'Structured Table' : 'Text Passage'}
+                </Badge>
+                <Badge variant="outline" className="font-mono text-[11px]">
+                  v{citation.versionNumber} · Page {citation.pageNumber}
+                </Badge>
+              </div>
+
+              <SheetTitle className="text-base leading-snug">
+                {citation.documentTitle}
+              </SheetTitle>
+
+              <SheetDescription className="flex items-center gap-1.5 text-xs">
+                <MapPin className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{citation.sectionPath}</span>
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="grid grid-cols-3 gap-2 rounded-lg border border-border/70 bg-muted/35 p-3 font-mono text-[11px]">
+              <div>
+                <p className="text-muted-foreground">Semantic</p>
+                <p className="font-semibold text-foreground">
+                  {(citation.semanticScore * 100).toFixed(1)}%
+                </p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Lexical</p>
+                <p className="font-semibold text-foreground">
+                  {citation.lexicalScore.toFixed(3)}
+                </p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">RRF Rank</p>
+                <p className="font-semibold text-foreground">
+                  {citation.rrfScore.toFixed(4)}
+                </p>
+              </div>
+            </div>
+
+            <Separator />
+
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Layers className="h-3.5 w-3.5" />
+                <span>Verbatim indexed source passage</span>
+              </div>
+
+              <div className="rounded-xl border border-border/80 bg-card p-4 text-xs leading-relaxed">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    table: ({ children }) => (
+                      <div className="my-2 overflow-x-auto rounded border border-border/70">
+                        <table className="w-full border-collapse text-xs">
+                          {children}
+                        </table>
+                      </div>
+                    ),
+                    th: ({ children }) => (
+                      <th className="border border-border/70 bg-muted/60 px-2 py-1.5 text-left font-semibold">
+                        {children}
+                      </th>
+                    ),
+                    td: ({ children }) => (
+                      <td className="border border-border/70 px-2 py-1.5">
+                        {children}
+                      </td>
+                    ),
+                    p: ({ children }) => (
+                      <p className="mb-2 last:mb-0 whitespace-pre-wrap">
+                        {children}
+                      </p>
+                    ),
+                  }}
+                >
+                  {citation.content}
+                </ReactMarkdown>
+              </div>
+            </div>
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}

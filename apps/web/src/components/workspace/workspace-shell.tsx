@@ -1,0 +1,668 @@
+'use client';
+
+import { useMemo, useRef, useState } from 'react';
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport, type UIMessage } from 'ai';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  FileText,
+  KeyRound,
+  LogOut,
+  Menu,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  CONFIDENCE_LEVELS,
+  KEY_PROVIDERS,
+  REASONING_EFFORTS,
+  type AuthUser,
+  type CitationItem,
+  type ConfidenceLevel,
+  type PersistedMessage,
+  type ReasoningEffort,
+  type TokenUsageMetrics,
+  type TraceStep,
+} from '@verilens/shared';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { TracePanel } from '@/components/ai-elements/trace';
+import { ReasoningBlock } from '@/components/ai-elements/reasoning';
+import { CitedMarkdown } from '@/components/ai-elements/inline-citation';
+import { ContextMeter } from '@/components/ai-elements/context-meter';
+import { SuggestionsBar } from '@/components/ai-elements/suggestions';
+import { CheckpointDivider } from '@/components/ai-elements/checkpoint';
+import { PromptInput } from '@/components/ai-elements/prompt-input';
+import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
+import { DocumentSidebar } from '@/components/documents/document-sidebar';
+import { SourceDrawer } from '@/components/documents/source-drawer';
+import { useKeys } from '@/hooks/use-keys';
+import { useDocuments } from '@/hooks/use-documents';
+import {
+  CONVERSATIONS_QUERY_KEY,
+  useConversations,
+} from '@/hooks/use-conversations';
+import { useVoiceInput } from '@/hooks/use-voice-input';
+import { fetchConversationMessages } from '@/lib/api/conversations.api';
+import { buildSessionKeyHeaders } from '@/lib/session-keys';
+
+export type VeriLensUIMessage = UIMessage<
+  never,
+  {
+    conversation: { id: string; title: string };
+    trace: TraceStep;
+    citations: { items: CitationItem[]; confidence: ConfidenceLevel };
+    usage: TokenUsageMetrics;
+  }
+>;
+
+interface WorkspaceShellProps {
+  user: AuthUser;
+  onLogout: () => Promise<void>;
+  onDeleteAccount: () => Promise<void>;
+}
+
+interface ExtractedMessageView {
+  text: string;
+  reasoning: string;
+  trace: TraceStep[];
+  citations: CitationItem[];
+  confidence: ConfidenceLevel | null;
+  usage: TokenUsageMetrics | null;
+}
+
+function extractMessageView(msg: VeriLensUIMessage): ExtractedMessageView {
+  let text = '';
+  let reasoning = '';
+  const traceMap = new Map<string, TraceStep>();
+  let citations: CitationItem[] = [];
+  let confidence: ConfidenceLevel | null = null;
+  let usage: TokenUsageMetrics | null = null;
+
+  for (const part of msg.parts) {
+    if (part.type === 'text') {
+      text += part.text;
+    } else if (part.type === 'reasoning') {
+      reasoning += part.text;
+    } else if (part.type === 'data-trace') {
+      traceMap.set(part.data.id, part.data);
+    } else if (part.type === 'data-citations') {
+      citations = part.data.items;
+      confidence = part.data.confidence;
+    } else if (part.type === 'data-usage') {
+      usage = part.data;
+    }
+  }
+
+  return {
+    text,
+    reasoning,
+    trace: Array.from(traceMap.values()),
+    citations,
+    confidence,
+    usage,
+  };
+}
+
+function mapPersistedToUiMessages(
+  persisted: PersistedMessage[]
+): VeriLensUIMessage[] {
+  return persisted.map((m) => {
+    const parts: VeriLensUIMessage['parts'] = [];
+    for (const step of m.trace) {
+      parts.push({ type: 'data-trace', data: step });
+    }
+    if (m.citations.length > 0 || m.confidence) {
+      parts.push({
+        type: 'data-citations',
+        data: {
+          items: m.citations,
+          confidence: m.confidence ?? CONFIDENCE_LEVELS.MEDIUM,
+        },
+      });
+    }
+    if (m.reasoning) {
+      parts.push({ type: 'reasoning', text: m.reasoning });
+    }
+    parts.push({ type: 'text', text: m.content });
+    if (m.usage) {
+      parts.push({ type: 'data-usage', data: m.usage });
+    }
+    return {
+      id: m.id,
+      role: m.role,
+      parts,
+    };
+  });
+}
+
+export function WorkspaceShell({
+  user,
+  onLogout,
+  onDeleteAccount,
+}: WorkspaceShellProps) {
+  const queryClient = useQueryClient();
+  const [input, setInput] = useState('');
+  const [modelId, setModelId] = useState('gemini-2.5-flash');
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
+    REASONING_EFFORTS.LOW
+  );
+  const [activeConversationId, setActiveConversationId] = useState<
+    string | null
+  >(null);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [activeCitation, setActiveCitation] = useState<CitationItem | null>(
+    null
+  );
+  const [isVaultOpen, setIsVaultOpen] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const vault = useKeys(true);
+  const docs = useDocuments(true);
+  const convs = useConversations(true);
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/chat',
+        credentials: 'include',
+        headers: () => buildSessionKeyHeaders(),
+      }),
+    []
+  );
+
+  const chat = useChat<VeriLensUIMessage>({
+    transport,
+    onData: (dataPart) => {
+      if (dataPart.type === 'data-conversation') {
+        setActiveConversationId(dataPart.data.id);
+      }
+    },
+    onFinish: () => {
+      void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    },
+    onError: (err) => {
+      toast.error(err.message || 'Failed to generate grounded response');
+    },
+  });
+
+  const isStreaming =
+    chat.status === 'submitted' || chat.status === 'streaming';
+
+  const hasDeepgramKey = vault.isProviderReady(KEY_PROVIDERS.DEEPGRAM);
+  const hasAnyLlmKey =
+    vault.isProviderReady(KEY_PROVIDERS.GOOGLE) ||
+    vault.isProviderReady(KEY_PROVIDERS.OPENAI) ||
+    vault.isProviderReady(KEY_PROVIDERS.ANTHROPIC);
+
+  const voice = useVoiceInput({
+    hasDeepgramKey,
+    onTranscript: (transcript) => {
+      setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      toast.success('Voice transcribed.');
+    },
+    onError: (message) => toast.error(message),
+  });
+
+  const latestUsage = useMemo<TokenUsageMetrics | null>(() => {
+    for (let i = chat.messages.length - 1; i >= 0; i--) {
+      const msg = chat.messages[i];
+      if (!msg) continue;
+      const view = extractMessageView(msg);
+      if (view.usage) return view.usage;
+    }
+    return null;
+  }, [chat.messages]);
+
+  const starterSuggestions = useMemo(() => {
+    const collected: string[] = [];
+    for (const doc of docs.documents) {
+      const qs = doc.activeVersion?.suggestedQuestions ?? [];
+      for (const q of qs) {
+        if (collected.length < 4 && !collected.includes(q)) {
+          collected.push(q);
+        }
+      }
+    }
+    return collected;
+  }, [docs.documents]);
+
+  const scopedDocumentTitles = useMemo(
+    () =>
+      docs.documents
+        .filter((d) => selectedDocIds.includes(d.id))
+        .map((d) => ({ id: d.id, title: d.title })),
+    [docs.documents, selectedDocIds]
+  );
+
+  function handleToggleSelectDocument(docId: string) {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    );
+  }
+
+  function handleSendPrompt(promptText?: string) {
+    const text = (promptText ?? input).trim();
+    if (!text || isStreaming) return;
+
+    if (!hasAnyLlmKey) {
+      toast.error('Add an API key in the Key Vault before chatting.');
+      setIsVaultOpen(true);
+      return;
+    }
+
+    setInput('');
+    void chat.sendMessage(
+      { text },
+      {
+        body: {
+          conversationId: activeConversationId ?? undefined,
+          modelId,
+          reasoningEffort,
+          documentIds: selectedDocIds.length > 0 ? selectedDocIds : undefined,
+        },
+      }
+    );
+  }
+
+  async function handleSelectConversation(convId: string) {
+    try {
+      const persisted = await fetchConversationMessages(convId);
+      setActiveConversationId(convId);
+      chat.setMessages(mapPersistedToUiMessages(persisted));
+      setIsMobileSidebarOpen(false);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Could not load conversation'
+      );
+    }
+  }
+
+  function handleNewConversation() {
+    setActiveConversationId(null);
+    chat.setMessages([]);
+    setIsMobileSidebarOpen(false);
+  }
+
+  async function handleRestoreCheckpoint(messageId: string) {
+    if (!activeConversationId) {
+      const idx = chat.messages.findIndex((m) => m.id === messageId);
+      if (idx >= 0) {
+        chat.setMessages(chat.messages.slice(0, idx + 1));
+      }
+      return;
+    }
+
+    try {
+      await convs.rewindMutation.mutateAsync({
+        conversationId: activeConversationId,
+        keepUntilMessageId: messageId,
+      });
+      const idx = chat.messages.findIndex((m) => m.id === messageId);
+      if (idx >= 0) {
+        chat.setMessages(chat.messages.slice(0, idx + 1));
+      }
+      toast.success('Conversation rewound to checkpoint.');
+    } catch {
+      const idx = chat.messages.findIndex((m) => m.id === messageId);
+      if (idx >= 0) {
+        chat.setMessages(chat.messages.slice(0, idx + 1));
+      }
+    }
+  }
+
+  async function handleDeleteConversation(convId: string) {
+    await convs.deleteConversationMutation.mutateAsync(convId);
+    if (activeConversationId === convId) {
+      handleNewConversation();
+    }
+    toast.success('Conversation permanently deleted.');
+  }
+
+  async function handleDeleteAccountClick() {
+    const confirmed = window.confirm(
+      'Permanently delete your account, all uploaded documents, vectors, chats, and saved API keys? This cannot be undone.'
+    );
+    if (!confirmed) return;
+    await onDeleteAccount();
+    toast.success('Account and all data permanently wiped.');
+  }
+
+  const sidebarContent = (
+    <DocumentSidebar
+      documents={docs.documents}
+      conversations={convs.conversations}
+      activeConversationId={activeConversationId}
+      selectedDocumentIds={selectedDocIds}
+      onToggleSelectDocument={handleToggleSelectDocument}
+      onUploadFile={async (params) => docs.uploadMutation.mutateAsync(params)}
+      onDeleteDocument={async (id) => {
+        await docs.deleteDocumentMutation.mutateAsync(id);
+        setSelectedDocIds((prev) => prev.filter((docId) => docId !== id));
+      }}
+      onDeleteVersion={async (params) =>
+        docs.deleteVersionMutation.mutateAsync(params)
+      }
+      onSelectConversation={(id) => void handleSelectConversation(id)}
+      onNewConversation={handleNewConversation}
+      onDeleteConversation={handleDeleteConversation}
+      onAskSuggestion={(q) => handleSendPrompt(q)}
+      isUploading={docs.uploadMutation.isPending}
+    />
+  );
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+      {/* Top Bar */}
+      <header className="flex h-13 shrink-0 items-center justify-between border-b border-border/70 bg-background/95 px-3 sm:px-5">
+        <div className="flex items-center gap-2.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setIsMobileSidebarOpen(true)}
+            className="h-8 w-8 lg:hidden"
+            aria-label="Open documents sidebar"
+          >
+            <Menu className="h-4 w-4" />
+          </Button>
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-foreground text-background font-mono text-xs font-bold">
+            VL
+          </div>
+          <span className="text-sm font-semibold tracking-tight">VeriLens</span>
+          <Badge
+            variant="outline"
+            className="hidden sm:inline-flex font-mono text-[10px] font-normal"
+          >
+            {docs.documents.filter((d) => d.activeVersion).length} active docs
+          </Badge>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <ContextMeter usage={latestUsage} />
+
+          <Button
+            type="button"
+            variant={hasAnyLlmKey ? 'outline' : 'default'}
+            size="sm"
+            onClick={() => setIsVaultOpen(true)}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">
+              {hasAnyLlmKey ? 'API Keys' : 'Set API Key'}
+            </span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => void handleDeleteAccountClick()}
+            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+            title="Permanently delete account & all data"
+            aria-label="Delete account"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void onLogout()}
+            className="h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            title={user.email}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Sign out</span>
+          </Button>
+        </div>
+      </header>
+
+      {/* Main Split Workspace */}
+      <div className="flex flex-1 overflow-hidden">
+        <div className="hidden w-80 shrink-0 lg:block">{sidebarContent}</div>
+
+        <Sheet
+          open={isMobileSidebarOpen}
+          onOpenChange={setIsMobileSidebarOpen}
+        >
+          <SheetContent side="left" className="w-80 p-0">
+            <SheetTitle className="sr-only">Documents and Chats</SheetTitle>
+            {sidebarContent}
+          </SheetContent>
+        </Sheet>
+
+        {/* Chat Canvas */}
+        <main className="flex flex-1 flex-col overflow-hidden">
+          {!hasAnyLlmKey && (
+            <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
+              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+                <ShieldAlert className="h-4 w-4 shrink-0" />
+                <span>
+                  No LLM API key active yet. Add a free Google Gemini or OpenAI
+                  key in the Key Vault (encrypted or session-only, 1-click
+                  delete).
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setIsVaultOpen(true)}
+                className="h-7 shrink-0 text-xs"
+              >
+                Open Key Vault
+              </Button>
+            </div>
+          )}
+
+          <ScrollArea className="flex-1">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6">
+              {chat.messages.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-14 text-center space-y-5">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
+                    <Sparkles className="h-5 w-5 text-foreground/80" />
+                  </div>
+                  <div className="space-y-1.5 max-w-md">
+                    <h1 className="text-xl font-semibold tracking-tight">
+                      Ask your documents anything
+                    </h1>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Every answer is retrieved via hybrid vector + lexical
+                      search strictly from your active document versions,
+                      grounded with clickable citations, and hardened against
+                      untrusted document injections.
+                    </p>
+                  </div>
+
+                  {starterSuggestions.length > 0 ? (
+                    <div className="w-full max-w-2xl space-y-2 pt-2">
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                        Suggested from your uploaded documents
+                      </p>
+                      <div className="flex justify-center">
+                        <SuggestionsBar
+                          suggestions={starterSuggestions}
+                          onSelect={(q) => handleSendPrompt(q)}
+                          isDisabled={isStreaming}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 rounded-full border border-border/80 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>
+                        Upload a PDF, DOCX, CSV, or Markdown file in the sidebar
+                        to get started
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                chat.messages.map((msg, index) => {
+                  const view = extractMessageView(msg);
+                  const isLastMessage = index === chat.messages.length - 1;
+                  const isAssistant = msg.role === 'assistant';
+
+                  return (
+                    <div key={msg.id} className="space-y-3">
+                      {msg.role === 'user' ? (
+                        <div className="flex justify-end">
+                          <div className="max-w-[85%] rounded-2xl bg-foreground px-4 py-2.5 text-sm text-background">
+                            {view.text}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          <TracePanel
+                            steps={view.trace}
+                            isStreaming={isStreaming && isLastMessage}
+                          />
+
+                          <ReasoningBlock
+                            reasoning={view.reasoning}
+                            isStreaming={
+                              isStreaming &&
+                              isLastMessage &&
+                              view.text.length === 0
+                            }
+                          />
+
+                          <div className="rounded-2xl border border-border/75 bg-card px-4 py-3.5 shadow-2xs space-y-3">
+                            <CitedMarkdown
+                              content={
+                                view.text ||
+                                (isStreaming && isLastMessage ? '…' : '')
+                              }
+                              citations={view.citations}
+                              onSelectCitation={setActiveCitation}
+                            />
+
+                            {(view.citations.length > 0 ||
+                              view.confidence ===
+                                CONFIDENCE_LEVELS.ABSTAINED) && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {view.confidence ===
+                                  CONFIDENCE_LEVELS.ABSTAINED ? (
+                                    <Badge
+                                      variant="outline"
+                                      className="gap-1 border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-400"
+                                    >
+                                      <ShieldAlert className="h-3 w-3" />
+                                      Abstained — insufficient source evidence
+                                    </Badge>
+                                  ) : (
+                                    view.citations.map((c) => (
+                                      <button
+                                        key={c.chunkId}
+                                        type="button"
+                                        onClick={() => setActiveCitation(c)}
+                                        className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
+                                      >
+                                        <span className="font-semibold">
+                                          [{c.index}]
+                                        </span>
+                                        <span className="max-w-32 truncate">
+                                          {c.documentTitle}
+                                        </span>
+                                        <span className="text-muted-foreground">
+                                          v{c.versionNumber}·p.{c.pageNumber}
+                                        </span>
+                                      </button>
+                                    ))
+                                  )}
+                                </div>
+
+                                {view.confidence &&
+                                  view.confidence !==
+                                    CONFIDENCE_LEVELS.ABSTAINED && (
+                                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
+                                      <ShieldCheck className="h-3 w-3" />
+                                      {view.confidence} grounding
+                                    </span>
+                                  )}
+                              </div>
+                            )}
+                          </div>
+
+                          {isAssistant &&
+                            !isLastMessage &&
+                            !isStreaming && (
+                              <CheckpointDivider
+                                onRestore={() =>
+                                  void handleRestoreCheckpoint(msg.id)
+                                }
+                                isRestoring={convs.rewindMutation.isPending}
+                              />
+                            )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+              <div ref={bottomRef} />
+            </div>
+          </ScrollArea>
+
+          {/* Bottom Composer */}
+          <div className="shrink-0 border-t border-border/70 bg-background/95 px-4 py-3 sm:px-6">
+            <div className="mx-auto max-w-3xl space-y-2">
+              <PromptInput
+                value={input}
+                onChange={setInput}
+                onSubmit={() => handleSendPrompt()}
+                onStop={() => chat.stop()}
+                isStreaming={isStreaming}
+                modelId={modelId}
+                onModelChange={setModelId}
+                reasoningEffort={reasoningEffort}
+                onReasoningChange={setReasoningEffort}
+                isProviderReady={vault.isProviderReady}
+                scopedDocumentTitles={scopedDocumentTitles}
+                onRemoveScopedDoc={handleToggleSelectDocument}
+                isRecording={voice.isRecording}
+                isTranscribing={voice.isTranscribing}
+                hasDeepgramKey={hasDeepgramKey}
+                onToggleVoice={() => void voice.toggleRecording()}
+              />
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <KeyVaultDialog
+        isOpen={isVaultOpen}
+        onOpenChange={setIsVaultOpen}
+        keys={vault.keys}
+        sessionKeys={vault.sessionKeys}
+        onSaveEncrypted={(inputData) =>
+          vault.saveKeyMutation.mutateAsync(inputData)
+        }
+        onSaveSessionOnly={vault.saveSessionKey}
+        onDeleteKey={(provider) => vault.deleteKeyMutation.mutateAsync(provider)}
+        onDeleteSessionKey={vault.removeSessionKey}
+        onTestKey={(params) => vault.testKeyMutation.mutateAsync(params)}
+        isBusy={
+          vault.saveKeyMutation.isPending || vault.deleteKeyMutation.isPending
+        }
+      />
+
+      <SourceDrawer
+        citation={activeCitation}
+        onClose={() => setActiveCitation(null)}
+      />
+    </div>
+  );
+}
