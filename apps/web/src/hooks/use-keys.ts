@@ -81,6 +81,7 @@ export function useKeys(isAuthenticated: boolean) {
     keys: keysQuery.data?.keys ?? [],
     activeEmbeddingProvider: keysQuery.data?.activeEmbeddingProvider ?? null,
     demoTokenQuota: keysQuery.data?.demoTokenQuota ?? null,
+    demoLlamaParseQuota: keysQuery.data?.demoLlamaParseQuota ?? null,
     sessionKeyFlags,
     isLoading: keysQuery.isLoading,
     isProviderReady,

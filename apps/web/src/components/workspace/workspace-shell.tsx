@@ -108,6 +108,18 @@ interface VerificationNotice {
   title: string;
 }
 
+function formatCompactQuota(value: number): string {
+  if (value >= 1000) {
+    const thousands = value / 1000;
+    const formatted =
+      thousands >= 10 || Number.isInteger(thousands)
+        ? Math.round(thousands).toString()
+        : thousands.toFixed(1);
+    return `${formatted}k`;
+  }
+  return value.toLocaleString();
+}
+
 function getVerificationNotice(
   verification: CitationVerification | null
 ): VerificationNotice | null {
@@ -336,6 +348,36 @@ export function WorkspaceShell({
     vault.isProviderReady(p)
   ).length;
 
+  const activeModelProvider = getModelById(modelId).provider;
+  const activeProviderStatus = vault.keys.find(
+    (k) => k.provider === activeModelProvider
+  );
+  const isUsingDemoModelKey = Boolean(
+    activeProviderStatus?.hasServerDemoKey &&
+      !activeProviderStatus.hasUserKey &&
+      !vault.sessionKeyFlags[activeModelProvider]
+  );
+  const demoTokenQuota = vault.demoTokenQuota;
+  const demoTokenPct = demoTokenQuota
+    ? Math.min(
+        100,
+        Math.round(
+          (demoTokenQuota.used / Math.max(demoTokenQuota.limit, 1)) * 100
+        )
+      )
+    : 0;
+  const isDemoTokenExhausted = Boolean(
+    isUsingDemoModelKey &&
+      demoTokenQuota &&
+      demoTokenQuota.used >= demoTokenQuota.limit
+  );
+  const isDemoTokenWarning = Boolean(
+    isUsingDemoModelKey &&
+      demoTokenQuota &&
+      !isDemoTokenExhausted &&
+      demoTokenPct >= 80
+  );
+
   const inputRef = useRef('');
 
   function updateInput(nextValue: string) {
@@ -404,6 +446,14 @@ export function WorkspaceShell({
 
     if (!hasAnyLlmKey) {
       toast.error('Add an API key in the Key Vault before chatting.');
+      setIsVaultOpen(true);
+      return;
+    }
+
+    if (isDemoTokenExhausted && demoTokenQuota) {
+      toast.error(
+        `Free demo token limit reached (${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} tokens). Add your own API key in API Keys for unlimited chats.`
+      );
       setIsVaultOpen(true);
       return;
     }
@@ -689,10 +739,51 @@ export function WorkspaceShell({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {isUsingDemoModelKey && demoTokenQuota && (
+            <button
+              type="button"
+              onClick={() => setIsVaultOpen(true)}
+              title={
+                isDemoTokenExhausted
+                  ? `Free demo token limit reached (${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} tokens). Click to add your own API key.`
+                  : `Free demo tokens used: ${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} (${demoTokenPct}%). Click to add your own API key for unlimited usage.`
+              }
+              aria-label="Free demo token usage"
+              className={`hidden md:inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                isDemoTokenExhausted
+                  ? 'border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15'
+                  : isDemoTokenWarning
+                    ? 'border-amber-500/50 bg-amber-500/10 text-amber-800 hover:bg-amber-500/15 dark:text-amber-300'
+                    : 'border-border/85 bg-muted/40 text-muted-foreground hover:border-foreground/30 hover:text-foreground'
+              }`}
+            >
+              <span
+                className="h-1.5 w-12 overflow-hidden rounded-full bg-border/80"
+                aria-hidden="true"
+              >
+                <span
+                  className={`block h-full rounded-full transition-all ${
+                    isDemoTokenExhausted
+                      ? 'bg-destructive'
+                      : isDemoTokenWarning
+                        ? 'bg-amber-500'
+                        : 'bg-foreground/75'
+                  }`}
+                  style={{ width: `${demoTokenPct}%` }}
+                />
+              </span>
+              <span className="font-mono tabular-nums">
+                {isDemoTokenExhausted
+                  ? 'Free limit hit'
+                  : `${formatCompactQuota(demoTokenQuota.used)} / ${formatCompactQuota(demoTokenQuota.limit)} free`}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setIsVaultOpen(true)}
-            className={`group inline-flex h-8 items-center gap-1.5 sm:gap-2 rounded-full border px-2 sm:px-3 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+            className={`group inline-flex h-8 cursor-pointer items-center gap-1.5 sm:gap-2 rounded-full border px-2 sm:px-3 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
               hasAnyLlmKey
                 ? 'border-border/85 bg-muted/45 text-foreground hover:border-foreground/30 hover:bg-muted'
                 : 'border-amber-500/50 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
@@ -1116,6 +1207,30 @@ export function WorkspaceShell({
           {/* Bottom Composer */}
           <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
             <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
+              {isDemoTokenExhausted && demoTokenQuota && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Free token limit reached (
+                      {demoTokenQuota.used.toLocaleString()} /{' '}
+                      {demoTokenQuota.limit.toLocaleString()} tokens). Add your
+                      own API key for unlimited chats.
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsVaultOpen(true)}
+                    className="h-7 shrink-0 border-destructive/40 bg-background/80 px-2.5 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                  >
+                    <KeyRound className="mr-1 h-3 w-3" />
+                    Add API Key
+                  </Button>
+                </div>
+              )}
+
               {lastFailedPrompt && !isStreaming && (
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                   <div className="flex items-center gap-2 min-w-0">
@@ -1182,6 +1297,7 @@ export function WorkspaceShell({
         onOpenChange={setIsVaultOpen}
         keys={vault.keys}
         demoTokenQuota={vault.demoTokenQuota}
+        demoLlamaParseQuota={vault.demoLlamaParseQuota}
         sessionKeyFlags={vault.sessionKeyFlags}
         onSaveEncrypted={(inputData) =>
           vault.saveKeyMutation.mutateAsync(inputData)

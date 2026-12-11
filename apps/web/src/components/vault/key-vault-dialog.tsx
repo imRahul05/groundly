@@ -18,6 +18,7 @@ import {
   LLM_PROVIDERS,
   STT_MODEL_IDS,
   getModelsByProvider,
+  type DemoLlamaParseQuota,
   type DemoTokenQuota,
   type KeyProvider,
   type KeyStatusItem,
@@ -111,6 +112,7 @@ interface KeyVaultDialogProps {
   onOpenChange: (open: boolean) => void;
   keys: KeyStatusItem[];
   demoTokenQuota?: DemoTokenQuota | null;
+  demoLlamaParseQuota?: DemoLlamaParseQuota | null;
   sessionKeyFlags: SessionKeyFlags;
   onSaveEncrypted: (input: UpsertKeyInput) => Promise<{
     provider: string;
@@ -132,6 +134,7 @@ export function KeyVaultDialog({
   onOpenChange,
   keys,
   demoTokenQuota = null,
+  demoLlamaParseQuota = null,
   sessionKeyFlags,
   onSaveEncrypted,
   onSaveSessionOnly,
@@ -179,6 +182,39 @@ export function KeyVaultDialog({
   const isDemoQuotaExhausted = Boolean(
     demoTokenQuota && demoTokenQuota.used >= demoTokenQuota.limit
   );
+
+  const hasBuiltInDemoLlamaParse = keys.some(
+    (k) =>
+      k.provider === KEY_PROVIDERS.LLAMAPARSE &&
+      k.hasServerDemoKey &&
+      !k.hasUserKey &&
+      !sessionKeyFlags[KEY_PROVIDERS.LLAMAPARSE]
+  );
+  const llamaQuotaPct = demoLlamaParseQuota
+    ? Math.min(
+        100,
+        Math.round(
+          (demoLlamaParseQuota.used / Math.max(demoLlamaParseQuota.limit, 1)) *
+            100
+        )
+      )
+    : 0;
+  const isLlamaQuotaExhausted = Boolean(
+    demoLlamaParseQuota &&
+      demoLlamaParseQuota.used >= demoLlamaParseQuota.limit
+  );
+  const llamaPagesUsed = demoLlamaParseQuota
+    ? Math.floor(
+        demoLlamaParseQuota.used /
+          Math.max(demoLlamaParseQuota.creditsPerPage, 1)
+      )
+    : 0;
+  const llamaPagesLimit = demoLlamaParseQuota
+    ? Math.floor(
+        demoLlamaParseQuota.limit /
+          Math.max(demoLlamaParseQuota.creditsPerPage, 1)
+      )
+    : 0;
 
   const llmProviders = PROVIDER_META.filter((m) => m.group === 'llm');
   const pipelineProviders = PROVIDER_META.filter((m) => m.group === 'pipeline');
@@ -420,31 +456,66 @@ export function KeyVaultDialog({
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-          {demoTokenQuota && hasBuiltInDemoLlm && (
-            <div
-              className={`space-y-2 rounded-xl border p-3.5 text-xs ${
-                isDemoQuotaExhausted
-                  ? 'border-amber-500/50 bg-amber-500/10'
-                  : 'border-border/75 bg-muted/30'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-foreground">
-                  {isDemoQuotaExhausted
-                    ? 'Shared demo token limit reached'
-                    : 'Shared demo key quota (combined across all chats)'}
-                </span>
-                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {demoTokenQuota.used.toLocaleString()} /{' '}
-                  {demoTokenQuota.limit.toLocaleString()} tokens ({demoQuotaPct}
-                  %)
-                </span>
-              </div>
-              <Progress value={demoQuotaPct} className="h-1.5" />
-              <p className="text-[11px] text-muted-foreground">
-                Add your own Google Gemini, OpenAI, or Anthropic API key below
-                to unlock unlimited usage on your own key.
-              </p>
+          {((demoTokenQuota && hasBuiltInDemoLlm) ||
+            (demoLlamaParseQuota && hasBuiltInDemoLlamaParse)) && (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {demoTokenQuota && hasBuiltInDemoLlm && (
+                <div
+                  className={`space-y-2 rounded-xl border p-3.5 text-xs ${
+                    isDemoQuotaExhausted
+                      ? 'border-destructive/50 bg-destructive/10'
+                      : demoQuotaPct >= 80
+                        ? 'border-amber-500/50 bg-amber-500/10'
+                        : 'border-border/75 bg-muted/30'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-foreground">
+                      {isDemoQuotaExhausted
+                        ? 'Free AI chat token limit reached'
+                        : 'Free AI chat tokens (shared demo key)'}
+                    </span>
+                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {demoTokenQuota.used.toLocaleString()} /{' '}
+                      {demoTokenQuota.limit.toLocaleString()} ({demoQuotaPct}%)
+                    </span>
+                  </div>
+                  <Progress value={demoQuotaPct} className="h-1.5" />
+                  <p className="text-[11px] text-muted-foreground">
+                    Combined across all chats. Add your own Google Gemini,
+                    OpenAI, or Anthropic key below for unlimited chats.
+                  </p>
+                </div>
+              )}
+
+              {demoLlamaParseQuota && hasBuiltInDemoLlamaParse && (
+                <div
+                  className={`space-y-2 rounded-xl border p-3.5 text-xs ${
+                    isLlamaQuotaExhausted
+                      ? 'border-amber-500/50 bg-amber-500/10'
+                      : 'border-border/75 bg-muted/30'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-foreground">
+                      {isLlamaQuotaExhausted
+                        ? 'Free LlamaParse credits used up'
+                        : 'Free LlamaParse credits (shared demo key)'}
+                    </span>
+                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {demoLlamaParseQuota.used.toLocaleString()} /{' '}
+                      {demoLlamaParseQuota.limit.toLocaleString()} credits ·{' '}
+                      {llamaPagesUsed}/{llamaPagesLimit}p
+                    </span>
+                  </div>
+                  <Progress value={llamaQuotaPct} className="h-1.5" />
+                  <p className="text-[11px] text-muted-foreground">
+                    {demoLlamaParseQuota.creditsPerPage} credits/page. When
+                    exhausted, uploads fall back to the free local parser—or add
+                    your own LlamaParse key below.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 

@@ -46,7 +46,13 @@ const envSchema = z.object({
   DEMO_DEEPGRAM_API_KEY: z.string().optional().default(''),
   DEMO_MAX_DOCS_PER_USER: z.coerce.number().int().positive().default(50),
   DEMO_MAX_MESSAGES_PER_DAY: z.coerce.number().int().positive().default(250),
-  DEMO_MAX_TOKENS_PER_USER: z.coerce.number().int().positive().default(100_000),
+  DEMO_MAX_TOKENS_PER_USER: z.coerce.number().int().positive().default(30_000),
+  DEMO_LLAMAPARSE_MAX_CREDITS_PER_USER: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(2_000),
+  LLAMAPARSE_CREDITS_PER_PAGE: z.coerce.number().int().positive().default(10),
   UPLOAD_DIR: z.string().optional().default(''),
 });
 

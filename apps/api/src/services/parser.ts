@@ -544,6 +544,25 @@ function isPasswordProtectedPdfError(error: Error): boolean {
   return /password|encrypted|need a password|incorrect password/i.test(detail);
 }
 
+/**
+ * Fast, zero-credit local PDF page counter using pdf.js via unpdf so we can
+ * pre-check remaining demo LlamaParse credits before submitting a large PDF.
+ */
+export async function countPdfPagesLocally(
+  buffer: Buffer
+): Promise<number | null> {
+  try {
+    const pdf = await getDocumentProxy(new Uint8Array(buffer));
+    const pageCount = typeof pdf.numPages === 'number' ? pdf.numPages : null;
+    if (typeof pdf.destroy === 'function') {
+      await pdf.destroy().catch(() => undefined);
+    }
+    return pageCount && pageCount > 0 ? pageCount : null;
+  } catch {
+    return null;
+  }
+}
+
 async function parsePdfLocally(buffer: Buffer): Promise<LocalPdfResult> {
   try {
     const pdf = await getDocumentProxy(new Uint8Array(buffer));

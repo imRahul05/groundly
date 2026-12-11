@@ -39,8 +39,12 @@ const ALL_PROVIDERS = [
 keysRouter.get('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
 
-  const { storedKeys, activeEmbeddingProvider, demoTokensUsed } =
-    await withTenantDb(authReq.user.userId, async (tx) => {
+  const {
+    storedKeys,
+    activeEmbeddingProvider,
+    demoTokensUsed,
+    demoLlamaparseCreditsUsed,
+  } = await withTenantDb(authReq.user.userId, async (tx) => {
       const rows = await tx
         .select({
           provider: userApiKeys.provider,
@@ -62,7 +66,10 @@ keysRouter.get('/', async (req: Request, res: Response) => {
         .limit(1);
 
       const [userRow] = await tx
-        .select({ demoTokensUsed: users.demoTokensUsed })
+        .select({
+          demoTokensUsed: users.demoTokensUsed,
+          demoLlamaparseCreditsUsed: users.demoLlamaparseCreditsUsed,
+        })
         .from(users)
         .where(eq(users.id, authReq.user.userId))
         .limit(1);
@@ -77,6 +84,7 @@ keysRouter.get('/', async (req: Request, res: Response) => {
         storedKeys: rows,
         activeEmbeddingProvider: validEmb,
         demoTokensUsed: userRow?.demoTokensUsed ?? 0,
+        demoLlamaparseCreditsUsed: userRow?.demoLlamaparseCreditsUsed ?? 0,
       };
     });
 
@@ -100,6 +108,11 @@ keysRouter.get('/', async (req: Request, res: Response) => {
     demoTokenQuota: {
       used: demoTokensUsed,
       limit: env.DEMO_MAX_TOKENS_PER_USER,
+    },
+    demoLlamaParseQuota: {
+      used: demoLlamaparseCreditsUsed,
+      limit: env.DEMO_LLAMAPARSE_MAX_CREDITS_PER_USER,
+      creditsPerPage: env.LLAMAPARSE_CREDITS_PER_PAGE,
     },
   });
 });

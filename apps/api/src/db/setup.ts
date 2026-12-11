@@ -50,12 +50,17 @@ export async function initializeDatabase(): Promise<void> {
       name text NOT NULL,
       password_hash text NOT NULL,
       demo_tokens_used integer NOT NULL DEFAULT 0,
+      demo_llamaparse_credits_used integer NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `);
   await adminDb.execute(sql`
     ALTER TABLE users
     ADD COLUMN IF NOT EXISTS demo_tokens_used integer NOT NULL DEFAULT 0
+  `);
+  await adminDb.execute(sql`
+    ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS demo_llamaparse_credits_used integer NOT NULL DEFAULT 0
   `);
 
   await adminDb.execute(sql`
@@ -230,6 +235,47 @@ export async function initializeDatabase(): Promise<void> {
       `)
     );
   }
+
+  // Idempotently backfill historical demo usage for existing users who haven't added BYOK keys.
+  // Uses GREATEST() so reruns never double-count and deleted chats/docs never lower a user's counter.
+  await adminDb.execute(sql`
+    UPDATE users u
+    SET demo_tokens_used = GREATEST(
+      u.demo_tokens_used,
+      COALESCE((
+        SELECT SUM(COALESCE((m.usage->>'totalTokens')::int, 0))::int
+        FROM messages m
+        WHERE m.user_id = u.id
+          AND m.role = 'assistant'
+          AND m.usage IS NOT NULL
+      ), 0)
+    )
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM user_api_keys k
+      WHERE k.user_id = u.id
+        AND k.provider IN ('google', 'openai', 'anthropic')
+    )
+  `);
+
+  await adminDb.execute(sql`
+    UPDATE users u
+    SET demo_llamaparse_credits_used = GREATEST(
+      u.demo_llamaparse_credits_used,
+      COALESCE((
+        SELECT SUM(dv.page_count)::int * ${env.LLAMAPARSE_CREDITS_PER_PAGE}
+        FROM document_versions dv
+        WHERE dv.user_id = u.id
+          AND dv.parser_used = 'llamaparse'
+      ), 0)
+    )
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM user_api_keys k
+      WHERE k.user_id = u.id
+        AND k.provider = 'llamaparse'
+    )
+  `);
   } finally {
     if (migrationPool) {
       await migrationPool.end();

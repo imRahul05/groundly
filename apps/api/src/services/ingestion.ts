@@ -12,6 +12,7 @@ import {
   lt,
   ne,
   or,
+  sql,
 } from 'drizzle-orm';
 import { generateText } from 'ai';
 import { z } from 'zod';
@@ -40,8 +41,10 @@ import {
   documentChunks,
   documents,
   documentVersions,
+  users,
 } from '../db/schema.js';
 import {
+  countPdfPagesLocally,
   fetchLlamaParseJobPages,
   getLlamaParseJobStatus,
   parseDocumentFile,
@@ -314,6 +317,51 @@ function hasAnySessionOverrides(overrides?: SessionKeyOverrides): boolean {
   );
 }
 
+interface DemoLlamaParseQuotaCheck {
+  allowed: boolean;
+  used: number;
+  limit: number;
+  estimatedCredits: number;
+}
+
+async function canUseDemoLlamaParse(
+  userId: string,
+  ext: string,
+  buffer: Buffer
+): Promise<DemoLlamaParseQuotaCheck> {
+  const limit = env.DEMO_LLAMAPARSE_MAX_CREDITS_PER_USER;
+  const creditsPerPage = env.LLAMAPARSE_CREDITS_PER_PAGE;
+
+  const used = await withTenantDb(userId, async (tx) => {
+    const [row] = await tx
+      .select({ demoLlamaparseCreditsUsed: users.demoLlamaparseCreditsUsed })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return row?.demoLlamaparseCreditsUsed ?? 0;
+  });
+
+  if (used >= limit) {
+    return { allowed: false, used, limit, estimatedCredits: 0 };
+  }
+
+  let estimatedPages = 1;
+  if (ext === '.pdf') {
+    const pdfPages = await countPdfPagesLocally(buffer);
+    if (pdfPages !== null && pdfPages > 0) {
+      estimatedPages = pdfPages;
+    }
+  }
+
+  const estimatedCredits = estimatedPages * creditsPerPage;
+  return {
+    allowed: used + estimatedCredits <= limit,
+    used,
+    limit,
+    estimatedCredits,
+  };
+}
+
 async function finalizeParsedDocumentVersion(params: {
   userId: string;
   documentId: string;
@@ -325,6 +373,7 @@ async function finalizeParsedDocumentVersion(params: {
   startedAt: number;
   parseMs: number;
   mode: 'polling' | 'webhook';
+  usedDemoLlamaParse?: boolean;
 }): Promise<void> {
   const {
     userId,
@@ -337,6 +386,7 @@ async function finalizeParsedDocumentVersion(params: {
     startedAt,
     parseMs,
     mode,
+    usedDemoLlamaParse = false,
   } = params;
 
   if (parsed.pages.length === 0) {
@@ -508,6 +558,20 @@ async function finalizeParsedDocumentVersion(params: {
           and(eq(documents.id, documentId), eq(documents.userId, userId))
         );
     }
+
+    if (
+      usedDemoLlamaParse &&
+      parsed.parserUsed === 'llamaparse' &&
+      parsed.pageCount > 0
+    ) {
+      const creditsCharged = parsed.pageCount * env.LLAMAPARSE_CREDITS_PER_PAGE;
+      await tx
+        .update(users)
+        .set({
+          demoLlamaparseCreditsUsed: sql`${users.demoLlamaparseCreditsUsed} + ${creditsCharged}`,
+        })
+        .where(eq(users.id, userId));
+    }
   });
 
   console.info(
@@ -554,7 +618,19 @@ async function processDocumentVersion(params: {
           )
         : null;
 
+    let allowLlamaParse = Boolean(llamaKey);
+    if (llamaKey?.source === 'demo' && (ext === '.pdf' || ext === '.docx')) {
+      const quotaCheck = await canUseDemoLlamaParse(userId, ext, buffer);
+      if (!quotaCheck.allowed) {
+        allowLlamaParse = false;
+        console.info(
+          `[ingestion] demo LlamaParse credit quota exceeded (used=${quotaCheck.used}/${quotaCheck.limit}, est=${quotaCheck.estimatedCredits}); falling back to local parser for version=${versionId}`
+        );
+      }
+    }
+
     if (
+      allowLlamaParse &&
       llamaKey &&
       webhookUrl &&
       (ext === '.pdf' || ext === '.docx') &&
@@ -620,6 +696,7 @@ async function processDocumentVersion(params: {
             startedAt,
             parseMs: Date.now() - parseStart,
             mode: 'webhook',
+            usedDemoLlamaParse: llamaKey.source === 'demo',
           });
           return;
         }
@@ -694,13 +771,19 @@ async function processDocumentVersion(params: {
     }
 
     const parseStart = Date.now();
-    const parsed = await parseDocumentFile({
-      userId,
-      buffer,
-      ext,
-      mimeType,
-      sessionOverrides,
-    });
+    const parsed = allowLlamaParse
+      ? await parseDocumentFile({
+          userId,
+          buffer,
+          ext,
+          mimeType,
+          sessionOverrides,
+        })
+      : await parseDocumentLocally({
+          buffer,
+          ext,
+          mimeType,
+        });
     const parseMs = Date.now() - parseStart;
 
     await finalizeParsedDocumentVersion({
@@ -714,6 +797,7 @@ async function processDocumentVersion(params: {
       startedAt,
       parseMs,
       mode: 'polling',
+      usedDemoLlamaParse: allowLlamaParse && llamaKey?.source === 'demo',
     });
   } catch (err) {
     const message =
@@ -739,6 +823,7 @@ async function completeLlamaParseWebhookJob(params: {
 
   try {
     let parsed: ParsedDocumentResult | null = null;
+    let usedDemoLlamaParse = false;
     const parseStart = Date.now();
 
     if (
@@ -753,6 +838,7 @@ async function completeLlamaParseWebhookJob(params: {
         try {
           const pages = await fetchLlamaParseJobPages(jobId, llamaKey.apiKey);
           if (pages.length > 0) {
+            usedDemoLlamaParse = llamaKey.source === 'demo';
             parsed = {
               pages,
               parserUsed: 'llamaparse',
@@ -792,6 +878,7 @@ async function completeLlamaParseWebhookJob(params: {
       startedAt,
       parseMs: Date.now() - parseStart,
       mode: 'webhook',
+      usedDemoLlamaParse,
     });
   } catch (err) {
     const message =

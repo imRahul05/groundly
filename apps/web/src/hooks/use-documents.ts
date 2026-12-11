@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DOCUMENT_STATUSES, type DocumentItem } from '@verilens/shared';
+import { KEYS_QUERY_KEY } from '@/hooks/use-keys';
 import {
   activateDocumentVersion,
   deleteDocument,
@@ -113,10 +115,20 @@ export function useDocuments(isAuthenticated: boolean) {
     },
   });
 
+  const hasActiveUploads = hasInProgressDocument(documentsQuery.data);
+  const hadActiveUploadsRef = useRef(false);
+
+  useEffect(() => {
+    if (hadActiveUploadsRef.current && !hasActiveUploads) {
+      void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
+    }
+    hadActiveUploadsRef.current = hasActiveUploads;
+  }, [hasActiveUploads, queryClient]);
+
   return {
     documents: documentsQuery.data ?? [],
     isLoading: documentsQuery.isLoading,
-    hasActiveUploads: hasInProgressDocument(documentsQuery.data),
+    hasActiveUploads,
     uploadMutation,
     deleteDocumentMutation,
     deleteVersionMutation,
