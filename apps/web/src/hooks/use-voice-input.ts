@@ -54,7 +54,11 @@ const deepgramLiveMessageSchema = z.object({
     .optional(),
 });
 
-export type VoiceMode = 'deepgram-live' | 'hybrid-live' | 'browser-live' | null;
+export type VoiceMode =
+  | 'deepgram-live'
+  | 'deepgram-batch'
+  | 'browser-live'
+  | null;
 
 export interface UseVoiceInputOptions {
   hasDeepgramKey: boolean;
@@ -69,7 +73,6 @@ const IDLE_WAVEFORM: number[] = Array.from(
   { length: WAVEFORM_BAR_COUNT },
   () => 0.16
 );
-const LOW_BITRATE_OPUS_BPS = 24_000;
 
 function joinDictation(base: string, dictated: string): string {
   const cleanDictated = dictated.trim();
@@ -96,6 +99,18 @@ function getPreferredAudioMimeType(): string {
   return '';
 }
 
+function getBrowserSpeechCtor(): (new () => BrowserSpeechRecognition) | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const speechWindow = window as WindowWithSpeech;
+  return (
+    speechWindow.SpeechRecognition ??
+    speechWindow.webkitSpeechRecognition ??
+    null
+  );
+}
+
 export function useVoiceInput({
   hasDeepgramKey,
   getCurrentInput,
@@ -116,11 +131,10 @@ export function useVoiceInput({
   const chunksRef = useRef<Blob[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafIdRef = useRef<number | null>(null);
+  const synthWaveIdRef = useRef<number | null>(null);
+  const speechEnergyRef = useRef(0.28);
   const timerIdRef = useRef<number | null>(null);
 
-  // Track the exact input state when dictation began so live interim words and
-  // Deepgram Nova-3 refinement never overwrite text the user typed beforehand
-  // or already submitted.
   const baseTextRef = useRef('');
   const lastLiveFullTextRef = useRef('');
   const committedTranscriptRef = useRef('');
@@ -132,10 +146,15 @@ export function useVoiceInput({
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
+    if (synthWaveIdRef.current !== null) {
+      window.clearInterval(synthWaveIdRef.current);
+      synthWaveIdRef.current = null;
+    }
     if (audioCtxRef.current) {
       void audioCtxRef.current.close().catch(() => undefined);
       audioCtxRef.current = null;
     }
+    speechEnergyRef.current = 0.28;
     setAudioLevels(IDLE_WAVEFORM);
   }, []);
 
@@ -180,7 +199,6 @@ export function useVoiceInput({
             lastFrameAt = timestamp;
             analyser.getByteFrequencyData(freqData);
 
-            // Spread speech-band bins (indices 1..20) symmetrically across 12 bars
             const nextLevels: number[] = [];
             for (let i = 0; i < WAVEFORM_BAR_COUNT; i++) {
               const distFromCenter = Math.abs(
@@ -201,11 +219,36 @@ export function useVoiceInput({
 
         rafIdRef.current = requestAnimationFrame(sample);
       } catch {
-        // AudioContext unavailable; keep gentle fallback bars
+        // AudioContext unavailable; keep fallback bars
       }
     },
     [stopAudioMeter]
   );
+
+  // Smooth speech-reactive waveform for browser-live mode (avoids opening a
+  // second competing mic stream alongside SpeechRecognition on macOS/Safari).
+  const startSpeechReactiveMeter = useCallback(() => {
+    stopAudioMeter();
+    let phase = 0;
+    synthWaveIdRef.current = window.setInterval(() => {
+      phase += 0.45;
+      const energy = speechEnergyRef.current;
+      speechEnergyRef.current = Math.max(0.24, energy * 0.88);
+
+      const nextLevels: number[] = [];
+      for (let i = 0; i < WAVEFORM_BAR_COUNT; i++) {
+        const centerWeight =
+          1 - Math.abs(i - (WAVEFORM_BAR_COUNT - 1) / 2) / WAVEFORM_BAR_COUNT;
+        const wave = 0.5 + 0.5 * Math.sin(phase + i * 0.75);
+        const level = Math.min(
+          1,
+          Math.max(0.16, energy * centerWeight * (0.45 + 0.65 * wave))
+        );
+        nextLevels.push(level);
+      }
+      setAudioLevels(nextLevels);
+    }, 70);
+  }, [stopAudioMeter]);
 
   const emitLiveDictation = useCallback(
     (dictatedText: string) => {
@@ -214,79 +257,6 @@ export function useVoiceInput({
       onLiveInputChange(nextFull);
     },
     [onLiveInputChange]
-  );
-
-  const startBrowserLiveSpeech = useCallback(
-    (isCompanionPreview: boolean): boolean => {
-      const speechWindow = window as WindowWithSpeech;
-      const SpeechCtor =
-        speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
-      if (!SpeechCtor) {
-        return false;
-      }
-
-      try {
-        const recognition = new SpeechCtor();
-        recognition.lang = 'en-US';
-        recognition.continuous = true;
-        recognition.interimResults = true;
-        recognition.maxAlternatives = 1;
-
-        recognition.onresult = (event) => {
-          let finalized = '';
-          let interim = '';
-          for (let i = 0; i < event.results.length; i++) {
-            const res = event.results[i];
-            const text = res?.[0]?.transcript ?? '';
-            if (!text) continue;
-            if (res?.isFinal) {
-              finalized += `${text} `;
-            } else {
-              interim += text;
-            }
-          }
-          const combined = `${finalized}${interim}`.trim();
-          committedTranscriptRef.current = finalized.trim();
-          if (combined.length > 0) {
-            emitLiveDictation(combined);
-          }
-        };
-
-        recognition.onerror = (event) => {
-          // If Web Speech is running purely as a live companion alongside Deepgram,
-          // silently yield to Deepgram instead of surfacing browser mic conflicts.
-          if (isCompanionPreview) {
-            speechRef.current = null;
-            return;
-          }
-          if (event.error !== 'aborted' && event.error !== 'no-speech') {
-            onError(`Voice input error: ${event.error}`);
-          }
-          setIsRecording(false);
-          setVoiceMode(null);
-          stopTimer();
-        };
-
-        recognition.onend = () => {
-          if (!isCompanionPreview) {
-            setIsRecording(false);
-            setVoiceMode(null);
-            stopTimer();
-            stopAudioMeter();
-            streamRef.current?.getTracks().forEach((track) => track.stop());
-            streamRef.current = null;
-          }
-          speechRef.current = null;
-        };
-
-        speechRef.current = recognition;
-        recognition.start();
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [emitLiveDictation, onError, stopAudioMeter, stopTimer]
   );
 
   const stopRecording = useCallback(() => {
@@ -336,6 +306,82 @@ export function useVoiceInput({
     };
   }, [stopRecording]);
 
+  const startBrowserLiveSpeech = useCallback((): boolean => {
+    const SpeechCtor = getBrowserSpeechCtor();
+    if (!SpeechCtor) {
+      return false;
+    }
+
+    try {
+      const recognition = new SpeechCtor();
+      recognition.lang = 'en-US';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.onresult = (event) => {
+        speechEnergyRef.current = 0.95;
+        let finalized = '';
+        let interim = '';
+        for (let i = 0; i < event.results.length; i++) {
+          const res = event.results[i];
+          const text = res?.[0]?.transcript ?? '';
+          if (!text) continue;
+          if (res?.isFinal) {
+            finalized += `${text} `;
+          } else {
+            interim += text;
+          }
+        }
+        const combined = `${finalized}${interim}`.trim();
+        committedTranscriptRef.current = finalized.trim();
+        if (combined.length > 0) {
+          emitLiveDictation(combined);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        if (event.error !== 'aborted' && event.error !== 'no-speech') {
+          onError(`Voice input error: ${event.error}`);
+        }
+        stopAudioMeter();
+        stopTimer();
+        setIsRecording(false);
+        setVoiceMode(null);
+        speechRef.current = null;
+      };
+
+      recognition.onend = () => {
+        if (committedTranscriptRef.current) {
+          onFinalTranscript?.(committedTranscriptRef.current);
+        }
+        stopAudioMeter();
+        stopTimer();
+        setIsRecording(false);
+        setVoiceMode(null);
+        speechRef.current = null;
+      };
+
+      speechRef.current = recognition;
+      recognition.start();
+      startSpeechReactiveMeter();
+      startTimer();
+      setVoiceMode('browser-live');
+      setIsRecording(true);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [
+    emitLiveDictation,
+    onError,
+    onFinalTranscript,
+    startSpeechReactiveMeter,
+    startTimer,
+    stopAudioMeter,
+    stopTimer,
+  ]);
+
   const startRecording = useCallback(async () => {
     if (isRecording) {
       stopRecording();
@@ -350,30 +396,37 @@ export function useVoiceInput({
     lastLiveFullTextRef.current = baseTextRef.current;
     committedTranscriptRef.current = '';
 
-    // Path 1 & 2: Deepgram Nova-3 (Streaming WebSocket if token grant supported,
-    // otherwise live instant Web Speech preview + compact 24kbps Opus Nova-3 refinement)
+    // Check if Deepgram direct WebSocket streaming is available (cached after first check)
+    let tokenInfo: Awaited<ReturnType<typeof requestDeepgramStreamingToken>> | null =
+      null;
+    if (hasDeepgramKey && streamingAvailableRef.current !== false) {
+      tokenInfo = await requestDeepgramStreamingToken().catch(() => null);
+      if (tokenInfo?.mode === 'streaming' && tokenInfo.token) {
+        streamingAvailableRef.current = true;
+      } else if (tokenInfo?.mode === 'batch') {
+        streamingAvailableRef.current = false;
+      }
+    }
+
+    if (isStoppingRef.current) {
+      return;
+    }
+
+    // Tier 1: Direct Browser-to-Deepgram Nova-3 WebSocket Streaming (<200ms live dictation)
     if (
-      hasDeepgramKey &&
+      tokenInfo?.mode === 'streaming' &&
+      tokenInfo.token &&
       typeof navigator !== 'undefined' &&
       navigator.mediaDevices
     ) {
       try {
-        // Request microphone and (if not already known to be batch-only) Deepgram streaming token in parallel
-        const tokenPromise =
-          streamingAvailableRef.current === false
-            ? Promise.resolve(null)
-            : requestDeepgramStreamingToken().catch(() => null);
-
-        const [stream, tokenInfo] = await Promise.all([
-          navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-            },
-          }),
-          tokenPromise,
-        ]);
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
 
         if (isStoppingRef.current) {
           stream.getTracks().forEach((t) => t.stop());
@@ -385,143 +438,71 @@ export function useVoiceInput({
         startTimer();
 
         const mimeType = getPreferredAudioMimeType();
-        const recorderOptions: MediaRecorderOptions = {
-          ...(mimeType ? { mimeType } : {}),
-          audioBitsPerSecond: LOW_BITRATE_OPUS_BPS,
-        };
+        const recorder = new MediaRecorder(
+          stream,
+          mimeType ? { mimeType } : undefined
+        );
+        mediaRecorderRef.current = recorder;
 
-        // Tier 1: Direct Browser-to-Deepgram Nova-3 Real-Time WebSocket Streaming (<200ms latency)
-        if (tokenInfo?.mode === 'streaming' && tokenInfo.token) {
-          streamingAvailableRef.current = true;
-          const wsUrl = `wss://api.deepgram.com/v1/listen?model=${encodeURIComponent(
-            tokenInfo.model
-          )}&smart_format=true&punctuate=true&interim_results=true&endpointing=300`;
+        const wsUrl = `wss://api.deepgram.com/v1/listen?model=${encodeURIComponent(
+          tokenInfo.model
+        )}&smart_format=true&punctuate=true&interim_results=true&endpointing=300`;
+        const ws = new WebSocket(wsUrl, ['bearer', tokenInfo.token]);
+        socketRef.current = ws;
 
-          const ws = new WebSocket(wsUrl, ['bearer', tokenInfo.token]);
-          socketRef.current = ws;
-
-          const recorder = new MediaRecorder(stream, recorderOptions);
-          mediaRecorderRef.current = recorder;
-
-          ws.onopen = () => {
-            if (recorder.state === 'inactive' && !isStoppingRef.current) {
-              recorder.start(250);
-            }
-          };
-
-          ws.onmessage = (event) => {
-            if (typeof event.data !== 'string') return;
-            try {
-              const raw = JSON.parse(event.data);
-              const parsed = deepgramLiveMessageSchema.safeParse(raw);
-              if (!parsed.success) return;
-
-              const altText =
-                parsed.data.channel?.alternatives[0]?.transcript?.trim() ?? '';
-              if (!altText) return;
-
-              if (parsed.data.is_final) {
-                committedTranscriptRef.current = committedTranscriptRef.current
-                  ? `${committedTranscriptRef.current} ${altText}`
-                  : altText;
-                emitLiveDictation(committedTranscriptRef.current);
-              } else {
-                const liveText = committedTranscriptRef.current
-                  ? `${committedTranscriptRef.current} ${altText}`
-                  : altText;
-                emitLiveDictation(liveText);
-              }
-            } catch {
-              // Ignore non-transcript Deepgram control frames
-            }
-          };
-
-          ws.onerror = () => {
-            streamingAvailableRef.current = false;
-          };
-
-          recorder.ondataavailable = (event) => {
-            if (
-              event.data.size > 0 &&
-              ws.readyState === WebSocket.OPEN
-            ) {
-              ws.send(event.data);
-            }
-          };
-
-          recorder.onstop = () => {
-            stream.getTracks().forEach((track) => track.stop());
-            streamRef.current = null;
-            mediaRecorderRef.current = null;
-            if (committedTranscriptRef.current) {
-              onFinalTranscript?.(committedTranscriptRef.current);
-            }
-          };
-
-          setVoiceMode('deepgram-live');
-          setIsRecording(true);
-          return;
-        }
-
-        if (tokenInfo?.mode === 'batch') {
-          streamingAvailableRef.current = false;
-        }
-
-        // Tier 2: Instant Live Browser Preview + Compact 24kbps Opus Deepgram Nova-3 Refinement
-        const recorder = new MediaRecorder(stream, recorderOptions);
-        chunksRef.current = [];
-
-        recorder.ondataavailable = (event) => {
-          if (event.data.size > 0) {
-            chunksRef.current.push(event.data);
+        ws.onopen = () => {
+          if (recorder.state === 'inactive' && !isStoppingRef.current) {
+            recorder.start(250);
           }
         };
 
-        recorder.onstop = async () => {
+        ws.onmessage = (event) => {
+          if (typeof event.data !== 'string') return;
+          try {
+            const raw = JSON.parse(event.data);
+            const parsed = deepgramLiveMessageSchema.safeParse(raw);
+            if (!parsed.success) return;
+
+            const altText =
+              parsed.data.channel?.alternatives[0]?.transcript?.trim() ?? '';
+            if (!altText) return;
+
+            if (parsed.data.is_final) {
+              committedTranscriptRef.current = committedTranscriptRef.current
+                ? `${committedTranscriptRef.current} ${altText}`
+                : altText;
+              emitLiveDictation(committedTranscriptRef.current);
+            } else {
+              const liveText = committedTranscriptRef.current
+                ? `${committedTranscriptRef.current} ${altText}`
+                : altText;
+              emitLiveDictation(liveText);
+            }
+          } catch {
+            // Ignore control frames
+          }
+        };
+
+        ws.onerror = () => {
+          streamingAvailableRef.current = false;
+        };
+
+        recorder.ondataavailable = (event) => {
+          if (event.data.size > 0 && ws.readyState === WebSocket.OPEN) {
+            ws.send(event.data);
+          }
+        };
+
+        recorder.onstop = () => {
           stream.getTracks().forEach((track) => track.stop());
           streamRef.current = null;
           mediaRecorderRef.current = null;
-
-          const blobType = mimeType || 'audio/webm';
-          const blob = new Blob(chunksRef.current, { type: blobType });
-          chunksRef.current = [];
-          if (blob.size < 400) return;
-
-          setIsTranscribing(true);
-          try {
-            const res = await transcribeAudioClip(blob);
-            const refined = res.transcript.trim();
-            if (refined.length > 0) {
-              // Only replace the dictated span if the user hasn't already sent/cleared it
-              const current = getCurrentInput();
-              const untouched =
-                current === lastLiveFullTextRef.current ||
-                current === baseTextRef.current;
-              if (untouched) {
-                emitLiveDictation(refined);
-              }
-              onFinalTranscript?.(refined);
-            } else if (!committedTranscriptRef.current) {
-              onError('No speech detected in recording.');
-            }
-          } catch (err) {
-            // If live browser preview already populated text, avoid disruptive errors
-            if (!committedTranscriptRef.current) {
-              onError(
-                err instanceof Error
-                  ? err.message
-                  : 'Deepgram transcription failed'
-              );
-            }
-          } finally {
-            setIsTranscribing(false);
+          if (committedTranscriptRef.current) {
+            onFinalTranscript?.(committedTranscriptRef.current);
           }
         };
 
-        mediaRecorderRef.current = recorder;
-        recorder.start(250);
-        startBrowserLiveSpeech(true);
-        setVoiceMode('hybrid-live');
+        setVoiceMode('deepgram-live');
         setIsRecording(true);
         return;
       } catch (err) {
@@ -536,32 +517,99 @@ export function useVoiceInput({
       }
     }
 
-    // Tier 3: Zero-key Browser Live Speech Recognition + live mic waveform
-    const started = startBrowserLiveSpeech(false);
-    if (!started) {
-      onError(
-        'Voice input requires a Deepgram API key in API Key Vault or a browser supporting Web Speech.'
-      );
+    // Tier 2: Instant 0ms Live Dictation via Browser Web Speech API (never competes
+    // with MediaRecorder for the mic, eliminating audio corruption & post-stop lag)
+    if (startBrowserLiveSpeech()) {
       return;
     }
 
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices) {
+    // Tier 3: Clean Single-Container Deepgram Nova-3 Batch Fallback (Firefox / non-WebSpeech)
+    if (
+      hasDeepgramKey &&
+      typeof navigator !== 'undefined' &&
       navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .then((stream) => {
-          if (isStoppingRef.current) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
+    ) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (isStoppingRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        streamRef.current = stream;
+        startAudioMeter(stream);
+        startTimer();
+
+        const mimeType = getPreferredAudioMimeType();
+        const baseMime = mimeType.split(';')[0]?.trim() || 'audio/webm';
+        const recorder = new MediaRecorder(
+          stream,
+          mimeType ? { mimeType } : undefined
+        );
+
+        chunksRef.current = [];
+        recorder.ondataavailable = (event) => {
+          if (event.data.size > 0) {
+            chunksRef.current.push(event.data);
           }
-          streamRef.current = stream;
-          startAudioMeter(stream);
-        })
-        .catch(() => undefined);
+        };
+
+        recorder.onstop = async () => {
+          stream.getTracks().forEach((track) => track.stop());
+          streamRef.current = null;
+          mediaRecorderRef.current = null;
+
+          const blob = new Blob(chunksRef.current, { type: baseMime });
+          chunksRef.current = [];
+          if (blob.size < 1500) return;
+
+          setIsTranscribing(true);
+          try {
+            const res = await transcribeAudioClip(blob);
+            const text = res.transcript.trim();
+            if (text.length > 0) {
+              const current = getCurrentInput();
+              if (
+                current === lastLiveFullTextRef.current ||
+                current === baseTextRef.current
+              ) {
+                emitLiveDictation(text);
+              }
+              onFinalTranscript?.(text);
+            } else {
+              onError('No speech detected in recording.');
+            }
+          } catch (err) {
+            onError(
+              err instanceof Error
+                ? err.message
+                : 'Deepgram transcription failed'
+            );
+          } finally {
+            setIsTranscribing(false);
+          }
+        };
+
+        mediaRecorderRef.current = recorder;
+        recorder.start();
+        setVoiceMode('deepgram-batch');
+        setIsRecording(true);
+        return;
+      } catch (err) {
+        stopAudioMeter();
+        stopTimer();
+        onError(
+          err instanceof Error
+            ? `Microphone access failed: ${err.message}`
+            : 'Microphone permission denied'
+        );
+        return;
+      }
     }
 
-    startTimer();
-    setVoiceMode('browser-live');
-    setIsRecording(true);
+    onError(
+      'Voice input requires a Deepgram API key in API Key Vault or a browser supporting Web Speech.'
+    );
   }, [
     emitLiveDictation,
     getCurrentInput,

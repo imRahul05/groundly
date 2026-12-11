@@ -103,9 +103,9 @@ export function PromptInput({
   const voiceModeLabel =
     voiceMode === 'deepgram-live'
       ? 'Deepgram Nova-3 Live'
-      : voiceMode === 'hybrid-live'
-        ? 'Live Dictation · Nova-3'
-        : 'Listening';
+      : voiceMode === 'deepgram-batch'
+        ? 'Recording · Deepgram Nova-3'
+        : 'Live Dictation';
 
   return (
     <form

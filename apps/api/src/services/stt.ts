@@ -60,13 +60,18 @@ export async function transcribeWithDeepgram(
     );
   }
 
+  if (audioBuffer.length < 1000) {
+    return { transcript: '' };
+  }
+
+  const baseMimeType = mimeType.split(';')[0]?.trim() || 'audio/webm';
   const endpoint = `https://api.deepgram.com/v1/listen?model=${STT_MODEL_IDS.DEEPGRAM}&smart_format=true&punctuate=true`;
 
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       Authorization: `Token ${resolved.apiKey}`,
-      'Content-Type': mimeType || 'audio/webm',
+      'Content-Type': baseMimeType,
     },
     body: new Uint8Array(audioBuffer),
   });
