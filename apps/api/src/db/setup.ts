@@ -238,7 +238,7 @@ const isDirectExecution =
 if (isDirectExecution) {
   initializeDatabase()
     .then(() => {
-      console.log('VeriLens database initialized (pgvector, tsvector, HNSW, RLS).');
+      console.log('Groundly database initialized (pgvector, tsvector, HNSW, RLS).');
       return pool.end();
     })
     .catch((error: Error) => {

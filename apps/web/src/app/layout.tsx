@@ -10,7 +10,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'VeriLens — Grounded Document Intelligence',
+  title: 'Groundly — Grounded Document Intelligence',
   description:
     'Private, multi-tenant, citation-grounded RAG workspace with atomic document versioning, table-aware parsing, and BYOK key vault.',
 };

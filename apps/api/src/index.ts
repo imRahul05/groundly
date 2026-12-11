@@ -6,17 +6,17 @@ import { pool } from './db/client.js';
 async function startServer(): Promise<void> {
   try {
     await initializeDatabase();
-    console.log('[VeriLens API] Database schema, pgvector, and RLS verified.');
+    console.log('[Groundly API] Database schema, pgvector, and RLS verified.');
   } catch (err) {
     console.warn(
-      '[VeriLens API] Could not auto-initialize database on boot (verify DATABASE_URL):',
+      '[Groundly API] Could not auto-initialize database on boot (verify DATABASE_URL):',
       err instanceof Error ? err.message : 'unknown error'
     );
   }
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {
-    console.log(`[VeriLens API] Express server running on http://localhost:${env.PORT}`);
+    console.log(`[Groundly API] Express server running on http://localhost:${env.PORT}`);
   });
 
   const shutdown = async (): Promise<void> => {

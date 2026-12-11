@@ -69,11 +69,11 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
         {/* Brand Header */}
         <div className="relative z-10 flex items-center justify-between">
           <div className="inline-flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background text-xs font-bold tracking-tight">
-              VL
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background text-sm font-bold tracking-tight">
+              G
             </div>
             <span className="text-sm font-semibold tracking-tight">
-              VeriLens
+              Groundly
             </span>
           </div>
           <span className="rounded-full border border-border/80 bg-background/75 px-2.5 py-1 text-[10px] uppercase tracking-widest text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]">
@@ -111,11 +111,11 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
         {/* Top Row (Mobile Brand / Desktop Status + Theme Toggle) */}
         <header className="flex items-center justify-between">
           <div className="inline-flex items-center gap-2.5 lg:invisible">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background text-xs font-bold">
-              VL
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background text-sm font-bold">
+              G
             </div>
             <span className="text-sm font-semibold tracking-tight">
-              VeriLens
+              Groundly
             </span>
           </div>
 
@@ -135,7 +135,7 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
               Workspace Access
             </p>
             <h2 className="text-2xl font-semibold tracking-tight sm:text-[1.65rem]">
-              Sign in to VeriLens
+              Sign in to Groundly
             </h2>
             <p className="text-xs leading-relaxed text-muted-foreground">
               Continue with Google to open or create your encrypted document

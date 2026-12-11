@@ -525,10 +525,10 @@ export function WorkspaceShell({
           >
             <Menu className="h-4 w-4" />
           </Button>
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-foreground text-background font-mono text-xs font-bold">
-            VL
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-foreground text-background font-mono text-sm font-bold">
+            G
           </div>
-          <span className="text-sm font-semibold tracking-tight">VeriLens</span>
+          <span className="text-sm font-semibold tracking-tight">Groundly</span>
           <Badge
             variant="outline"
             className="hidden sm:inline-flex font-mono text-[10px] font-normal"

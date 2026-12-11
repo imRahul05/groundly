@@ -1,6 +1,6 @@
-# VeriLens — Citation-Grounded Multi-Tenant RAG Workspace
+# Groundly — Citation-Grounded Multi-Tenant RAG Workspace
 
-VeriLens lets users create private accounts, upload complex documents (contracts, policies, manuals, CSVs, and table-heavy PDFs), manage document versions atomically, and ask plain-language questions with verifiable page- and section-level citations.
+Groundly lets users create private accounts, upload complex documents (contracts, policies, manuals, CSVs, and table-heavy PDFs), manage document versions atomically, and ask plain-language questions with verifiable page- and section-level citations.
 
 Built from scratch in **TypeScript throughout** using **Next.js 16 + Tailwind CSS v4 + shadcn/ui AI Elements** on the frontend, an **Express 5** backend, **Vercel AI SDK** (model-agnostic with configurable reasoning/Chain of Thought), **PostgreSQL (`pgvector` + `tsvector` + Row-Level Security)**, **LlamaParse** (with local parser fallback), and **Deepgram `nova-3` STT**.
 
@@ -31,15 +31,16 @@ flowchart TB
    - **Google-only sign-in & automatic sign-up** via **Neon Managed Better Auth** (`@neondatabase/auth`), issuing short-lived Ed25519 JWTs verified by Express against Neon's public JWKS endpoint (`${NEON_AUTH_BASE_URL}/.well-known/jwks.json`).
    - Every tenant query executes inside `withTenantDb(userId, tx => ...)` which sets `SET LOCAL app.current_user_id` so **PostgreSQL Row-Level Security (RLS)** enforces isolation at the database engine level, in addition to explicit `WHERE user_id = $1` filters.
    - Raw uploaded files are stored privately per-user in **Neon Object Storage** (S3-compatible branched bucket via `@aws-sdk/client-s3`) with automatic local-disk fallback when S3 vars are unset.
-3. **Atomic Document Versioning (*"Can't have answers coming from the old one"*)**
+3. **Atomic Document Versioning & Rollback (*"Can't have answers coming from the old one"*)**
    - First-class `documents` → `document_versions` (`is_active`) → `document_chunks`.
-   - Uploading a file with the same filename (or clicking **New ver**) ingests `v2` with `is_active = false` while `v1` stays live. Once embeddings finish, a single ACID Postgres transaction flips `v1.is_active = false` and `v2.is_active = true`. Retrieval queries strictly join `dv.is_active = true`.
-4. **Table-Heavy Long PDFs (*"Long PDFs full of tables, not neat text"*)**
-   - Integrates **LlamaParse** (`@llamaindex/llama-cloud` `cost_effective` tier) for high-fidelity Markdown table extraction per page, immediately deleting remote parse jobs afterwards. Falls back automatically to built-in `unpdf` / `mammoth` / CSV-to-Markdown parsing when no LlamaCloud key is provided.
-   - **Table-Aware Markdown Chunker** keeps tables intact up to 2,200 characters and splits giant multi-page tables *between rows* while repeating the header row and heading hierarchy on every sub-chunk.
-5. **Untrusted Third-Party Documents (*"Half my documents were written by other people"*)**
-   - **Security:** Magic-byte signature validation (`file-type`), XML prompt-injection sandboxing (`<untrusted_document_chunk>`), strict instruction hierarchy, and XSS-safe Markdown rendering (no `dangerouslySetInnerHTML`).
-   - **Orientation:** Auto-generates a concise summary + 3 starter suggestion prompts upon ingestion so users can explore unfamiliar documents immediately.
+   - Uploading a file with the same filename (or clicking **New ver**) deduplicates identical SHA-256 uploads, locks the parent row (`FOR UPDATE`), and ingests `v2` with `is_active = false` while `v1` stays live. Once embeddings finish, a single ACID Postgres transaction flips `v1.is_active = false` and `v2.is_active = true` with a monotonic version guard. Any prior ready version can also be restored via 1-click **Restore as active**.
+4. **Table-Heavy Long PDFs & Push Webhooks (*"Long PDFs full of tables, not neat text"*)**
+   - Integrates **LlamaParse v2** (`@llamaindex/llama-cloud`) with **push webhooks on Vercel production** (HMAC-SHA256 `LC-Signature` + signed tenant correlation token, zero idle serverless wait) and automatic **1-second polling fallback** for localhost dev and ephemeral session-only BYOK keys. Immediately deletes remote LlamaCloud jobs after retrieval and falls back cleanly to built-in `unpdf` / `mammoth` / RFC-4180 CSV-to-Markdown parsing.
+   - **Table-Aware Cross-Page Chunker** keeps tables intact up to 4,000 characters, splits giant multi-page tables *between rows* while repeating headers across page breaks, and preserves trailing prose overlap across pages.
+   - **High-Throughput Indexing** runs parallel embedding batches (`100` chunks/batch, concurrency `4`) concurrently with time-bounded orientation generation, plus direct presigned S3 uploads for large files up to 20 MB.
+5. **Untrusted Third-Party Documents & Post-Generation Verification (*"Half my documents were written by other people"*)**
+   - **Security:** Magic-byte signature validation (`file-type`), per-request nonce XML prompt-injection sandboxing (`<untrusted_document_chunk nonce="...">`), strict instruction hierarchy, Markdown image/link sanitization, and **post-generation citation & number verification** (`verified` / `partial` / `ungrounded`).
+   - **Orientation:** Auto-generates a sanitized summary + 3 starter suggestion prompts upon ingestion so users can explore unfamiliar documents immediately.
 6. **True Hard Deletion (*"When I delete something, I expect it to be gone"*)**
    - Deleting a document, version, API key, conversation, or entire account executes an immediate SQL `DELETE` with `ON DELETE CASCADE` (removing chunks + vectors atomically) and unlinks physical files from disk.
 7. **BYOK API Key Vault & 1-Click Delete**
@@ -113,7 +114,7 @@ pnpm build  # Full production build of shared, Express API, and Next.js Web
 
 ## Biggest Product Risks
 
-1. **Embedding-Space Consistency Across BYOK Providers:** Switching embedding models mid-corpus (e.g., Gemini embeddings for Doc A, OpenAI embeddings for Doc B) degrades cosine similarity. VeriLens tracks `embedding_provider` on active document versions and aligns query/ingestion embeddings to the tenant's active provider, normalizing both to 1536 dimensions.
+1. **Embedding-Space Consistency Across BYOK Providers:** Switching embedding models mid-corpus (e.g., Gemini embeddings for Doc A, OpenAI embeddings for Doc B) degrades cosine similarity. Groundly tracks `embedding_provider` on active document versions and strictly locks query/ingestion embeddings to the tenant's active provider, normalizing both to 1536 dimensions.
 2. **Indirect Prompt Injection Arms Race:** Malicious third-party PDFs can attempt subtle social-engineering injections. XML delimiting, strict grounding rules, abstention gating, and zero write/exec tool access mitigate this strongly, though output verification remains an ongoing defense layer.
 3. **Scanned / Image-Only PDFs Without LlamaParse:** Built-in `unpdf` extracts native text layers quickly at zero cost, but image-only scanned PDFs require OCR (solved by adding a free LlamaParse key in the Key Vault).
 4. **Serverless Upload Payload Limits:** Deploying Express on Railway/Render avoids Vercel's 4.5 MB serverless body limit for large PDFs. If hosting Express on Vercel Functions, large files should switch to presigned client-direct uploads (Vercel Blob / S3).
@@ -128,7 +129,7 @@ See [CLAUDE.md](./CLAUDE.md), scoped domain rules in `.claude/rules/`, and real 
 
 ## License & Copyright
 
-Copyright © 2026 VeriLens Author.
+Copyright © 2026 Rahul (Groundly).
 
 This project is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — see [LICENSE](./LICENSE) for the full text.
 

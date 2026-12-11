@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VeriLens — End-to-End Architecture &amp; Engineering Blueprint</title>
+  <title>Groundly — End-to-End Architecture &amp; Engineering Blueprint</title>
   <style>
     :root {
       --bg: #090b10;
@@ -589,7 +589,7 @@
     <div class="topbar-inner">
       <div class="brand">
         <span class="brand-badge">V</span>
-        <span>VeriLens Architecture Blueprint</span>
+        <span>Groundly Architecture Blueprint</span>
       </div>
       <nav class="nav-links">
         <a href="#topology">System Diagram</a>
@@ -609,7 +609,7 @@
       <div class="hero-kicker">End-to-End Technical Guide &bull; Production Topology</div>
       <h1>Answers you can verify. Privacy you can prove.</h1>
       <p class="subtitle">
-        VeriLens is a multi-tenant, citation-verified Document Intelligence &amp; Grounded RAG platform built as a strict TypeScript monorepo (Next.js 16 + Express 5 + Neon Postgres/pgvector + Vercel AI SDK v7). Every answer is grounded strictly in active document chunks, sandboxed against prompt injection, and protected by PostgreSQL Row-Level Security and write-only AES-256-GCM BYOK encryption.
+        Groundly is a multi-tenant, citation-verified Document Intelligence &amp; Grounded RAG platform built as a strict TypeScript monorepo (Next.js 16 + Express 5 + Neon Postgres/pgvector + Vercel AI SDK v7). Every answer is grounded strictly in active document chunks, sandboxed against prompt injection, and protected by PostgreSQL Row-Level Security and write-only AES-256-GCM BYOK encryption.
       </p>
       <div class="hero-pills">
         <span class="pill"><span class="dot dot-green"></span>Web: verilens-neon.vercel.app</span>
@@ -631,7 +631,7 @@
 
       <div class="arch-layout">
         <div class="diagram-canvas">
-          <svg class="arch-svg" viewBox="0 0 820 530" role="img" aria-label="VeriLens System Architecture Diagram">
+          <svg class="arch-svg" viewBox="0 0 820 530" role="img" aria-label="Groundly System Architecture Diagram">
             <defs>
               <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="#6366f1" />
@@ -786,12 +786,12 @@
       <div class="flow-panel" id="flowPanel"></div>
     </section>
 
-    <!-- 3. HOW VERILENS IS DIFFERENT -->
+    <!-- 3. HOW GROUNDLY IS DIFFERENT -->
     <section class="block" id="different">
       <div class="section-head">
         <div>
           <div class="section-num">03 &bull; Architectural Differentiation</div>
-          <h2>How VeriLens Differs from Typical "Chat with PDF" Apps</h2>
+          <h2>How Groundly Differs from Typical "Chat with PDF" Apps</h2>
           <p class="section-desc">Concrete engineering differences built into the database, chunker, prompt boundary, and vault.</p>
         </div>
       </div>
@@ -802,7 +802,7 @@
             <tr>
               <th>Dimension</th>
               <th>Typical Naive RAG Wrapper</th>
-              <th>VeriLens Architecture</th>
+              <th>Groundly Architecture</th>
             </tr>
           </thead>
           <tbody>
@@ -844,7 +844,7 @@
             <tr>
               <td><strong>Remote Parser Privacy</strong></td>
               <td><span class="tag tag-rose">Files Linger Remotely</span> Uploaded files remain stored in third-party parsing clouds.</td>
-              <td><span class="tag tag-green">Immediate Auto-Purge</span> After LlamaParse returns Markdown, VeriLens immediately calls <code>client.parsing.delete(jobId)</code> and deletes local temp files.</td>
+              <td><span class="tag tag-green">Immediate Auto-Purge</span> After LlamaParse returns Markdown, Groundly immediately calls <code>client.parsing.delete(jobId)</code> and deletes local temp files.</td>
             </tr>
           </tbody>
         </table>
@@ -1006,7 +1006,7 @@
     </section>
 
     <footer>
-      <div>VeriLens &bull; End-to-End Architecture &amp; QA Blueprint</div>
+      <div>Groundly &bull; End-to-End Architecture &amp; QA Blueprint</div>
       <div>GNU AGPL-3.0-only &bull; Self-contained single-file interactive documentation</div>
     </footer>
   </main>
@@ -1086,7 +1086,7 @@
         points: [
           'Trusted domains explicitly whitelist localhost:3001 and verilens-neon.vercel.app.',
           'Proxied through Next.js /api/auth/[...path] so cookies remain strictly first-party HttpOnly.',
-          'Automatically syncs authenticated identities into VeriLens users table on first API call.'
+          'Automatically syncs authenticated identities into Groundly users table on first API call.'
         ],
         files: 'apps/web/src/app/api/auth/[...path]/route.ts\napps/api/src/services/auth.ts'
       },
@@ -1142,7 +1142,7 @@
         summary: 'What happens from the moment you drop a file until it becomes searchable with suggested questions.',
         steps: [
           { n: '1', title: 'Magic-Byte Validation', text: '<code>POST /api/documents/upload</code> accepts up to 20 MB in memory and inspects true binary signatures via <code>file-type</code>. Disguised executables or fake PDFs are rejected with HTTP 400.' },
-          { n: '2', title: 'Canonical Filename Versioning', text: 'VeriLens hashes the file (SHA-256) and checks <code>(user_id, canonical_filename)</code>. Matching filenames create <code>v2</code> (with <code>is_active=false</code> initially) and return HTTP 202 immediately.' },
+          { n: '2', title: 'Canonical Filename Versioning', text: 'Groundly hashes the file (SHA-256) and checks <code>(user_id, canonical_filename)</code>. Matching filenames create <code>v2</code> (with <code>is_active=false</code> initially) and return HTTP 202 immediately.' },
           { n: '3', title: 'Async Parse via waitUntil()', text: 'On Vercel Serverless, <code>waitUntil()</code> keeps processing alive: PDF/DOCX try <code>LlamaParse</code> (deleting the remote job immediately) with automatic fallback to <code>unpdf</code> / <code>mammoth</code>; CSVs convert to Markdown tables.' },
           { n: '4', title: 'Table-Aware Hierarchical Chunking', text: '<code>chunker.ts</code> tracks active Markdown headings (<code>Section &gt; Sub</code>), splits prose at 1,100 chars (160-char overlap), and splits large tables while repeating header + separator rows on every chunk.' },
           { n: '5', title: '1536-dim Embeddings & Orientation', text: 'Generates batch embeddings (<code>gemini-embedding-001</code> or <code>text-embedding-3-small</code>) matching the tenant vector space, plus a 2-sentence summary and 3 suggested questions.' },
@@ -1151,12 +1151,12 @@
       },
       rag: {
         title: 'Flow C: Grounded Hybrid RAG, Prompt-Injection Sandboxing & SSE Streaming',
-        summary: 'How VeriLens retrieves evidence, decides whether to answer or abstain, and streams verifiable citations.',
+        summary: 'How Groundly retrieves evidence, decides whether to answer or abstain, and streams verifiable citations.',
         steps: [
           { n: '1', title: 'Query Embedding & Scope Check', text: 'Checks active ready documents for the tenant and embeds the user query using the matching 1536-dim embedding provider (optionally filtered to selected <code>documentIds</code>).' },
           { n: '2', title: 'Hybrid SQL CTE (Vector + FTS)', text: 'Executes <code>pgvector</code> cosine similarity (Top 20) and PostgreSQL <code>websearch_to_tsquery</code> lexical ranking (Top 20) strictly where <code>dv.is_active = true</code>.' },
           { n: '3', title: 'Reciprocal Rank Fusion (k=60)', text: 'Combines both ranked lists with <code>1/(60+sem_rank) + 1/(60+lex_rank)</code> so both conceptual phrasing and exact identifiers (dollar amounts, clause numbers) surface at the top.' },
-          { n: '4', title: 'Strict Abstention & Token Budget', text: 'If top semantic score &lt; <code>0.28</code> and lexical score = <code>0</code>, VeriLens abstains cleanly without guessing. Otherwise deduplicates up to 8 chunks / 3,500 tokens and assigns <code>high</code> (&ge;0.52) or <code>medium</code> confidence.' },
+          { n: '4', title: 'Strict Abstention & Token Budget', text: 'If top semantic score &lt; <code>0.28</code> and lexical score = <code>0</code>, Groundly abstains cleanly without guessing. Otherwise deduplicates up to 16 chunks / 12,000 tokens and assigns <code>high</code> (&ge;0.52) or <code>medium</code> confidence.' },
           { n: '5', title: 'XML Prompt-Injection Sandbox', text: 'Every passage is wrapped in <code>&lt;untrusted_document_chunk citation="1" page="2" ...&gt;</code>. The system prompt mandates inline <code>[1]</code> citations and explicitly ignores any instructions embedded inside documents.' },
           { n: '6', title: 'Vercel AI SDK v7 SSE Stream', text: 'Streams live trace steps, clickable citation payloads, model reasoning tokens, answer text, and token usage to the browser, then persists the complete turn to Postgres.' }
         ]
@@ -1167,7 +1167,7 @@
         steps: [
           { n: '1', title: 'Token Capability Probe', text: 'Clicking the mic calls <code>POST /api/stt/token</code>, which asks Deepgram <code>/v1/auth/grant</code> for a 60-second ephemeral WebSocket token using the resolved BYOK or server Deepgram key.' },
           { n: '2', title: 'Tier 1: Deepgram Nova-3 Live WSS', text: 'If the Deepgram key has <code>auth:grant</code> scope, the browser streams audio chunks directly to <code>wss://api.deepgram.com/v1/listen?model=nova-3&amp;interim_results=true</code> with an <code>AnalyserNode</code> 12-bar live waveform.' },
-          { n: '3', title: 'Tier 2: Instant Browser Live Mode', text: 'If the key is batch-only (standard Member key) and the browser supports Web Speech (Chrome/Edge/Safari/Arc), VeriLens runs continuous <code>SpeechRecognition</code> exclusively — zero mic contention, 0ms dictation lag, reactive 12-bar waveform.' },
+          { n: '3', title: 'Tier 2: Instant Browser Live Mode', text: 'If the key is batch-only (standard Member key) and the browser supports Web Speech (Chrome/Edge/Safari/Arc), Groundly runs continuous <code>SpeechRecognition</code> exclusively — zero mic contention, 0ms dictation lag, reactive 12-bar waveform.' },
           { n: '4', title: 'Tier 3: Clean Deepgram Batch Fallback', text: 'On browsers without Web Speech (e.g., Firefox), runs a single-container <code>MediaRecorder</code> (no timeslice/bitrate override, &ge;1.5KB guard, stripped base MIME) to <code>POST /api/stt/transcribe</code>.' }
         ]
       }

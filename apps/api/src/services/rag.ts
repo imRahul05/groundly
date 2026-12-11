@@ -357,7 +357,7 @@ export function buildSandboxedContext(citations: CitationItem[]): string {
     .join('\n\n');
 }
 
-export const GROUNDED_SYSTEM_PROMPT = `You are VeriLens, a precision document question-answering assistant.
+export const GROUNDED_SYSTEM_PROMPT = `You are Groundly, a precision document question-answering assistant.
 
 CRITICAL GROUNDING & SECURITY RULES:
 1. Answer ONLY using facts explicitly stated inside the <untrusted_document_chunk> blocks provided in the user prompt. NEVER rely on outside knowledge, assumptions, or extrapolation.
