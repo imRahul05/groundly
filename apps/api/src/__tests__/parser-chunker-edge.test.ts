@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CHUNK_TYPES } from '@verilens/shared';
 import {
+  buildLlamaParsePollingOptions,
   csvToMarkdownTable,
-  decidePdfLlamaParseRouting,
   htmlToMarkdown,
   validateUploadedFile,
 } from '../services/parser.js';
@@ -218,48 +218,16 @@ describe('Parser and chunker edge cases', () => {
     });
   });
 
-  describe('decidePdfLlamaParseRouting', () => {
-    it('fast-paths large digital PDFs (>20 pages with clean text) locally without LlamaParse', () => {
-      const extractedPages = Array.from({ length: 65 }, (_, idx) => ({
-        pageNumber: idx + 1,
-        markdown: 'Policy wording clause text with clear coverage limits and exclusions. '.repeat(25),
-      }));
+  describe('buildLlamaParsePollingOptions', () => {
+    it('passes seconds (not milliseconds) to @llamaindex/llama-cloud PollingOptions', () => {
+      const opts = buildLlamaParsePollingOptions();
 
-      const decision = decidePdfLlamaParseRouting({
-        totalPages: 65,
-        extractedPages,
-      });
-
-      expect(decision.useLlamaParse).toBe(false);
-      expect(decision.reason).toBe('large-digital-fast-path');
-      expect(decision.avgCharsPerPage).toBeGreaterThanOrEqual(120);
-    });
-
-    it('routes scanned or image-only PDFs to LlamaParse regardless of page count', () => {
-      const decision = decidePdfLlamaParseRouting({
-        totalPages: 45,
-        extractedPages: [{ pageNumber: 1, markdown: 'Cover' }],
-      });
-
-      expect(decision.useLlamaParse).toBe(true);
-      expect(decision.reason).toBe('scanned-or-sparse');
-      expect(decision.timeoutMs).toBe(40_000);
-    });
-
-    it('routes small-to-medium digital PDFs (<=20 pages) to LlamaParse with bounded timeout', () => {
-      const extractedPages = Array.from({ length: 12 }, (_, idx) => ({
-        pageNumber: idx + 1,
-        markdown: 'Detailed financial statement row values and notes. '.repeat(20),
-      }));
-
-      const decision = decidePdfLlamaParseRouting({
-        totalPages: 12,
-        extractedPages,
-      });
-
-      expect(decision.useLlamaParse).toBe(true);
-      expect(decision.reason).toBe('small-or-medium');
-      expect(decision.timeoutMs).toBe(22_000);
+      // Guard against regressing back to millisecond values (e.g. 1500s = 25min sleep!)
+      expect(opts.pollingInterval).toBeGreaterThanOrEqual(0.5);
+      expect(opts.pollingInterval).toBeLessThanOrEqual(5);
+      expect(opts.maxInterval).toBeLessThanOrEqual(10);
+      expect(opts.timeout).toBeGreaterThanOrEqual(30);
+      expect(opts.timeout).toBeLessThanOrEqual(180);
     });
   });
 
