@@ -3,9 +3,13 @@
 import { useState } from 'react';
 import {
   CheckCircle2,
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
   KeyRound,
   Loader2,
   Lock,
+  Mic,
   ShieldCheck,
   Trash2,
   Zap,
@@ -22,7 +26,6 @@ import {
   type TestKeyResponse,
   type UpsertKeyInput,
 } from '@verilens/shared';
-import { ProviderLogo } from '@/components/ai-elements/provider-logo';
 import {
   Dialog,
   DialogContent,
@@ -32,11 +35,11 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ProviderLogo } from '@/components/ai-elements/provider-logo';
 
 interface ProviderMeta {
   id: KeyProvider;
+  group: 'llm' | 'pipeline';
   llmProvider?: LlmProvider;
   label: string;
   role: string;
@@ -47,49 +50,54 @@ interface ProviderMeta {
 function summarizeModels(provider: LlmProvider): string {
   return getModelsByProvider(provider)
     .map((m) => m.shortLabel)
-    .join(', ');
+    .join(' · ');
 }
 
 const PROVIDER_META: readonly ProviderMeta[] = [
   {
     id: KEY_PROVIDERS.GOOGLE,
+    group: 'llm',
     llmProvider: LLM_PROVIDERS.GOOGLE,
     label: 'Google Gemini',
-    role: `${summarizeModels(LLM_PROVIDERS.GOOGLE)} + 1536-dim Embeddings`,
+    role: `${summarizeModels(LLM_PROVIDERS.GOOGLE)} + 1536d Embeddings`,
     placeholder: 'AIzaSy...',
-    docsNote: 'Get a key at aistudio.google.com (free tier eligible)',
+    docsNote: 'aistudio.google.com (free tier eligible)',
   },
   {
     id: KEY_PROVIDERS.ANTHROPIC,
+    group: 'llm',
     llmProvider: LLM_PROVIDERS.ANTHROPIC,
     label: 'Anthropic Claude',
-    role: `${summarizeModels(LLM_PROVIDERS.ANTHROPIC)} + Adaptive Thinking`,
+    role: `${summarizeModels(LLM_PROVIDERS.ANTHROPIC)}`,
     placeholder: 'sk-ant-...',
-    docsNote: 'Uses Google or OpenAI key for embeddings',
+    docsNote: 'Adaptive thinking; uses Google or OpenAI for embeddings',
   },
   {
     id: KEY_PROVIDERS.OPENAI,
+    group: 'llm',
     llmProvider: LLM_PROVIDERS.OPENAI,
     label: 'OpenAI',
-    role: `${summarizeModels(LLM_PROVIDERS.OPENAI)} + 1536-dim Embeddings`,
+    role: `${summarizeModels(LLM_PROVIDERS.OPENAI)} + 1536d Embeddings`,
     placeholder: 'sk-proj-...',
     docsNote: 'Full reasoning effort control (Off to Max)',
   },
   {
     id: KEY_PROVIDERS.LLAMAPARSE,
-    label: 'LlamaParse (Optional)',
-    role: 'High-fidelity PDF table extraction (10k credits/mo free)',
+    group: 'pipeline',
+    label: 'LlamaParse',
+    role: 'High-fidelity PDF table extraction',
     placeholder: 'llx-...',
-    docsNote: 'Auto-falls back to built-in local PDF parser when unset',
+    docsNote: 'Optional — falls back to local PDF parser when unset',
   },
   {
     id: KEY_PROVIDERS.DEEPGRAM,
-    label: 'Deepgram STT (Optional)',
-    role: `Voice-to-text ${STT_MODEL_IDS.DEEPGRAM} ($200 free credits)`,
+    group: 'pipeline',
+    label: 'Deepgram STT',
+    role: `Voice dictation (${STT_MODEL_IDS.DEEPGRAM})`,
     placeholder: 'dg-...',
-    docsNote: 'Auto-falls back to Browser Speech API when unset',
+    docsNote: 'Optional — falls back to Browser Speech API when unset',
   },
-];
+] as const;
 
 interface KeyVaultDialogProps {
   isOpen: boolean;
@@ -123,11 +131,30 @@ export function KeyVaultDialog({
   onTestKey,
   isBusy,
 }: KeyVaultDialogProps) {
-  const [storageMode, setStorageMode] = useState<'encrypted' | 'session'>('encrypted');
-  const [drafts, setDrafts] = useState<Partial<Record<KeyProvider, string>>>({});
-  const [testingProvider, setTestingProvider] = useState<KeyProvider | null>(null);
+  const [storageMode, setStorageMode] = useState<'encrypted' | 'session'>(
+    'encrypted'
+  );
+  const [drafts, setDrafts] = useState<Partial<Record<KeyProvider, string>>>(
+    {}
+  );
+  const [revealed, setRevealed] = useState<
+    Partial<Record<KeyProvider, boolean>>
+  >({});
+  const [testingProvider, setTestingProvider] = useState<KeyProvider | null>(
+    null
+  );
 
   const statusMap = new Map(keys.map((k) => [k.provider, k]));
+
+  const activeCount = PROVIDER_META.filter((meta) => {
+    const status = statusMap.get(meta.id);
+    return Boolean(
+      sessionKeys[meta.id] || status?.hasUserKey || status?.hasServerDemoKey
+    );
+  }).length;
+
+  const llmProviders = PROVIDER_META.filter((m) => m.group === 'llm');
+  const pipelineProviders = PROVIDER_META.filter((m) => m.group === 'pipeline');
 
   async function handleSave(provider: KeyProvider) {
     const rawKey = (drafts[provider] ?? '').trim();
@@ -140,7 +167,9 @@ export function KeyVaultDialog({
       if (storageMode === 'session') {
         onSaveSessionOnly(provider, rawKey);
         setDrafts((prev) => ({ ...prev, [provider]: '' }));
-        toast.success(`${provider} key stored in tab memory only (zero DB persistence).`);
+        toast.success(
+          `${provider} key stored in tab memory only (zero DB persistence).`
+        );
       } else {
         await onSaveEncrypted({ provider, apiKey: rawKey });
         setDrafts((prev) => ({ ...prev, [provider]: '' }));
@@ -182,149 +211,234 @@ export function KeyVaultDialog({
     }
   }
 
-  return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
-        <DialogHeader>
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-5 w-5" />
-            <DialogTitle>BYOK API Key Vault</DialogTitle>
-          </div>
-          <DialogDescription className="text-xs leading-relaxed">
-            Bring your own keys — never logged, never returned in plaintext, and
-            permanently deletable in one click. Choose encrypted DB storage or
-            zero-persistence session memory.
-          </DialogDescription>
-        </DialogHeader>
+  function renderProviderCard(meta: ProviderMeta) {
+    const status = statusMap.get(meta.id);
+    const hasSession = Boolean(sessionKeys[meta.id]);
+    const hasSaved = Boolean(status?.hasUserKey);
+    const hasDemo = Boolean(status?.hasServerDemoKey);
+    const isConnected = hasSession || hasSaved || hasDemo;
+    const draftVal = drafts[meta.id] ?? '';
+    const isRevealed = Boolean(revealed[meta.id]);
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 p-2.5 text-xs">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Lock className="h-3.5 w-3.5 text-foreground" />
-            <span>Storage mode for newly added keys:</span>
+    return (
+      <div
+        key={meta.id}
+        className={`rounded-xl border p-3.5 transition-colors space-y-2.5 ${
+          isConnected
+            ? 'border-border/90 bg-card'
+            : 'border-border/65 bg-muted/20'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-background text-foreground/85">
+              {meta.llmProvider ? (
+                <ProviderLogo
+                  provider={meta.llmProvider}
+                  className="h-4 w-4"
+                />
+              ) : meta.id === KEY_PROVIDERS.LLAMAPARSE ? (
+                <FileSpreadsheet className="h-4 w-4" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
+            </div>
+
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold">{meta.label}</span>
+                {hasSession && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-foreground px-2 py-0.5 text-[10px] text-background">
+                    Session RAM
+                  </span>
+                )}
+                {hasSaved && !hasSession && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
+                    <ShieldCheck className="h-3 w-3" />
+                    {status?.keyHint}
+                  </span>
+                )}
+                {!hasSaved && !hasSession && hasDemo && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Env key active
+                  </span>
+                )}
+                {!isConnected && (
+                  <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
+                    Not set
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {meta.role}
+              </p>
+            </div>
           </div>
-          <Tabs
-            value={storageMode}
-            onValueChange={(v) => setStorageMode(v as 'encrypted' | 'session')}
-          >
-            <TabsList className="h-7">
-              <TabsTrigger value="encrypted" className="text-[11px] px-2.5">
-                Encrypted (AES-256-GCM)
-              </TabsTrigger>
-              <TabsTrigger value="session" className="text-[11px] px-2.5">
-                Session-Only (Memory)
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+
+          {(hasSaved || hasSession) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => void handleDelete(meta.id)}
+              className="h-7 gap-1 px-2 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 className="h-3 w-3" />
+              Remove
+            </Button>
+          )}
         </div>
 
-        <div className="space-y-3 pt-1">
-          {PROVIDER_META.map((meta) => {
-            const status = statusMap.get(meta.id);
-            const hasSession = Boolean(sessionKeys[meta.id]);
-            const hasSaved = Boolean(status?.hasUserKey);
-            const hasDemo = Boolean(status?.hasServerDemoKey);
-            const draftVal = drafts[meta.id] ?? '';
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1">
+            <Input
+              type={isRevealed ? 'text' : 'password'}
+              value={draftVal}
+              onChange={(e) =>
+                setDrafts((prev) => ({ ...prev, [meta.id]: e.target.value }))
+              }
+              placeholder={
+                hasSaved
+                  ? 'Paste new key to rotate…'
+                  : hasDemo
+                    ? 'Optional override key…'
+                    : meta.placeholder
+              }
+              className="h-8 pr-8 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                setRevealed((prev) => ({
+                  ...prev,
+                  [meta.id]: !prev[meta.id],
+                }))
+              }
+              className="absolute inset-y-0 right-2 flex items-center text-muted-foreground hover:text-foreground"
+              aria-label={isRevealed ? 'Hide key' : 'Show key'}
+            >
+              {isRevealed ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
 
-            return (
-              <div
-                key={meta.id}
-                className="rounded-xl border border-border/80 bg-card p-3.5 space-y-2.5"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      {meta.llmProvider && (
-                        <ProviderLogo
-                          provider={meta.llmProvider}
-                          className="h-4 w-4 text-foreground/85"
-                        />
-                      )}
-                      <span className="text-sm font-semibold">{meta.label}</span>
-                      {hasSession && (
-                        <Badge variant="default" className="font-mono text-[10px]">
-                          Session active
-                        </Badge>
-                      )}
-                      {hasSaved && !hasSession && (
-                        <Badge variant="secondary" className="gap-1 font-mono text-[10px]">
-                          <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                          {status?.keyHint}
-                        </Badge>
-                      )}
-                      {!hasSaved && !hasSession && hasDemo && (
-                        <Badge variant="outline" className="gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Demo key ready
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="text-xs text-muted-foreground">{meta.role}</p>
-                  </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={
+              testingProvider === meta.id || (!draftVal && !isConnected)
+            }
+            onClick={() => void handleTest(meta.id)}
+            className="h-8 shrink-0 gap-1 px-2.5 text-[11px]"
+          >
+            {testingProvider === meta.id ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Zap className="h-3.5 w-3.5" />
+            )}
+            Test
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={isBusy || draftVal.trim().length < 8}
+            onClick={() => void handleSave(meta.id)}
+            className="h-8 shrink-0 px-3 text-[11px]"
+          >
+            {storageMode === 'session' ? 'Use' : 'Save'}
+          </Button>
+        </div>
 
-                  {(hasSaved || hasSession) && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={isBusy}
-                      onClick={() => void handleDelete(meta.id)}
-                      className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Delete key
-                    </Button>
-                  )}
-                </div>
+        <p className="text-[10px] text-muted-foreground/90">{meta.docsNote}</p>
+      </div>
+    );
+  }
 
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="password"
-                    value={draftVal}
-                    onChange={(e) =>
-                      setDrafts((prev) => ({ ...prev, [meta.id]: e.target.value }))
-                    }
-                    placeholder={
-                      hasSaved
-                        ? 'Enter new key to rotate…'
-                        : meta.placeholder
-                    }
-                    className="h-8 font-mono text-xs"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                      testingProvider === meta.id ||
-                      (!draftVal && !hasSaved && !hasSession && !hasDemo)
-                    }
-                    onClick={() => void handleTest(meta.id)}
-                    className="h-8 shrink-0 gap-1 text-xs"
-                  >
-                    {testingProvider === meta.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Zap className="h-3.5 w-3.5" />
-                    )}
-                    Test
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isBusy || draftVal.trim().length < 8}
-                    onClick={() => void handleSave(meta.id)}
-                    className="h-8 shrink-0 text-xs"
-                  >
-                    {storageMode === 'session' ? 'Use in session' : 'Save'}
-                  </Button>
-                </div>
-
-                <p className="text-[11px] text-muted-foreground">
-                  {meta.docsNote}
-                </p>
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto p-0 gap-0">
+        <DialogHeader className="border-b border-border/70 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background">
+                <KeyRound className="h-4 w-4" />
               </div>
-            );
-          })}
+              <div>
+                <DialogTitle className="text-sm font-semibold">
+                  BYOK API Key Vault
+                </DialogTitle>
+                <DialogDescription className="text-[11px]">
+                  Never logged, never returned in plaintext, 1-click hard delete.
+                </DialogDescription>
+              </div>
+            </div>
+
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 py-1 text-[10px] tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              {activeCount}/{PROVIDER_META.length} connected
+            </span>
+          </div>
+        </DialogHeader>
+
+        <div className="space-y-4 p-5">
+          {/* Storage Mode Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/75 bg-muted/35 p-2.5 text-xs">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Lock className="h-3.5 w-3.5 text-foreground" />
+              <span className="text-[11px]">Storage mode:</span>
+            </div>
+
+            <div className="inline-flex rounded-lg border border-border/80 bg-background p-0.5">
+              <button
+                type="button"
+                onClick={() => setStorageMode('encrypted')}
+                className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+                  storageMode === 'encrypted'
+                    ? 'bg-foreground text-background font-medium'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Encrypted (AES-256-GCM)
+              </button>
+              <button
+                type="button"
+                onClick={() => setStorageMode('session')}
+                className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+                  storageMode === 'session'
+                    ? 'bg-foreground text-background font-medium'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Session-Only (RAM)
+              </button>
+            </div>
+          </div>
+
+          {/* Section 1: AI Model Providers */}
+          <div className="space-y-2.5">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+              AI Model Providers
+            </p>
+            <div className="space-y-2.5">
+              {llmProviders.map((meta) => renderProviderCard(meta))}
+            </div>
+          </div>
+
+          {/* Section 2: Parsing & Voice Pipeline */}
+          <div className="space-y-2.5">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+              Parsing &amp; Voice Pipeline
+            </p>
+            <div className="space-y-2.5">
+              {pipelineProviders.map((meta) => renderProviderCard(meta))}
+            </div>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

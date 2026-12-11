@@ -3,6 +3,7 @@
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { VerificationShowcase } from './verification-showcase';
 
 interface AuthScreenProps {
@@ -105,10 +106,13 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
             </span>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 text-[10px] text-muted-foreground">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Private Vault
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 text-[10px] text-muted-foreground">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Private Vault
+            </span>
+            <ThemeToggle />
+          </div>
         </header>
 
         {/* Centered Minimal Auth Block */}

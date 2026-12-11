@@ -35,6 +35,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { TracePanel } from '@/components/ai-elements/trace';
 import { ReasoningBlock } from '@/components/ai-elements/reasoning';
 import { CitedMarkdown } from '@/components/ai-elements/inline-citation';
@@ -213,6 +214,11 @@ export function WorkspaceShell({
     vault.isProviderReady(KEY_PROVIDERS.GOOGLE) ||
     vault.isProviderReady(KEY_PROVIDERS.OPENAI) ||
     vault.isProviderReady(KEY_PROVIDERS.ANTHROPIC);
+
+  const allProviders = Object.values(KEY_PROVIDERS);
+  const readyProviderCount = allProviders.filter((p) =>
+    vault.isProviderReady(p)
+  ).length;
 
   const voice = useVoiceInput({
     hasDeepgramKey,
@@ -408,18 +414,36 @@ export function WorkspaceShell({
         <div className="flex items-center gap-2">
           <ContextMeter usage={latestUsage} />
 
-          <Button
+          <button
             type="button"
-            variant={hasAnyLlmKey ? 'outline' : 'default'}
-            size="sm"
             onClick={() => setIsVaultOpen(true)}
-            className="h-8 gap-1.5 text-xs"
+            className={`group inline-flex h-8 items-center gap-2 rounded-full border px-2.5 sm:px-3 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+              hasAnyLlmKey
+                ? 'border-border/85 bg-muted/45 text-foreground hover:border-foreground/30 hover:bg-muted'
+                : 'border-amber-500/50 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
+            }`}
+            aria-label="Open API Key Vault"
           >
-            <KeyRound className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">
-              {hasAnyLlmKey ? 'API Keys' : 'Set API Key'}
+            <span className="relative flex h-2 w-2 shrink-0">
+              {!hasAnyLlmKey && (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-75" />
+              )}
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  hasAnyLlmKey ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
             </span>
-          </Button>
+            <KeyRound className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+            <span className="hidden sm:inline">
+              {hasAnyLlmKey ? 'API Keys' : 'Add API Key'}
+            </span>
+            <span className="rounded-full bg-background/80 px-1.5 py-px text-[10px] tabular-nums text-muted-foreground ring-1 ring-border/70">
+              {readyProviderCount}/{allProviders.length}
+            </span>
+          </button>
+
+          <ThemeToggle />
 
           <Button
             type="button"

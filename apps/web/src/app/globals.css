@@ -165,9 +165,57 @@
   animation: verilens-fade-in 0.35s ease-out both;
 }
 
+/* Directional Theme Wipe via View Transitions API:
+   - Light -> Dark: curtain sweeps top to bottom
+   - Dark -> Light: curtain sweeps bottom to top */
+@keyframes theme-wipe-top-to-bottom {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes theme-wipe-bottom-to-top {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+html[data-theme-transition="to-dark"]::view-transition-new(root) {
+  animation: theme-wipe-top-to-bottom 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-theme-transition="to-light"]::view-transition-new(root) {
+  animation: theme-wipe-bottom-to-top 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-verilens-scan,
   .animate-verilens-fade {
+    animation: none;
+  }
+
+  html[data-theme-transition="to-dark"]::view-transition-new(root),
+  html[data-theme-transition="to-light"]::view-transition-new(root) {
     animation: none;
   }
 }
