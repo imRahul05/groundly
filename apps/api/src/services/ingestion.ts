@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { generateText } from 'ai';
@@ -11,8 +10,8 @@ import {
   REASONING_EFFORTS,
   type LlmProvider,
 } from '@verilens/shared';
-import { env } from '../config/env.js';
 import { withTenantDb } from '../db/client.js';
+import { storeRawDocument } from './storage.js';
 import {
   documentChunks,
   documents,
@@ -157,7 +156,6 @@ async function processDocumentVersion(params: {
 
     const parsed = await parseDocumentFile({
       userId,
-      filePath: storagePath,
       buffer,
       ext,
       mimeType,
@@ -303,10 +301,12 @@ export async function initiateDocumentUpload(params: {
   const title = deriveTitle(originalFilename);
   const fileHash = crypto.createHash('sha256').update(buffer).digest('hex');
 
-  const userDir = path.join(env.UPLOAD_DIR, userId);
-  await fs.mkdir(userDir, { recursive: true });
-  const storagePath = path.join(userDir, `${crypto.randomUUID()}${ext}`);
-  await fs.writeFile(storagePath, buffer);
+  const storagePath = await storeRawDocument({
+    userId,
+    ext,
+    buffer,
+    contentType: mimeType,
+  });
 
   const init = await withTenantDb(userId, async (tx) => {
     // Check existing embedding provider across active docs for vector space consistency

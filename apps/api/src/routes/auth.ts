@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { loginSchema, registerSchema } from '@verilens/shared';
@@ -15,6 +14,7 @@ import {
   requireAuth,
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
+import { deleteStoredDocument } from '../services/storage.js';
 
 export const authRouter = Router();
 
@@ -173,7 +173,7 @@ authRouter.delete('/account', requireAuth, async (req: Request, res: Response) =
   await db.delete(users).where(eq(users.id, authReq.user.userId));
 
   await Promise.all(
-    filePaths.map((filePath) => fs.unlink(filePath).catch(() => undefined))
+    filePaths.map((filePath) => deleteStoredDocument(filePath))
   );
 
   clearAuthCookie(res);

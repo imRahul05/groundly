@@ -9,8 +9,7 @@ export default function HomePage() {
   const {
     user,
     isLoading,
-    loginMutation,
-    registerMutation,
+    googleSignInMutation,
     logoutMutation,
     deleteAccountMutation,
   } = useAuth();
@@ -29,9 +28,8 @@ export default function HomePage() {
   if (!user) {
     return (
       <AuthScreen
-        onLogin={(input) => loginMutation.mutateAsync(input)}
-        onRegister={(input) => registerMutation.mutateAsync(input)}
-        isSubmitting={loginMutation.isPending || registerMutation.isPending}
+        onGoogleSignIn={() => googleSignInMutation.mutateAsync()}
+        isSubmitting={googleSignInMutation.isPending}
       />
     );
   }

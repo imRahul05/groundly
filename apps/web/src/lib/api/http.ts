@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { buildSessionKeyHeaders } from '../session-keys';
+import { getNeonAuthBearerToken } from '../auth/client';
 
 const apiErrorSchema = z.object({
   error: z.string(),
@@ -43,8 +44,10 @@ export async function httpRequest<TResponse>(
   const { method = 'GET', body, schema, signal } = options;
   const isFormData = body instanceof FormData;
 
+  const bearerToken = await getNeonAuthBearerToken();
   const headers: Record<string, string> = {
     ...buildSessionKeyHeaders(),
+    ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
   };
 
   if (!isFormData && body !== undefined) {

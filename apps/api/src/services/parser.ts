@@ -9,6 +9,7 @@ import {
   resolveProviderKey,
   type SessionKeyOverrides,
 } from './vault.js';
+import { withTempFile } from './storage.js';
 
 export interface ParsedPage {
   pageNumber: number;
@@ -189,13 +190,12 @@ async function parsePdfLocally(buffer: Buffer): Promise<ParsedPage[]> {
 
 export async function parseDocumentFile(params: {
   userId: string;
-  filePath: string;
   buffer: Buffer;
   ext: string;
   mimeType: string;
   sessionOverrides?: SessionKeyOverrides;
 }): Promise<ParsedDocumentResult> {
-  const { userId, filePath, buffer, ext, mimeType, sessionOverrides } = params;
+  const { userId, buffer, ext, mimeType, sessionOverrides } = params;
 
   if (ext === '.md' || ext === '.txt') {
     const content = buffer.toString('utf8').trim();
@@ -229,7 +229,9 @@ export async function parseDocumentFile(params: {
 
   if (llamaKey && (ext === '.pdf' || ext === '.docx')) {
     try {
-      const llamaPages = await parseWithLlamaParse(filePath, llamaKey.apiKey);
+      const llamaPages = await withTempFile(buffer, ext, (tempFilePath) =>
+        parseWithLlamaParse(tempFilePath, llamaKey.apiKey)
+      );
       if (llamaPages.length > 0) {
         return {
           pages: llamaPages,

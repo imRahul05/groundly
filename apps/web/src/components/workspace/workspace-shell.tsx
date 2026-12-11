@@ -50,6 +50,7 @@ import {
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { fetchConversationMessages } from '@/lib/api/conversations.api';
 import { buildSessionKeyHeaders } from '@/lib/session-keys';
+import { getNeonAuthBearerToken } from '@/lib/auth/client';
 
 export type VeriLensUIMessage = UIMessage<
   never,
@@ -173,7 +174,13 @@ export function WorkspaceShell({
       new DefaultChatTransport({
         api: '/api/chat',
         credentials: 'include',
-        headers: () => buildSessionKeyHeaders(),
+        headers: async () => {
+          const bearer = await getNeonAuthBearerToken();
+          return {
+            ...buildSessionKeyHeaders(),
+            ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+          };
+        },
       }),
     []
   );

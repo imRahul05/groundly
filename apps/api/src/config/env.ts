@@ -17,6 +17,15 @@ const envSchema = z.object({
     .string()
     .min(1)
     .default('postgresql://verilens:verilens_dev@localhost:5432/verilens'),
+  // Neon Managed Better Auth (Google OAuth)
+  NEON_AUTH_BASE_URL: z.string().optional().default(''),
+  // Neon Object Storage (S3-compatible branched buckets)
+  AWS_ENDPOINT_URL_S3: z.string().optional().default(''),
+  AWS_REGION: z.string().optional().default('us-east-2'),
+  AWS_ACCESS_KEY_ID: z.string().optional().default(''),
+  AWS_SECRET_ACCESS_KEY: z.string().optional().default(''),
+  NEON_STORAGE_BUCKET: z.string().optional().default('verilens-docs'),
+  // Security secrets
   JWT_SECRET: z
     .string()
     .min(16)
@@ -25,6 +34,7 @@ const envSchema = z.object({
     .string()
     .min(32)
     .default('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'),
+  // Optional server-side demo keys (users can override & 1-click delete in Key Vault)
   DEMO_GOOGLE_API_KEY: z.string().optional().default(''),
   DEMO_OPENAI_API_KEY: z.string().optional().default(''),
   DEMO_ANTHROPIC_API_KEY: z.string().optional().default(''),
@@ -41,5 +51,20 @@ const parsed = envSchema.parse(process.env);
 
 export const env: AppEnv = {
   ...parsed,
+  NEON_AUTH_BASE_URL: parsed.NEON_AUTH_BASE_URL.replace(/\/+$/, ''),
+  AWS_ENDPOINT_URL_S3: parsed.AWS_ENDPOINT_URL_S3.replace(/\/+$/, ''),
   UPLOAD_DIR: parsed.UPLOAD_DIR || path.resolve(repoRoot, 'uploads'),
 };
+
+export function isNeonAuthEnabled(): boolean {
+  return env.NEON_AUTH_BASE_URL.length > 0;
+}
+
+export function isNeonStorageEnabled(): boolean {
+  return (
+    env.AWS_ENDPOINT_URL_S3.length > 0 &&
+    env.AWS_ACCESS_KEY_ID.length > 0 &&
+    env.AWS_SECRET_ACCESS_KEY.length > 0 &&
+    env.NEON_STORAGE_BUCKET.length > 0
+  );
+}

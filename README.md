@@ -28,8 +28,9 @@ flowchart TB
    - An **Abstention Gate** short-circuits before calling the LLM whenever zero passages meet the relevance floor (**0 LLM tokens spent**).
    - Every factual claim requires inline `[N]` citations rendered as interactive hover cards + a slide-out **Source Inspector Drawer** showing exact document title, version (`v2`), page number, section path, retrieval scores, and verbatim Markdown table/text.
 2. **Strict Privacy & Tenant Isolation (*"Nobody else should ever see them"*)**
-   - Passwords hashed with Node `scrypt` + timing-safe compare; sessions stored in `HttpOnly`, `SameSite=Lax` signed JWT cookies.
+   - **Google-only sign-in & automatic sign-up** via **Neon Managed Better Auth** (`@neondatabase/auth`), issuing short-lived Ed25519 JWTs verified by Express against Neon's public JWKS endpoint (`${NEON_AUTH_BASE_URL}/.well-known/jwks.json`).
    - Every tenant query executes inside `withTenantDb(userId, tx => ...)` which sets `SET LOCAL app.current_user_id` so **PostgreSQL Row-Level Security (RLS)** enforces isolation at the database engine level, in addition to explicit `WHERE user_id = $1` filters.
+   - Raw uploaded files are stored privately per-user in **Neon Object Storage** (S3-compatible branched bucket via `@aws-sdk/client-s3`) with automatic local-disk fallback when S3 vars are unset.
 3. **Atomic Document Versioning (*"Can't have answers coming from the old one"*)**
    - First-class `documents` → `document_versions` (`is_active`) → `document_chunks`.
    - Uploading a file with the same filename (or clicking **New ver**) ingests `v2` with `is_active = false` while `v1` stays live. Once embeddings finish, a single ACID Postgres transaction flips `v1.is_active = false` and `v2.is_active = true`. Retrieval queries strictly join `dv.is_active = true`.
@@ -53,7 +54,7 @@ flowchart TB
 - Node.js `>= 22` and `pnpm >= 10`
 - Either a **Neon Postgres** connection string (recommended — `pgvector` is built-in) **OR** Docker for local Postgres (`pgvector/pgvector:pg16`).
 
-### Quick Start
+### Quick Start (Neon Full Platform)
 
 ```bash
 # 1. Install dependencies
@@ -61,16 +62,18 @@ pnpm install
 
 # 2. Configure environment
 cp .env.example .env
-# Edit .env: set DATABASE_URL (Neon or local Docker), JWT_SECRET, KEY_ENCRYPTION_SECRET,
-# and optionally DEMO_GOOGLE_API_KEY (or leave blank to use pure BYOK in the UI).
+cp .env.example apps/web/.env.local
+# Fill in:
+# - DATABASE_URL (Neon pooled Postgres URL)
+# - NEON_AUTH_BASE_URL & NEON_AUTH_COOKIE_SECRET (Neon Console -> Better Auth -> Google enabled)
+# - AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, NEON_STORAGE_BUCKET (optional; falls back to local disk)
+# - KEY_ENCRYPTION_SECRET (openssl rand -hex 32)
+# - DEMO_GOOGLE_API_KEY (optional free-tier key; users can always BYOK & 1-click delete in UI)
 
-# 3. (Optional) Start local PostgreSQL + pgvector if not using Neon
-docker compose up -d
-
-# 4. Initialize database extensions, tables, HNSW/GIN indexes, and RLS policies
+# 3. Initialize database extensions, tables, HNSW/GIN indexes, and RLS policies
 pnpm db:push
 
-# 5. Start Express API (:4000) and Next.js Web (:3000) together
+# 4. Start Express API (:4000) and Next.js Web (:3000) together
 pnpm dev
 ```
 

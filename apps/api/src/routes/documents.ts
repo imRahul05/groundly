@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { and, desc, eq } from 'drizzle-orm';
@@ -21,6 +20,7 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
 import { initiateDocumentUpload } from '../services/ingestion.js';
+import { deleteStoredDocument } from '../services/storage.js';
 
 export const documentsRouter = Router();
 documentsRouter.use(requireAuth);
@@ -319,7 +319,7 @@ documentsRouter.delete('/:id', async (req: Request, res: Response) => {
   }
 
   await Promise.all(
-    deletedResult.map((filePath) => fs.unlink(filePath).catch(() => undefined))
+    deletedResult.map((filePath) => deleteStoredDocument(filePath))
   );
 
   res.json({ deleted: true, documentId: parsedId.data });
@@ -406,7 +406,7 @@ documentsRouter.delete(
       return;
     }
 
-    await fs.unlink(storagePath).catch(() => undefined);
+    await deleteStoredDocument(storagePath);
     res.json({ deleted: true, versionId: versionId.data });
   }
 );

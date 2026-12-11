@@ -12,6 +12,7 @@
   "dependencies": {
     "@ai-sdk/react": "^4.0.200",
     "@base-ui/react": "^1.9.0",
+    "@neondatabase/auth": "0.7.0-beta",
     "@tanstack/react-query": "^5.108.7",
     "@verilens/shared": "workspace:*",
     "ai": "^7.1.4",

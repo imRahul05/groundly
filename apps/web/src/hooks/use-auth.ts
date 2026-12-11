@@ -1,13 +1,11 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LoginInput, RegisterInput } from '@verilens/shared';
 import {
   deleteAccount,
   fetchCurrentUser,
-  loginUser,
   logoutUser,
-  registerUser,
+  signInWithGoogle,
 } from '@/lib/api/auth.api';
 import { clearAllSessionKeys } from '@/lib/session-keys';
 
@@ -23,18 +21,8 @@ export function useAuth() {
     retry: false,
   });
 
-  const loginMutation = useMutation({
-    mutationFn: (input: LoginInput) => loginUser(input),
-    onSuccess: (user) => {
-      queryClient.setQueryData(AUTH_QUERY_KEY, user);
-    },
-  });
-
-  const registerMutation = useMutation({
-    mutationFn: (input: RegisterInput) => registerUser(input),
-    onSuccess: (user) => {
-      queryClient.setQueryData(AUTH_QUERY_KEY, user);
-    },
+  const googleSignInMutation = useMutation({
+    mutationFn: signInWithGoogle,
   });
 
   const logoutMutation = useMutation({
@@ -58,8 +46,7 @@ export function useAuth() {
   return {
     user: userQuery.data ?? null,
     isLoading: userQuery.isLoading,
-    loginMutation,
-    registerMutation,
+    googleSignInMutation,
     logoutMutation,
     deleteAccountMutation,
   };

@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import { env } from './config/env.js';
 import { authRouter } from './routes/auth.js';
+import { accountRouter } from './routes/account.js';
 import { keysRouter } from './routes/keys.js';
 import { documentsRouter } from './routes/documents.js';
 import { conversationsRouter } from './routes/conversations.js';
@@ -42,6 +43,7 @@ export function createApp(): express.Express {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/account', accountRouter);
   app.use('/api/keys', keysRouter);
   app.use('/api/documents', documentsRouter);
   app.use('/api/conversations', conversationsRouter);
