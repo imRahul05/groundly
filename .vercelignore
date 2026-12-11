@@ -1,0 +1,10 @@
+node_modules
+.git
+.env
+.env.*
+uploads
+*.log
+.DS_Store
+apps/web/.next
+apps/api/dist
+packages/shared/dist

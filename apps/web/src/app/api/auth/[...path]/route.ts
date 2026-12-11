@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getNeonAuthServer } from '@/lib/auth/server';
 
+export const maxDuration = 30;
+
 interface RouteContext {
   params: Promise<{ path: string[] }>;
 }

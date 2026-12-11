@@ -10,3 +10,6 @@ uploads/
 *.log
 .DS_Store
 tsconfig.tsbuildinfo
+.vercel/
+.vercel
+.env*

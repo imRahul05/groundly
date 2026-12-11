@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { waitUntil } from '@vercel/functions';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { generateText } from 'ai';
 import { z } from 'zod';
@@ -430,8 +431,9 @@ export async function initiateDocumentUpload(params: {
     };
   });
 
-  // Fire-and-forget ingestion pipeline so upload returns immediately with trackable job status
-  void processDocumentVersion({
+  // Run ingestion asynchronously; on Vercel Serverless use waitUntil so the
+  // runtime keeps executing until parsing, embedding, and atomic v2 flip finish.
+  const ingestionJob = processDocumentVersion({
     userId,
     documentId: init.documentId,
     versionId: init.versionId,
@@ -443,6 +445,12 @@ export async function initiateDocumentUpload(params: {
     preferredEmbeddingProvider: init.preferredEmbeddingProvider,
     sessionOverrides,
   });
+
+  if (process.env.VERCEL === '1') {
+    waitUntil(ingestionJob);
+  } else {
+    void ingestionJob;
+  }
 
   return {
     documentId: init.documentId,
