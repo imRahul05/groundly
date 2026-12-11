@@ -11,6 +11,7 @@ import { documentsRouter } from './routes/documents.js';
 import { conversationsRouter } from './routes/conversations.js';
 import { chatRouter } from './routes/chat.js';
 import { sttRouter } from './routes/stt.js';
+import { webhooksRouter } from './routes/webhooks.js';
 
 export function createApp(): express.Express {
   const app = express();
@@ -24,6 +25,17 @@ export function createApp(): express.Express {
     })
   );
   app.use(cookieParser());
+
+  // Mount signed external webhooks BEFORE express.json() so HMAC verification
+  // receives exact raw body bytes and uses a high-throughput webhook limiter.
+  const webhookLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 1000,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+  app.use('/api/webhooks', webhookLimiter, webhooksRouter);
+
   app.use(express.json({ limit: '2mb' }));
 
   const apiLimiter = rateLimit({

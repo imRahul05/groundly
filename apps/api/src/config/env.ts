@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -13,6 +14,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   FRONTEND_URL: z.string().url().default('http://localhost:3000'),
+  API_PUBLIC_URL: z.string().optional().default(''),
+  LLAMAPARSE_WEBHOOK_SECRET: z.string().optional().default(''),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -52,10 +55,56 @@ const parsed = envSchema.parse(process.env);
 
 export const env: AppEnv = {
   ...parsed,
+  API_PUBLIC_URL: parsed.API_PUBLIC_URL.replace(/\/+$/, ''),
   NEON_AUTH_BASE_URL: parsed.NEON_AUTH_BASE_URL.replace(/\/+$/, ''),
   AWS_ENDPOINT_URL_S3: parsed.AWS_ENDPOINT_URL_S3.replace(/\/+$/, ''),
   UPLOAD_DIR: parsed.UPLOAD_DIR || path.resolve(repoRoot, 'uploads'),
 };
+
+const PRIVATE_OR_LOCAL_HOST_PATTERN =
+  /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|::1|\[::1\]|.*\.local)$/i;
+
+export function isPublicHttpsUrl(candidate: string): boolean {
+  if (!candidate) {
+    return false;
+  }
+  try {
+    const parsedUrl = new URL(candidate);
+    if (parsedUrl.protocol !== 'https:') {
+      return false;
+    }
+    return !PRIVATE_OR_LOCAL_HOST_PATTERN.test(parsedUrl.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function resolveLlamaParseWebhookUrl(): string | null {
+  const explicitBase = env.API_PUBLIC_URL;
+  const vercelProdHost = (process.env.VERCEL_PROJECT_PRODUCTION_URL ?? '').trim();
+  const vercelFallbackBase = vercelProdHost
+    ? vercelProdHost.startsWith('http://') || vercelProdHost.startsWith('https://')
+      ? vercelProdHost.replace(/\/+$/, '')
+      : `https://${vercelProdHost.replace(/\/+$/, '')}`
+    : '';
+
+  const baseUrl = explicitBase || vercelFallbackBase;
+  if (!isPublicHttpsUrl(baseUrl)) {
+    return null;
+  }
+
+  return `${baseUrl}/api/webhooks/llamaparse`;
+}
+
+export function getLlamaParseWebhookSecret(): string {
+  if (env.LLAMAPARSE_WEBHOOK_SECRET.length >= 16) {
+    return env.LLAMAPARSE_WEBHOOK_SECRET;
+  }
+  return crypto
+    .createHmac('sha256', env.KEY_ENCRYPTION_SECRET)
+    .update('verilens:llamaparse-webhook-secret')
+    .digest('hex');
+}
 
 export function isNeonAuthEnabled(): boolean {
   return env.NEON_AUTH_BASE_URL.length > 0;

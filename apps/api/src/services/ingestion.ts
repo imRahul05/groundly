@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { waitUntil } from '@vercel/functions';
-import { and, desc, eq, gt, inArray, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import { generateText } from 'ai';
 import { z } from 'zod';
 import {
@@ -13,7 +13,11 @@ import {
   REASONING_EFFORTS,
   type LlmProvider,
 } from '@verilens/shared';
-import { env } from '../config/env.js';
+import {
+  env,
+  getLlamaParseWebhookSecret,
+  resolveLlamaParseWebhookUrl,
+} from '../config/env.js';
 import { withTenantDb } from '../db/client.js';
 import {
   deleteStoredDocument,
@@ -26,7 +30,19 @@ import {
   documents,
   documentVersions,
 } from '../db/schema.js';
-import { parseDocumentFile, validateUploadedFile } from './parser.js';
+import {
+  fetchLlamaParseJobPages,
+  parseDocumentFile,
+  parseDocumentLocally,
+  submitLlamaParseWebhookJob,
+  validateUploadedFile,
+  type ParsedDocumentResult,
+} from './parser.js';
+import {
+  shouldUseLlamaParseWebhook,
+  signLlamaWebhookToken,
+  type LlamaWebhookTokenPayload,
+} from './webhook-auth.js';
 import { chunkParsedPages, type StructuredChunk } from './chunker.js';
 import {
   generateEmbeddingsBatch,
@@ -276,6 +292,216 @@ async function updateVersionStatus(
   });
 }
 
+function hasAnySessionOverrides(overrides?: SessionKeyOverrides): boolean {
+  if (!overrides) {
+    return false;
+  }
+  return Object.values(overrides).some(
+    (value) => typeof value === 'string' && value.trim().length > 0
+  );
+}
+
+async function finalizeParsedDocumentVersion(params: {
+  userId: string;
+  documentId: string;
+  versionId: string;
+  title: string;
+  parsed: ParsedDocumentResult;
+  preferredEmbeddingProvider: LlmProvider | null;
+  sessionOverrides?: SessionKeyOverrides;
+  startedAt: number;
+  parseMs: number;
+  mode: 'polling' | 'webhook';
+}): Promise<void> {
+  const {
+    userId,
+    documentId,
+    versionId,
+    title,
+    parsed,
+    preferredEmbeddingProvider,
+    sessionOverrides,
+    startedAt,
+    parseMs,
+    mode,
+  } = params;
+
+  if (parsed.pages.length === 0) {
+    throw new Error(
+      'No readable text could be extracted from this file. If it is a scanned PDF, add a free LlamaParse key in the API Key Vault.'
+    );
+  }
+
+  await updateVersionStatus(userId, versionId, DOCUMENT_STATUSES.CHUNKING);
+  const { chunks, tableCount } = chunkParsedPages(parsed.pages, title);
+
+  if (chunks.length === 0) {
+    throw new Error('Document produced zero indexable text chunks.');
+  }
+
+  await updateVersionStatus(userId, versionId, DOCUMENT_STATUSES.EMBEDDING);
+
+  // Enforce strict vector-space consistency before generating embeddings
+  const strictProvider = await resolveEmbeddingProvider(
+    userId,
+    preferredEmbeddingProvider,
+    sessionOverrides,
+    { strictPreferred: Boolean(preferredEmbeddingProvider) }
+  );
+
+  // Run parallel embedding batches concurrently with time-bounded orientation generation
+  const embedStart = Date.now();
+  const [embedResult, orientation] = await Promise.all([
+    generateEmbeddingsBatch(
+      userId,
+      chunks.map((c) => c.content),
+      strictProvider.provider,
+      sessionOverrides
+    ),
+    generateDocumentOrientation({
+      userId,
+      title,
+      chunks,
+      tableCount,
+      pageCount: parsed.pageCount,
+      sessionOverrides,
+    }),
+  ]);
+  const embedMs = Date.now() - embedStart;
+
+  // Atomic activation transaction with monotonic version guard
+  await withTenantDb(userId, async (tx) => {
+    // Lock parent document row so concurrent version activations serialize cleanly
+    const [parentDoc] = await tx
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(eq(documents.id, documentId), eq(documents.userId, userId)))
+      .for('update')
+      .limit(1);
+
+    if (!parentDoc) {
+      return;
+    }
+
+    // Verify the version was not deleted while processing
+    const [existingVersion] = await tx
+      .select({
+        id: documentVersions.id,
+        versionNumber: documentVersions.versionNumber,
+      })
+      .from(documentVersions)
+      .where(
+        and(
+          eq(documentVersions.id, versionId),
+          eq(documentVersions.userId, userId)
+        )
+      )
+      .limit(1);
+
+    if (!existingVersion) {
+      return;
+    }
+
+    // Clear any leftover chunks for this version (safe for retries)
+    await tx
+      .delete(documentChunks)
+      .where(
+        and(
+          eq(documentChunks.versionId, versionId),
+          eq(documentChunks.userId, userId)
+        )
+      );
+
+    const chunkBatchSize = 150;
+    for (let i = 0; i < chunks.length; i += chunkBatchSize) {
+      const batch = chunks.slice(i, i + chunkBatchSize);
+      await tx.insert(documentChunks).values(
+        batch.map((chunk, offset) => ({
+          versionId,
+          documentId,
+          userId,
+          chunkIndex: chunk.chunkIndex,
+          pageNumber: chunk.pageNumber,
+          sectionPath: chunk.sectionPath,
+          chunkType: chunk.chunkType,
+          content: chunk.content,
+          tokenCount: chunk.tokenCount,
+          embedding: embedResult.embeddings[i + offset] ?? null,
+        }))
+      );
+    }
+
+    // Monotonic guard: do not clobber a newer version that already became ready & active
+    const newerActive = await tx
+      .select({ id: documentVersions.id })
+      .from(documentVersions)
+      .where(
+        and(
+          eq(documentVersions.documentId, documentId),
+          eq(documentVersions.userId, userId),
+          gt(documentVersions.versionNumber, existingVersion.versionNumber),
+          eq(documentVersions.status, DOCUMENT_STATUSES.READY),
+          eq(documentVersions.isActive, true)
+        )
+      )
+      .limit(1);
+
+    const shouldActivate = newerActive.length === 0;
+
+    if (shouldActivate) {
+      // Flip all previous versions of this document inactive atomically
+      await tx
+        .update(documentVersions)
+        .set({ isActive: false })
+        .where(
+          and(
+            eq(documentVersions.documentId, documentId),
+            eq(documentVersions.userId, userId),
+            ne(documentVersions.id, versionId)
+          )
+        );
+    }
+
+    await tx
+      .update(documentVersions)
+      .set({
+        status: DOCUMENT_STATUSES.READY,
+        parserUsed: parsed.parserUsed,
+        embeddingProvider: embedResult.provider,
+        embeddingModel: embedResult.modelName,
+        pageCount: parsed.pageCount,
+        chunkCount: chunks.length,
+        tableCount,
+        summary: orientation.summary,
+        suggestedQuestions: orientation.suggestedQuestions,
+        isActive: shouldActivate,
+        errorMessage: null,
+      })
+      .where(
+        and(
+          eq(documentVersions.id, versionId),
+          eq(documentVersions.userId, userId)
+        )
+      );
+
+    if (shouldActivate) {
+      await tx
+        .update(documents)
+        .set({
+          activeVersionId: versionId,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(eq(documents.id, documentId), eq(documents.userId, userId))
+        );
+    }
+  });
+
+  console.info(
+    `[ingestion] indexed mode=${mode} version=${versionId} parser=${parsed.parserUsed} pages=${parsed.pageCount} chunks=${chunks.length} parseMs=${parseMs} embedAndOrientMs=${embedMs} totalMs=${Date.now() - startedAt}`
+  );
+}
+
 async function processDocumentVersion(params: {
   userId: string;
   documentId: string;
@@ -305,6 +531,92 @@ async function processDocumentVersion(params: {
   try {
     await updateVersionStatus(userId, versionId, DOCUMENT_STATUSES.PARSING);
 
+    const webhookUrl = resolveLlamaParseWebhookUrl();
+    const llamaKey =
+      ext === '.pdf' || ext === '.docx'
+        ? await resolveProviderKey(
+            userId,
+            KEY_PROVIDERS.LLAMAPARSE,
+            sessionOverrides
+          )
+        : null;
+
+    if (
+      llamaKey &&
+      webhookUrl &&
+      (ext === '.pdf' || ext === '.docx') &&
+      shouldUseLlamaParseWebhook({
+        ext,
+        webhookUrl,
+        llamaKeySource: llamaKey.source,
+        hasSessionOverrides: hasAnySessionOverrides(sessionOverrides),
+      })
+    ) {
+      try {
+        const webhookToken = signLlamaWebhookToken({
+          userId,
+          documentId,
+          versionId,
+          ext,
+          mimeType,
+          preferredEmbeddingProvider,
+        });
+        const { jobId } = await submitLlamaParseWebhookJob({
+          buffer,
+          ext,
+          apiKey: llamaKey.apiKey,
+          webhookUrl,
+          webhookSigningSecret: getLlamaParseWebhookSecret(),
+          webhookToken,
+        });
+
+        // Store llamaJobId only if the webhook hasn't already claimed & advanced this version
+        await withTenantDb(userId, async (tx) => {
+          await tx
+            .update(documentVersions)
+            .set({ llamaJobId: jobId })
+            .where(
+              and(
+                eq(documentVersions.id, versionId),
+                eq(documentVersions.userId, userId),
+                eq(documentVersions.status, DOCUMENT_STATUSES.PARSING)
+              )
+            );
+        });
+
+        console.info(
+          `[ingestion] submitted webhook job=${jobId} version=${versionId} submitMs=${Date.now() - startedAt}`
+        );
+        return;
+      } catch (webhookSubmitError) {
+        console.warn(
+          'LlamaParse webhook submission failed, falling back to local parser:',
+          webhookSubmitError instanceof Error
+            ? webhookSubmitError.message
+            : 'unknown error'
+        );
+        const parseStart = Date.now();
+        const localParsed = await parseDocumentLocally({
+          buffer,
+          ext,
+          mimeType,
+        });
+        await finalizeParsedDocumentVersion({
+          userId,
+          documentId,
+          versionId,
+          title,
+          parsed: localParsed,
+          preferredEmbeddingProvider,
+          sessionOverrides,
+          startedAt,
+          parseMs: Date.now() - parseStart,
+          mode: 'polling',
+        });
+        return;
+      }
+    }
+
     const parseStart = Date.now();
     const parsed = await parseDocumentFile({
       userId,
@@ -315,180 +627,18 @@ async function processDocumentVersion(params: {
     });
     const parseMs = Date.now() - parseStart;
 
-    if (parsed.pages.length === 0) {
-      throw new Error(
-        'No readable text could be extracted from this file. If it is a scanned PDF, add a free LlamaParse key in the API Key Vault.'
-      );
-    }
-
-    await updateVersionStatus(userId, versionId, DOCUMENT_STATUSES.CHUNKING);
-    const { chunks, tableCount } = chunkParsedPages(parsed.pages, title);
-
-    if (chunks.length === 0) {
-      throw new Error('Document produced zero indexable text chunks.');
-    }
-
-    await updateVersionStatus(userId, versionId, DOCUMENT_STATUSES.EMBEDDING);
-
-    // Enforce strict vector-space consistency before generating embeddings
-    const strictProvider = await resolveEmbeddingProvider(
+    await finalizeParsedDocumentVersion({
       userId,
+      documentId,
+      versionId,
+      title,
+      parsed,
       preferredEmbeddingProvider,
       sessionOverrides,
-      { strictPreferred: Boolean(preferredEmbeddingProvider) }
-    );
-
-    // Run parallel embedding batches concurrently with time-bounded orientation generation
-    const embedStart = Date.now();
-    const [embedResult, orientation] = await Promise.all([
-      generateEmbeddingsBatch(
-        userId,
-        chunks.map((c) => c.content),
-        strictProvider.provider,
-        sessionOverrides
-      ),
-      generateDocumentOrientation({
-        userId,
-        title,
-        chunks,
-        tableCount,
-        pageCount: parsed.pageCount,
-        sessionOverrides,
-      }),
-    ]);
-    const embedMs = Date.now() - embedStart;
-
-    // Atomic activation transaction with monotonic version guard
-    await withTenantDb(userId, async (tx) => {
-      // Lock parent document row so concurrent version activations serialize cleanly
-      const [parentDoc] = await tx
-        .select({ id: documents.id })
-        .from(documents)
-        .where(and(eq(documents.id, documentId), eq(documents.userId, userId)))
-        .for('update')
-        .limit(1);
-
-      if (!parentDoc) {
-        return;
-      }
-
-      // Verify the version was not deleted while processing
-      const [existingVersion] = await tx
-        .select({
-          id: documentVersions.id,
-          versionNumber: documentVersions.versionNumber,
-        })
-        .from(documentVersions)
-        .where(
-          and(
-            eq(documentVersions.id, versionId),
-            eq(documentVersions.userId, userId)
-          )
-        )
-        .limit(1);
-
-      if (!existingVersion) {
-        return;
-      }
-
-      // Clear any leftover chunks for this version (safe for retries)
-      await tx
-        .delete(documentChunks)
-        .where(
-          and(
-            eq(documentChunks.versionId, versionId),
-            eq(documentChunks.userId, userId)
-          )
-        );
-
-      const chunkBatchSize = 150;
-      for (let i = 0; i < chunks.length; i += chunkBatchSize) {
-        const batch = chunks.slice(i, i + chunkBatchSize);
-        await tx.insert(documentChunks).values(
-          batch.map((chunk, offset) => ({
-            versionId,
-            documentId,
-            userId,
-            chunkIndex: chunk.chunkIndex,
-            pageNumber: chunk.pageNumber,
-            sectionPath: chunk.sectionPath,
-            chunkType: chunk.chunkType,
-            content: chunk.content,
-            tokenCount: chunk.tokenCount,
-            embedding: embedResult.embeddings[i + offset] ?? null,
-          }))
-        );
-      }
-
-      // Monotonic guard: do not clobber a newer version that already became ready & active
-      const newerActive = await tx
-        .select({ id: documentVersions.id })
-        .from(documentVersions)
-        .where(
-          and(
-            eq(documentVersions.documentId, documentId),
-            eq(documentVersions.userId, userId),
-            gt(documentVersions.versionNumber, existingVersion.versionNumber),
-            eq(documentVersions.status, DOCUMENT_STATUSES.READY),
-            eq(documentVersions.isActive, true)
-          )
-        )
-        .limit(1);
-
-      const shouldActivate = newerActive.length === 0;
-
-      if (shouldActivate) {
-        // Flip all previous versions of this document inactive atomically
-        await tx
-          .update(documentVersions)
-          .set({ isActive: false })
-          .where(
-            and(
-              eq(documentVersions.documentId, documentId),
-              eq(documentVersions.userId, userId),
-              ne(documentVersions.id, versionId)
-            )
-          );
-      }
-
-      await tx
-        .update(documentVersions)
-        .set({
-          status: DOCUMENT_STATUSES.READY,
-          parserUsed: parsed.parserUsed,
-          embeddingProvider: embedResult.provider,
-          embeddingModel: embedResult.modelName,
-          pageCount: parsed.pageCount,
-          chunkCount: chunks.length,
-          tableCount,
-          summary: orientation.summary,
-          suggestedQuestions: orientation.suggestedQuestions,
-          isActive: shouldActivate,
-          errorMessage: null,
-        })
-        .where(
-          and(
-            eq(documentVersions.id, versionId),
-            eq(documentVersions.userId, userId)
-          )
-        );
-
-      if (shouldActivate) {
-        await tx
-          .update(documents)
-          .set({
-            activeVersionId: versionId,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(eq(documents.id, documentId), eq(documents.userId, userId))
-          );
-      }
+      startedAt,
+      parseMs,
+      mode: 'polling',
     });
-
-    console.info(
-      `[ingestion] indexed version=${versionId} parser=${parsed.parserUsed} pages=${parsed.pageCount} chunks=${chunks.length} parseMs=${parseMs} embedAndOrientMs=${embedMs} totalMs=${Date.now() - startedAt}`
-    );
   } catch (err) {
     const message =
       err instanceof Error ? err.message : 'Document ingestion failed';
@@ -499,6 +649,170 @@ async function processDocumentVersion(params: {
       message
     ).catch(() => undefined);
   }
+}
+
+async function completeLlamaParseWebhookJob(params: {
+  token: LlamaWebhookTokenPayload;
+  jobId: string;
+  eventType: string;
+  title: string;
+  storagePath: string;
+}): Promise<void> {
+  const { token, jobId, eventType, title, storagePath } = params;
+  const startedAt = Date.now();
+
+  try {
+    let parsed: ParsedDocumentResult | null = null;
+    const parseStart = Date.now();
+
+    if (
+      eventType === 'parse.success' ||
+      eventType === 'parse.partial_success'
+    ) {
+      const llamaKey = await resolveProviderKey(
+        token.userId,
+        KEY_PROVIDERS.LLAMAPARSE
+      );
+      if (llamaKey) {
+        try {
+          const pages = await fetchLlamaParseJobPages(jobId, llamaKey.apiKey);
+          if (pages.length > 0) {
+            parsed = {
+              pages,
+              parserUsed: 'llamaparse',
+              pageCount: pages.length,
+              detectedMimeType: token.mimeType,
+            };
+          }
+        } catch (fetchErr) {
+          console.warn(
+            `Failed fetching LlamaParse webhook job ${jobId}, falling back to local parser:`,
+            fetchErr instanceof Error ? fetchErr.message : 'unknown error'
+          );
+        }
+      }
+    } else {
+      console.warn(
+        `LlamaParse webhook reported ${eventType} for job=${jobId}; falling back to local parser.`
+      );
+    }
+
+    if (!parsed) {
+      const buffer = await readStoredDocument(storagePath);
+      parsed = await parseDocumentLocally({
+        buffer,
+        ext: token.ext,
+        mimeType: token.mimeType,
+      });
+    }
+
+    await finalizeParsedDocumentVersion({
+      userId: token.userId,
+      documentId: token.documentId,
+      versionId: token.versionId,
+      title,
+      parsed,
+      preferredEmbeddingProvider: token.preferredEmbeddingProvider,
+      startedAt,
+      parseMs: Date.now() - parseStart,
+      mode: 'webhook',
+    });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Document ingestion failed';
+    await updateVersionStatus(
+      token.userId,
+      token.versionId,
+      DOCUMENT_STATUSES.FAILED,
+      message
+    ).catch(() => undefined);
+  }
+}
+
+const TERMINAL_WEBHOOK_EVENTS = new Set([
+  'parse.success',
+  'parse.partial_success',
+  'parse.error',
+  'parse.cancelled',
+]);
+
+export async function handleLlamaParseWebhookEvent(params: {
+  token: LlamaWebhookTokenPayload;
+  jobId: string;
+  eventType: string;
+}): Promise<{ status: 'accepted' | 'duplicate' | 'ignored' }> {
+  const { token, jobId, eventType } = params;
+
+  if (!TERMINAL_WEBHOOK_EVENTS.has(eventType)) {
+    return { status: 'ignored' };
+  }
+
+  // Atomically claim `parsing -> chunking` so duplicate webhook deliveries are 100% idempotent
+  const claimed = await withTenantDb(token.userId, async (tx) => {
+    const updated = await tx
+      .update(documentVersions)
+      .set({
+        status: DOCUMENT_STATUSES.CHUNKING,
+        llamaJobId: jobId,
+      })
+      .where(
+        and(
+          eq(documentVersions.id, token.versionId),
+          eq(documentVersions.documentId, token.documentId),
+          eq(documentVersions.userId, token.userId),
+          eq(documentVersions.status, DOCUMENT_STATUSES.PARSING),
+          or(
+            isNull(documentVersions.llamaJobId),
+            eq(documentVersions.llamaJobId, jobId)
+          )
+        )
+      )
+      .returning({
+        id: documentVersions.id,
+        storagePath: documentVersions.storagePath,
+      });
+
+    const row = updated[0];
+    if (!row) {
+      return null;
+    }
+
+    const [doc] = await tx
+      .select({ title: documents.title })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.id, token.documentId),
+          eq(documents.userId, token.userId)
+        )
+      )
+      .limit(1);
+
+    if (!doc) {
+      return null;
+    }
+
+    return {
+      storagePath: row.storagePath,
+      title: doc.title,
+    };
+  });
+
+  if (!claimed) {
+    return { status: 'duplicate' };
+  }
+
+  scheduleBackgroundJob(
+    completeLlamaParseWebhookJob({
+      token,
+      jobId,
+      eventType,
+      title: claimed.title,
+      storagePath: claimed.storagePath,
+    })
+  );
+
+  return { status: 'accepted' };
 }
 
 async function registerAndDispatchIngestion(params: {
@@ -961,6 +1275,7 @@ export async function retryDocumentVersion(params: {
       .update(documentVersions)
       .set({
         status: DOCUMENT_STATUSES.QUEUED,
+        llamaJobId: null,
         errorMessage: null,
         createdAt: new Date(),
       })

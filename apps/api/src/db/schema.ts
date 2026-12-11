@@ -88,6 +88,7 @@ export const documentVersions = pgTable(
     versionNumber: integer('version_number').notNull(),
     status: text('status').notNull().default('queued'),
     parserUsed: text('parser_used').notNull().default('local'),
+    llamaJobId: text('llama_job_id'),
     embeddingProvider: text('embedding_provider'),
     embeddingModel: text('embedding_model'),
     pageCount: integer('page_count').notNull().default(0),

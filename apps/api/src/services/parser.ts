@@ -402,28 +402,14 @@ export function buildLlamaParsePollingOptions(
   };
 }
 
-async function parseWithLlamaParse(
-  filePath: string,
-  apiKey: string,
-  timeoutSeconds: number = LLAMAPARSE_TIMEOUT_SECONDS
-): Promise<ParsedPage[]> {
-  const client = new LlamaCloud({ apiKey });
+type LlamaMarkdownPage =
+  | { success: true; page_number: number; markdown: string }
+  | { success: false; page_number: number };
 
-  const result = await client.parsing.parse(
-    {
-      tier: 'cost_effective',
-      version: 'latest',
-      upload_file: fs.createReadStream(filePath),
-      expand: ['markdown', 'text'],
-    },
-    buildLlamaParsePollingOptions(timeoutSeconds)
-  );
-
-  // Immediately delete the remote LlamaCloud job so user files do not linger remotely
-  if (result.job?.id) {
-    void client.parsing.delete(result.job.id).catch(() => undefined);
-  }
-
+function extractPagesFromLlamaResult(result: {
+  markdown?: { pages?: LlamaMarkdownPage[] } | null;
+  markdown_full?: string | null;
+}): ParsedPage[] {
   const pages: ParsedPage[] = [];
   if (result.markdown?.pages && result.markdown.pages.length > 0) {
     for (const page of result.markdown.pages) {
@@ -440,8 +426,96 @@ async function parseWithLlamaParse(
       markdown: result.markdown_full.trim(),
     });
   }
-
   return pages;
+}
+
+export async function submitLlamaParseWebhookJob(params: {
+  buffer: Buffer;
+  ext: string;
+  apiKey: string;
+  webhookUrl: string;
+  webhookSigningSecret: string;
+  webhookToken: string;
+}): Promise<{ jobId: string }> {
+  const {
+    buffer,
+    ext,
+    apiKey,
+    webhookUrl,
+    webhookSigningSecret,
+    webhookToken,
+  } = params;
+
+  return withTempFile(buffer, ext, async (tempFilePath) => {
+    const client = new LlamaCloud({ apiKey });
+    const job = await client.parsing.create({
+      tier: 'cost_effective',
+      version: 'latest',
+      upload_file: fs.createReadStream(tempFilePath),
+      webhook_configurations: [
+        {
+          webhook_url: webhookUrl,
+          webhook_events: [
+            'parse.success',
+            'parse.partial_success',
+            'parse.error',
+            'parse.cancelled',
+          ],
+          webhook_signing_secret: webhookSigningSecret,
+          webhook_output_format: 'json',
+          webhook_headers: {
+            'x-verilens-webhook-token': webhookToken,
+          },
+        },
+      ],
+    });
+
+    if (!job.id) {
+      throw new Error('LlamaParse did not return a job ID.');
+    }
+
+    return { jobId: job.id };
+  });
+}
+
+export async function fetchLlamaParseJobPages(
+  jobId: string,
+  apiKey: string
+): Promise<ParsedPage[]> {
+  const client = new LlamaCloud({ apiKey });
+  const result = await client.parsing.get(jobId, {
+    expand: ['markdown'],
+  });
+
+  // Immediately delete the remote LlamaCloud job so user files do not linger remotely
+  void client.parsing.delete(jobId).catch(() => undefined);
+
+  return extractPagesFromLlamaResult(result);
+}
+
+async function parseWithLlamaParse(
+  filePath: string,
+  apiKey: string,
+  timeoutSeconds: number = LLAMAPARSE_TIMEOUT_SECONDS
+): Promise<ParsedPage[]> {
+  const client = new LlamaCloud({ apiKey });
+
+  const result = await client.parsing.parse(
+    {
+      tier: 'cost_effective',
+      version: 'latest',
+      upload_file: fs.createReadStream(filePath),
+      expand: ['markdown'],
+    },
+    buildLlamaParsePollingOptions(timeoutSeconds)
+  );
+
+  // Immediately delete the remote LlamaCloud job so user files do not linger remotely
+  if (result.job?.id) {
+    void client.parsing.delete(result.job.id).catch(() => undefined);
+  }
+
+  return extractPagesFromLlamaResult(result);
 }
 
 interface LocalPdfResult {
@@ -483,14 +557,12 @@ async function parsePdfLocally(buffer: Buffer): Promise<LocalPdfResult> {
   }
 }
 
-export async function parseDocumentFile(params: {
-  userId: string;
+export async function parseDocumentLocally(params: {
   buffer: Buffer;
   ext: string;
   mimeType: string;
-  sessionOverrides?: SessionKeyOverrides;
 }): Promise<ParsedDocumentResult> {
-  const { userId, buffer, ext, mimeType, sessionOverrides } = params;
+  const { buffer, ext, mimeType } = params;
 
   if (ext === '.md' || ext === '.txt') {
     const content = buffer.toString('utf8').trim();
@@ -513,6 +585,39 @@ export async function parseDocumentFile(params: {
       pageCount: 1,
       detectedMimeType: mimeType,
     };
+  }
+
+  if (ext === '.docx') {
+    const { value } = await mammoth.convertToHtml({ buffer });
+    const markdown = htmlToMarkdown(value);
+    return {
+      pages: markdown.length > 0 ? [{ pageNumber: 1, markdown }] : [],
+      parserUsed: 'mammoth-local',
+      pageCount: 1,
+      detectedMimeType: mimeType,
+    };
+  }
+
+  const localResult = await parsePdfLocally(buffer);
+  return {
+    pages: localResult.pages,
+    parserUsed: 'unpdf-local',
+    pageCount: localResult.totalPages,
+    detectedMimeType: mimeType,
+  };
+}
+
+export async function parseDocumentFile(params: {
+  userId: string;
+  buffer: Buffer;
+  ext: string;
+  mimeType: string;
+  sessionOverrides?: SessionKeyOverrides;
+}): Promise<ParsedDocumentResult> {
+  const { userId, buffer, ext, mimeType, sessionOverrides } = params;
+
+  if (ext === '.md' || ext === '.txt' || ext === '.csv') {
+    return parseDocumentLocally({ buffer, ext, mimeType });
   }
 
   // Use LlamaParse for PDFs & DOCX when available so tables, columns, and scanned pages
@@ -548,22 +653,5 @@ export async function parseDocumentFile(params: {
     }
   }
 
-  if (ext === '.docx') {
-    const { value } = await mammoth.convertToHtml({ buffer });
-    const markdown = htmlToMarkdown(value);
-    return {
-      pages: markdown.length > 0 ? [{ pageNumber: 1, markdown }] : [],
-      parserUsed: 'mammoth-local',
-      pageCount: 1,
-      detectedMimeType: mimeType,
-    };
-  }
-
-  const localResult = await parsePdfLocally(buffer);
-  return {
-    pages: localResult.pages,
-    parserUsed: 'unpdf-local',
-    pageCount: localResult.totalPages,
-    detectedMimeType: mimeType,
-  };
+  return parseDocumentLocally({ buffer, ext, mimeType });
 }

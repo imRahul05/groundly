@@ -99,6 +99,7 @@ export async function initializeDatabase(): Promise<void> {
       version_number integer NOT NULL,
       status text NOT NULL DEFAULT 'queued',
       parser_used text NOT NULL DEFAULT 'local',
+      llama_job_id text,
       embedding_provider text,
       embedding_model text,
       page_count integer NOT NULL DEFAULT 0,
@@ -113,6 +114,10 @@ export async function initializeDatabase(): Promise<void> {
       error_message text,
       created_at timestamptz NOT NULL DEFAULT now()
     )
+  `);
+  await adminDb.execute(sql`
+    ALTER TABLE document_versions
+    ADD COLUMN IF NOT EXISTS llama_job_id text
   `);
   await adminDb.execute(sql`
     CREATE UNIQUE INDEX IF NOT EXISTS doc_versions_doc_ver_idx
