@@ -129,9 +129,9 @@ See [CLAUDE.md](./CLAUDE.md), scoped domain rules in `.claude/rules/`, and real 
 
 ## License & Copyright
 
-Copyright © 2026 Rahul (Groundly).
+Required Notice: Copyright © 2026 Rahul (https://github.com/imRahul05/groundly)
 
-This project is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — see [LICENSE](./LICENSE) for the full text.
+This project is licensed under the **PolyForm Noncommercial License 1.0.0 (`PolyForm-Noncommercial-1.0.0`)** — see [LICENSE](./LICENSE) for the full text.
 
-- **Evaluation & Inspection:** You are welcome to inspect the codebase, run it locally, and test the live deployment for technical evaluation.
-- **No Proprietary Rebranding or Closed-Source Cloning:** Under GNU AGPL-3.0, you may **not** copy, clone, rebrand, or deploy this codebase (or modified derivatives) as a closed-source product or internal/external network service without preserving the original copyright and license notices and releasing the complete corresponding source code under AGPL-3.0.
+- **Technical Evaluation & Review Permitted:** Interviewers, recruiters, and technical reviewers (including employees of commercial organizations) are explicitly permitted to clone this repository, inspect the source code, build, and run it locally solely for evaluating the author's engineering work.
+- **No Commercial or Production Business Use:** Companies and commercial entities may **not** use, deploy, integrate, rebrand, or incorporate this codebase (or derivatives of it) into any commercial product, paid service, or internal business system without prior written permission from the author.
