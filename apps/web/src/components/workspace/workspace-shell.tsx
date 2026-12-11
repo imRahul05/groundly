@@ -59,7 +59,7 @@ import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import { DocumentSidebar } from '@/components/documents/document-sidebar';
 import { SourceDrawer } from '@/components/documents/source-drawer';
-import { useKeys } from '@/hooks/use-keys';
+import { KEYS_QUERY_KEY, useKeys } from '@/hooks/use-keys';
 import { useDocuments } from '@/hooks/use-documents';
 import {
   CONVERSATIONS_QUERY_KEY,
@@ -300,6 +300,7 @@ export function WorkspaceShell({
       lastSubmittedPromptRef.current = null;
       setLastFailedPrompt(null);
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
       if (activeConversationIdRef.current) {
         convs.invalidateConversationMessages(activeConversationIdRef.current);
       }
@@ -308,6 +309,10 @@ export function WorkspaceShell({
     onError: (err) => {
       const message = err.message || 'Failed to generate grounded response';
       toast.error(message);
+      if (message.toLowerCase().includes('demo token limit')) {
+        void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
+        setIsVaultOpen(true);
+      }
       if (lastSubmittedPromptRef.current) {
         setLastFailedPrompt({
           prompt: lastSubmittedPromptRef.current,
@@ -1176,6 +1181,7 @@ export function WorkspaceShell({
         isOpen={isVaultOpen}
         onOpenChange={setIsVaultOpen}
         keys={vault.keys}
+        demoTokenQuota={vault.demoTokenQuota}
         sessionKeyFlags={vault.sessionKeyFlags}
         onSaveEncrypted={(inputData) =>
           vault.saveKeyMutation.mutateAsync(inputData)

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { and, eq, gte } from 'drizzle-orm';
+import { and, eq, gte, sql } from 'drizzle-orm';
 import {
   createUIMessageStream,
   pipeUIMessageStreamToResponse,
@@ -21,7 +21,7 @@ import {
 } from '@verilens/shared';
 import { env } from '../config/env.js';
 import { withTenantDb } from '../db/client.js';
-import { conversations, messages } from '../db/schema.js';
+import { conversations, messages, users } from '../db/schema.js';
 import {
   requireAuth,
   type AuthenticatedRequest,
@@ -412,13 +412,19 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           authReq.sessionKeys
         );
 
-        // Generous demo daily message quota — completely unlimited for BYOK session/vault keys
+        // Enforce shared demo key budgets — completely unlimited for BYOK session/vault keys
         if (resolvedModel.keySource === 'demo') {
           const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-          const recentUserMessages = await withTenantDb(
+          const { demoTokensUsed, recentMessageCount } = await withTenantDb(
             authReq.user.userId,
             async (tx) => {
-              return tx
+              const [userRow] = await tx
+                .select({ demoTokensUsed: users.demoTokensUsed })
+                .from(users)
+                .where(eq(users.id, authReq.user.userId))
+                .limit(1);
+
+              const recentUserMessages = await tx
                 .select({ id: messages.id })
                 .from(messages)
                 .where(
@@ -428,10 +434,21 @@ chatRouter.post('/', async (req: Request, res: Response) => {
                     gte(messages.createdAt, since)
                   )
                 );
+
+              return {
+                demoTokensUsed: userRow?.demoTokensUsed ?? 0,
+                recentMessageCount: recentUserMessages.length,
+              };
             }
           );
 
-          if (recentUserMessages.length > env.DEMO_MAX_MESSAGES_PER_DAY) {
+          if (demoTokensUsed >= env.DEMO_MAX_TOKENS_PER_USER) {
+            throw new Error(
+              `Free demo token limit reached (${demoTokensUsed.toLocaleString()} / ${env.DEMO_MAX_TOKENS_PER_USER.toLocaleString()} tokens used on Groundly's shared key). Add your own API key in API Keys for unlimited usage.`
+            );
+          }
+
+          if (recentMessageCount > env.DEMO_MAX_MESSAGES_PER_DAY) {
             throw new Error(
               `Daily demo message limit reached (${env.DEMO_MAX_MESSAGES_PER_DAY} messages/day). Add your own API key in the API Key Vault for unlimited chats.`
             );
@@ -534,6 +551,15 @@ chatRouter.post('/', async (req: Request, res: Response) => {
                 usage: metrics,
                 confidence: finalConfidence,
               });
+
+              if (resolvedModel.keySource === 'demo' && totalTokens > 0) {
+                await tx
+                  .update(users)
+                  .set({
+                    demoTokensUsed: sql`${users.demoTokensUsed} + ${totalTokens}`,
+                  })
+                  .where(eq(users.id, authReq.user.userId));
+              }
             });
 
             writer.write({

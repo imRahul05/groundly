@@ -46,6 +46,7 @@ const envSchema = z.object({
   DEMO_DEEPGRAM_API_KEY: z.string().optional().default(''),
   DEMO_MAX_DOCS_PER_USER: z.coerce.number().int().positive().default(50),
   DEMO_MAX_MESSAGES_PER_DAY: z.coerce.number().int().positive().default(250),
+  DEMO_MAX_TOKENS_PER_USER: z.coerce.number().int().positive().default(100_000),
   UPLOAD_DIR: z.string().optional().default(''),
 });
 

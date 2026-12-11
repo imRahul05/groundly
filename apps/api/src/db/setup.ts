@@ -49,8 +49,13 @@ export async function initializeDatabase(): Promise<void> {
       email text NOT NULL UNIQUE,
       name text NOT NULL,
       password_hash text NOT NULL,
+      demo_tokens_used integer NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now()
     )
+  `);
+  await adminDb.execute(sql`
+    ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS demo_tokens_used integer NOT NULL DEFAULT 0
   `);
 
   await adminDb.execute(sql`

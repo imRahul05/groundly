@@ -18,12 +18,14 @@ import {
   LLM_PROVIDERS,
   STT_MODEL_IDS,
   getModelsByProvider,
+  type DemoTokenQuota,
   type KeyProvider,
   type KeyStatusItem,
   type LlmProvider,
   type TestKeyResponse,
   type UpsertKeyInput,
 } from '@verilens/shared';
+import { Progress } from '@/components/ui/progress';
 import {
   Dialog,
   DialogContent,
@@ -108,6 +110,7 @@ interface KeyVaultDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   keys: KeyStatusItem[];
+  demoTokenQuota?: DemoTokenQuota | null;
   sessionKeyFlags: SessionKeyFlags;
   onSaveEncrypted: (input: UpsertKeyInput) => Promise<{
     provider: string;
@@ -128,6 +131,7 @@ export function KeyVaultDialog({
   isOpen,
   onOpenChange,
   keys,
+  demoTokenQuota = null,
   sessionKeyFlags,
   onSaveEncrypted,
   onSaveSessionOnly,
@@ -154,6 +158,27 @@ export function KeyVaultDialog({
       sessionKeyFlags[meta.id] || status?.hasUserKey || status?.hasServerDemoKey
     );
   }).length;
+
+  const hasBuiltInDemoLlm = keys.some(
+    (k) =>
+      k.hasServerDemoKey &&
+      !k.hasUserKey &&
+      !sessionKeyFlags[k.provider] &&
+      (k.provider === KEY_PROVIDERS.GOOGLE ||
+        k.provider === KEY_PROVIDERS.OPENAI ||
+        k.provider === KEY_PROVIDERS.ANTHROPIC)
+  );
+  const demoQuotaPct = demoTokenQuota
+    ? Math.min(
+        100,
+        Math.round(
+          (demoTokenQuota.used / Math.max(demoTokenQuota.limit, 1)) * 100
+        )
+      )
+    : 0;
+  const isDemoQuotaExhausted = Boolean(
+    demoTokenQuota && demoTokenQuota.used >= demoTokenQuota.limit
+  );
 
   const llmProviders = PROVIDER_META.filter((m) => m.group === 'llm');
   const pipelineProviders = PROVIDER_META.filter((m) => m.group === 'pipeline');
@@ -395,6 +420,34 @@ export function KeyVaultDialog({
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {demoTokenQuota && hasBuiltInDemoLlm && (
+            <div
+              className={`space-y-2 rounded-xl border p-3.5 text-xs ${
+                isDemoQuotaExhausted
+                  ? 'border-amber-500/50 bg-amber-500/10'
+                  : 'border-border/75 bg-muted/30'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-foreground">
+                  {isDemoQuotaExhausted
+                    ? 'Shared demo token limit reached'
+                    : 'Shared demo key quota (combined across all chats)'}
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {demoTokenQuota.used.toLocaleString()} /{' '}
+                  {demoTokenQuota.limit.toLocaleString()} tokens ({demoQuotaPct}
+                  %)
+                </span>
+              </div>
+              <Progress value={demoQuotaPct} className="h-1.5" />
+              <p className="text-[11px] text-muted-foreground">
+                Add your own Google Gemini, OpenAI, or Anthropic API key below
+                to unlock unlimited usage on your own key.
+              </p>
+            </div>
+          )}
+
           {/* Storage Mode Switcher */}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-border/75 bg-muted/35 p-3 text-xs">
             <div className="flex items-center gap-2 text-muted-foreground">

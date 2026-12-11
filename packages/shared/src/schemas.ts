@@ -89,9 +89,15 @@ export const keyStatusItemSchema = z.object({
   updatedAt: z.string().nullable(),
 });
 
+export const demoTokenQuotaSchema = z.object({
+  used: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+});
+
 export const keyStatusResponseSchema = z.object({
   keys: z.array(keyStatusItemSchema),
   activeEmbeddingProvider: llmProviderSchema.nullable(),
+  demoTokenQuota: demoTokenQuotaSchema.optional(),
 });
 
 export const testKeySchema = z.object({
@@ -107,6 +113,7 @@ export const testKeyResponseSchema = z.object({
 
 export type UpsertKeyInput = z.infer<typeof upsertKeySchema>;
 export type KeyStatusItem = z.infer<typeof keyStatusItemSchema>;
+export type DemoTokenQuota = z.infer<typeof demoTokenQuotaSchema>;
 export type KeyStatusResponse = z.infer<typeof keyStatusResponseSchema>;
 export type TestKeyResponse = z.infer<typeof testKeyResponseSchema>;
 

@@ -80,6 +80,7 @@ export function useKeys(isAuthenticated: boolean) {
   return {
     keys: keysQuery.data?.keys ?? [],
     activeEmbeddingProvider: keysQuery.data?.activeEmbeddingProvider ?? null,
+    demoTokenQuota: keysQuery.data?.demoTokenQuota ?? null,
     sessionKeyFlags,
     isLoading: keysQuery.isLoading,
     isProviderReady,

@@ -9,8 +9,9 @@ import {
   type KeyStatusItem,
   type LlmProvider,
 } from '@verilens/shared';
+import { env } from '../config/env.js';
 import { withTenantDb } from '../db/client.js';
-import { documentVersions, userApiKeys } from '../db/schema.js';
+import { documentVersions, userApiKeys, users } from '../db/schema.js';
 import {
   requireAuth,
   type AuthenticatedRequest,
@@ -38,9 +39,8 @@ const ALL_PROVIDERS = [
 keysRouter.get('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
 
-  const { storedKeys, activeEmbeddingProvider } = await withTenantDb(
-    authReq.user.userId,
-    async (tx) => {
+  const { storedKeys, activeEmbeddingProvider, demoTokensUsed } =
+    await withTenantDb(authReq.user.userId, async (tx) => {
       const rows = await tx
         .select({
           provider: userApiKeys.provider,
@@ -61,15 +61,24 @@ keysRouter.get('/', async (req: Request, res: Response) => {
         )
         .limit(1);
 
+      const [userRow] = await tx
+        .select({ demoTokensUsed: users.demoTokensUsed })
+        .from(users)
+        .where(eq(users.id, authReq.user.userId))
+        .limit(1);
+
       const embProvider = activeVersion[0]?.embeddingProvider;
       const validEmb: LlmProvider | null =
         embProvider === LLM_PROVIDERS.GOOGLE || embProvider === LLM_PROVIDERS.OPENAI
           ? embProvider
           : null;
 
-      return { storedKeys: rows, activeEmbeddingProvider: validEmb };
-    }
-  );
+      return {
+        storedKeys: rows,
+        activeEmbeddingProvider: validEmb,
+        demoTokensUsed: userRow?.demoTokensUsed ?? 0,
+      };
+    });
 
   const storedMap = new Map(storedKeys.map((row) => [row.provider, row]));
 
@@ -85,7 +94,14 @@ keysRouter.get('/', async (req: Request, res: Response) => {
     };
   });
 
-  res.json({ keys, activeEmbeddingProvider });
+  res.json({
+    keys,
+    activeEmbeddingProvider,
+    demoTokenQuota: {
+      used: demoTokensUsed,
+      limit: env.DEMO_MAX_TOKENS_PER_USER,
+    },
+  });
 });
 
 keysRouter.put('/', async (req: Request, res: Response) => {
