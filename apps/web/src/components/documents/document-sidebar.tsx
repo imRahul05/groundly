@@ -482,14 +482,14 @@ export function DocumentSidebar({
         open={Boolean(inspectDocId)}
         onOpenChange={(open) => !open && setInspectDocId(null)}
       >
-        <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
+        <SheetContent className="overflow-y-auto p-0 data-[side=right]:w-[92vw] data-[side=right]:sm:max-w-lg data-[side=right]:lg:max-w-xl">
           {detailQuery.isLoading ? (
             <div className="flex items-center justify-center py-16">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : detailQuery.data ? (
-            <div className="space-y-5">
-              <SheetHeader className="text-left">
+            <div className="space-y-5 px-5 py-5 sm:px-6 sm:py-6">
+              <SheetHeader className="p-0 pr-8 text-left">
                 <SheetTitle className="text-base">
                   {detailQuery.data.title}
                 </SheetTitle>

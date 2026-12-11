@@ -2,7 +2,7 @@
 
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FileText, Layers, MapPin, Table2 } from 'lucide-react';
+import { FileText, Info, Layers, MapPin, Table2 } from 'lucide-react';
 import { CHUNK_TYPES, type CitationItem } from '@verilens/shared';
 import {
   Sheet,
@@ -13,12 +13,27 @@ import {
 } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { cleanSectionPath, stripLeadingSectionHeader } from '@/lib/format';
 
 interface SourceDrawerProps {
   citation: CitationItem | null;
   onClose: () => void;
 }
+
+interface MetricCardProps {
+  label: string;
+  value: string;
+  subtext: string;
+  tooltip: string;
+}
+
+// Theoretical RRF ceiling when a chunk ranks #1 in both semantic & lexical lists (k = 60)
+const MAX_RRF_SCORE = 2 / 61;
 
 function isSafeHttpUrl(href: string | undefined): href is string {
   if (!href) return false;
@@ -30,6 +45,26 @@ function isSafeHttpUrl(href: string | undefined): href is string {
   }
 }
 
+function getSemanticTier(semanticScore: number): string {
+  if (semanticScore >= 0.52) return 'High';
+  if (semanticScore >= 0.36) return 'Medium';
+  return 'Low';
+}
+
+function getKeywordTier(lexicalScore: number): string {
+  if (lexicalScore >= 0.3) return 'Strong';
+  if (lexicalScore >= 0.12) return 'Good';
+  if (lexicalScore > 0) return 'Partial';
+  return 'None';
+}
+
+function getNormalizedRrfPercent(rrfScore: number): number {
+  if (!Number.isFinite(rrfScore) || rrfScore <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.round((rrfScore / MAX_RRF_SCORE) * 100));
+}
+
 export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
   const isTable = citation?.chunkType === CHUNK_TYPES.TABLE;
   const formattedSectionPath = citation
@@ -39,17 +74,29 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
     ? stripLeadingSectionHeader(citation.content)
     : '';
 
+  const semanticPercent = citation
+    ? `${(citation.semanticScore * 100).toFixed(1)}%`
+    : '0.0%';
+  const semanticTier = citation ? getSemanticTier(citation.semanticScore) : 'Low';
+  const keywordTier = citation ? getKeywordTier(citation.lexicalScore) : 'None';
+  const overallPercent = citation
+    ? `${getNormalizedRrfPercent(citation.rrfScore)}%`
+    : '0%';
+
   return (
     <Sheet open={Boolean(citation)} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full sm:max-w-xl overflow-y-auto">
+      <SheetContent className="overflow-y-auto p-0 data-[side=right]:w-[92vw] data-[side=right]:sm:max-w-xl data-[side=right]:lg:max-w-2xl">
         {citation && (
-          <div className="space-y-4">
-            <SheetHeader className="space-y-2 text-left">
+          <div className="space-y-5 px-5 py-5 sm:px-6 sm:py-6">
+            <SheetHeader className="space-y-2.5 p-0 pr-8 text-left">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge className="font-mono text-xs">
                   Source [{citation.index}]
                 </Badge>
-                <Badge variant="secondary" className="gap-1 font-mono text-[11px]">
+                <Badge
+                  variant="secondary"
+                  className="gap-1 font-mono text-[11px]"
+                >
                   {isTable ? (
                     <Table2 className="h-3 w-3 text-emerald-600" />
                   ) : (
@@ -62,49 +109,49 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
                 </Badge>
               </div>
 
-              <SheetTitle className="text-base leading-snug">
+              <SheetTitle className="break-words text-base leading-snug">
                 {citation.documentTitle}
               </SheetTitle>
 
               <SheetDescription
-                className="flex items-center gap-1.5 font-prose text-xs"
+                className="flex items-start gap-1.5 font-prose text-xs leading-relaxed"
                 title={formattedSectionPath}
               >
-                <MapPin className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{formattedSectionPath}</span>
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span className="break-words">{formattedSectionPath}</span>
               </SheetDescription>
             </SheetHeader>
 
-            <div className="grid grid-cols-3 gap-2 rounded-lg border border-border/70 bg-muted/35 p-3 font-mono text-[11px]">
-              <div>
-                <p className="text-muted-foreground">Semantic</p>
-                <p className="font-semibold text-foreground">
-                  {(citation.semanticScore * 100).toFixed(1)}%
-                </p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Lexical</p>
-                <p className="font-semibold text-foreground">
-                  {citation.lexicalScore.toFixed(3)}
-                </p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">RRF Rank</p>
-                <p className="font-semibold text-foreground">
-                  {citation.rrfScore.toFixed(4)}
-                </p>
-              </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <MetricCard
+                label="Meaning Match"
+                value={semanticPercent}
+                subtext={`Semantic · ${semanticTier}`}
+                tooltip="How closely this passage matches the meaning of your question using vector embeddings (pgvector), even when exact words differ. Scores above 52% indicate a strong match."
+              />
+              <MetricCard
+                label="Keyword Match"
+                value={keywordTier}
+                subtext={`Score ${citation.lexicalScore.toFixed(3)}`}
+                tooltip="How frequently and closely your exact keywords appear in this passage (PostgreSQL full-text search). Higher raw scores mean stronger literal word overlap."
+              />
+              <MetricCard
+                label="Overall Match"
+                value={overallPercent}
+                subtext={`RRF ${citation.rrfScore.toFixed(4)}`}
+                tooltip="Combined ranking score (Reciprocal Rank Fusion, k = 60) merging both Meaning and Keyword search results. 100% means this passage ranked #1 in both searches."
+              />
             </div>
 
             <Separator />
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <Layers className="h-3.5 w-3.5" />
+                <Layers className="h-3.5 w-3.5 shrink-0" />
                 <span>Verbatim indexed source passage</span>
               </div>
 
-              <div className="rounded-xl border border-border/80 bg-card p-4 font-prose text-[13.5px] leading-[1.7] text-foreground/90">
+              <div className="rounded-xl border border-border/80 bg-card p-4 sm:p-5 font-prose text-[14px] leading-[1.75] text-foreground/95">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   disallowedElements={['img']}
@@ -172,5 +219,44 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+function MetricCard({ label, value, subtext, tooltip }: MetricCardProps) {
+  return (
+    <div className="min-w-0 rounded-xl border border-border/75 bg-muted/35 p-3">
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="truncate font-prose text-[11.5px] font-medium text-muted-foreground">
+          {label}
+        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={`Explain ${label}`}
+                className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground/80 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              />
+            }
+          >
+            <Info className="h-3.5 w-3.5" />
+          </TooltipTrigger>
+          <TooltipContent
+            side="bottom"
+            align="end"
+            sideOffset={6}
+            className="max-w-64 font-prose text-xs leading-relaxed"
+          >
+            {tooltip}
+          </TooltipContent>
+        </Tooltip>
+      </div>
+      <p className="mt-1 font-mono text-base font-semibold tracking-tight text-foreground">
+        {value}
+      </p>
+      <p className="mt-0.5 truncate font-mono text-[10.5px] text-muted-foreground">
+        {subtext}
+      </p>
+    </div>
   );
 }
