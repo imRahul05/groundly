@@ -690,7 +690,7 @@ export function WorkspaceShell({
         isOpen={isVaultOpen}
         onOpenChange={setIsVaultOpen}
         keys={vault.keys}
-        sessionKeys={vault.sessionKeys}
+        sessionKeyFlags={vault.sessionKeyFlags}
         onSaveEncrypted={(inputData) =>
           vault.saveKeyMutation.mutateAsync(inputData)
         }

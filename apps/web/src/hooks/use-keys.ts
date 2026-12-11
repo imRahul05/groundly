@@ -11,19 +11,20 @@ import {
 } from '@/lib/api/keys.api';
 import {
   deleteSessionKey,
-  getAllSessionKeys,
+  getSessionKeyFlags,
   setSessionKey,
   subscribeSessionKeys,
+  type SessionKeyFlags,
 } from '@/lib/session-keys';
 
 export const KEYS_QUERY_KEY = ['vault', 'keys'] as const;
 
-const SERVER_SNAPSHOT: Partial<Record<KeyProvider, string>> = {};
-let cachedSnapshot: Partial<Record<KeyProvider, string>> = {};
+const SERVER_SNAPSHOT: SessionKeyFlags = {};
+let cachedSnapshot: SessionKeyFlags = {};
 let cachedFingerprint = '';
 
-function getStableSessionSnapshot(): Partial<Record<KeyProvider, string>> {
-  const current = getAllSessionKeys();
+function getStableSessionSnapshot(): SessionKeyFlags {
+  const current = getSessionKeyFlags();
   const fp = JSON.stringify(current);
   if (fp !== cachedFingerprint) {
     cachedFingerprint = fp;
@@ -35,7 +36,7 @@ function getStableSessionSnapshot(): Partial<Record<KeyProvider, string>> {
 export function useKeys(isAuthenticated: boolean) {
   const queryClient = useQueryClient();
 
-  const sessionKeys = useSyncExternalStore(
+  const sessionKeyFlags = useSyncExternalStore(
     subscribeSessionKeys,
     getStableSessionSnapshot,
     () => SERVER_SNAPSHOT
@@ -69,7 +70,7 @@ export function useKeys(isAuthenticated: boolean) {
   });
 
   function isProviderReady(provider: KeyProvider): boolean {
-    if (sessionKeys[provider]) {
+    if (sessionKeyFlags[provider]) {
       return true;
     }
     const status = keysQuery.data?.keys.find((k) => k.provider === provider);
@@ -79,7 +80,7 @@ export function useKeys(isAuthenticated: boolean) {
   return {
     keys: keysQuery.data?.keys ?? [],
     activeEmbeddingProvider: keysQuery.data?.activeEmbeddingProvider ?? null,
-    sessionKeys,
+    sessionKeyFlags,
     isLoading: keysQuery.isLoading,
     isProviderReady,
     saveSessionKey: setSessionKey,

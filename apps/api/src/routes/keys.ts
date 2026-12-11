@@ -74,7 +74,8 @@ keysRouter.get('/', async (req: Request, res: Response) => {
       provider,
       hasUserKey: Boolean(entry),
       hasServerDemoKey: Boolean(getDemoKeyForProvider(provider)),
-      keyHint: entry?.keyHint ?? null,
+      // Never return any characters of an API key back over HTTP.
+      keyHint: entry ? '••••••••' : null,
       updatedAt: entry?.updatedAt.toISOString() ?? null,
     };
   });
@@ -102,7 +103,7 @@ keysRouter.put('/', async (req: Request, res: Response) => {
 
   res.json({
     provider: parsed.data.provider,
-    keyHint: saved.keyHint,
+    keyHint: '••••••••',
     updatedAt: saved.updatedAt,
   });
 });
@@ -143,6 +144,15 @@ keysRouter.post('/test', async (req: Request, res: Response) => {
       parsed.data.provider,
       authReq.sessionKeys
     );
+    if (resolved?.source === 'demo') {
+      res.json({
+        isValid: false,
+        provider: parsed.data.provider,
+        message:
+          'Built-in workspace default is managed server-side. Enter your own key to test a custom credential.',
+      });
+      return;
+    }
     keyToTest = resolved?.apiKey;
   }
 

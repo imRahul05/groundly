@@ -1,7 +1,10 @@
 import type { KeyProvider } from '@verilens/shared';
 
 type SessionKeyMap = Partial<Record<KeyProvider, string>>;
+export type SessionKeyFlags = Partial<Record<KeyProvider, boolean>>;
 
+// Module-private in-memory store: raw keys are never exposed to React state,
+// props, DevTools, localStorage, or sessionStorage.
 const sessionKeys: SessionKeyMap = {};
 const listeners = new Set<() => void>();
 
@@ -9,12 +12,18 @@ function notifyListeners(): void {
   listeners.forEach((listener) => listener());
 }
 
-export function getSessionKey(provider: KeyProvider): string | undefined {
-  return sessionKeys[provider];
+export function hasSessionKey(provider: KeyProvider): boolean {
+  return Boolean(sessionKeys[provider]);
 }
 
-export function getAllSessionKeys(): SessionKeyMap {
-  return { ...sessionKeys };
+export function getSessionKeyFlags(): SessionKeyFlags {
+  const flags: SessionKeyFlags = {};
+  (Object.keys(sessionKeys) as KeyProvider[]).forEach((provider) => {
+    if (sessionKeys[provider]) {
+      flags[provider] = true;
+    }
+  });
+  return flags;
 }
 
 export function setSessionKey(provider: KeyProvider, rawKey: string): void {

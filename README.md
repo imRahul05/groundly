@@ -123,3 +123,14 @@ pnpm build  # Full production build of shared, Express API, and Next.js Web
 ## AI Setup
 
 See [CLAUDE.md](./CLAUDE.md), scoped domain rules in `.claude/rules/`, and real debugging notes in [AI_LOG.md](./AI_LOG.md).
+
+---
+
+## License & Copyright
+
+Copyright © 2026 VeriLens Author.
+
+This project is licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — see [LICENSE](./LICENSE) for the full text.
+
+- **Evaluation & Inspection:** You are welcome to inspect the codebase, run it locally, and test the live deployment for technical evaluation.
+- **No Proprietary Rebranding or Closed-Source Cloning:** Under GNU AGPL-3.0, you may **not** copy, clone, rebrand, or deploy this codebase (or modified derivatives) as a closed-source product or internal/external network service without preserving the original copyright and license notices and releasing the complete corresponding source code under AGPL-3.0.
