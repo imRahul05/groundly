@@ -255,7 +255,15 @@ export const sttResponseSchema = z.object({
   durationSeconds: z.number().nonnegative().optional(),
 });
 
+export const sttTokenResponseSchema = z.object({
+  mode: z.enum(['streaming', 'batch']),
+  token: z.string().min(1).optional(),
+  expiresIn: z.number().int().positive().optional(),
+  model: z.string().min(1),
+});
+
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 export type PersistedMessage = z.infer<typeof persistedMessageSchema>;
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 export type SttResponse = z.infer<typeof sttResponseSchema>;
+export type SttTokenResponse = z.infer<typeof sttTokenResponseSchema>;

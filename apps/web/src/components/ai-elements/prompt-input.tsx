@@ -5,7 +5,6 @@ import {
   ArrowUp,
   Loader2,
   Mic,
-  MicOff,
   Square,
   X,
 } from 'lucide-react';
@@ -23,6 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import type { VoiceMode } from '@/hooks/use-voice-input';
 import { ModelSelector, ReasoningSelector } from './model-selector';
 
 interface PromptInputProps {
@@ -41,8 +41,17 @@ interface PromptInputProps {
   onRemoveScopedDoc: (id: string) => void;
   isRecording: boolean;
   isTranscribing: boolean;
+  voiceMode: VoiceMode;
+  elapsedSeconds: number;
+  audioLevels: number[];
   hasDeepgramKey: boolean;
   onToggleVoice: () => void;
+}
+
+function formatTimer(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export function PromptInput({
@@ -61,6 +70,9 @@ export function PromptInput({
   onRemoveScopedDoc,
   isRecording,
   isTranscribing,
+  voiceMode,
+  elapsedSeconds,
+  audioLevels,
   hasDeepgramKey,
   onToggleVoice,
 }: PromptInputProps) {
@@ -69,6 +81,9 @@ export function PromptInput({
   function handleFormSubmit(event: FormEvent) {
     event.preventDefault();
     if (!isStreaming && value.trim().length > 0) {
+      if (isRecording) {
+        onToggleVoice();
+      }
       onSubmit();
     }
   }
@@ -77,15 +92,29 @@ export function PromptInput({
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (!isStreaming && value.trim().length > 0) {
+        if (isRecording) {
+          onToggleVoice();
+        }
         onSubmit();
       }
     }
   }
 
+  const voiceModeLabel =
+    voiceMode === 'deepgram-live'
+      ? 'Deepgram Nova-3 Live'
+      : voiceMode === 'hybrid-live'
+        ? 'Live Dictation · Nova-3'
+        : 'Listening';
+
   return (
     <form
       onSubmit={handleFormSubmit}
-      className="rounded-2xl border border-border/90 bg-card shadow-sm transition-colors focus-within:border-foreground/40"
+      className={`rounded-2xl border bg-card shadow-sm transition-all ${
+        isRecording
+          ? 'border-red-500/60 ring-2 ring-red-500/15'
+          : 'border-border/90 focus-within:border-foreground/40'
+      }`}
     >
       {scopedDocumentTitles.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 px-3.5 py-2">
@@ -112,11 +141,64 @@ export function PromptInput({
         </div>
       )}
 
+      {isRecording && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 border-b border-red-500/20 bg-red-500/[0.04] px-3.5 py-2"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
+            </span>
+
+            {/* Live Audio-Reactive Waveform Bars */}
+            <div
+              className="flex h-5 items-center gap-[3px]"
+              aria-hidden="true"
+            >
+              {audioLevels.map((level, idx) => (
+                <span
+                  key={idx}
+                  className="w-[3px] rounded-full bg-red-500/85 transition-[height] duration-75 ease-out dark:bg-red-400"
+                  style={{
+                    height: `${Math.round(Math.max(4, level * 20))}px`,
+                  }}
+                />
+              ))}
+            </div>
+
+            <span className="truncate text-[11px] font-medium text-red-600 dark:text-red-400">
+              {voiceModeLabel}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {formatTimer(elapsedSeconds)}
+            </span>
+            <button
+              type="button"
+              onClick={onToggleVoice}
+              className="inline-flex items-center gap-1 rounded-full bg-red-500 px-2.5 py-0.5 text-[10px] font-medium text-white transition-colors hover:bg-red-600"
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
       <Textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Ask a question about your active documents (tables, clauses, numbers)…"
+        placeholder={
+          isRecording
+            ? 'Speak naturally — words appear live here…'
+            : 'Ask a question about your active documents (tables, clauses, numbers)…'
+        }
         rows={2}
         className="min-h-[60px] max-h-44 resize-none border-0 bg-transparent px-4 pt-3.5 pb-2 text-sm shadow-none focus-visible:ring-0"
       />
@@ -140,6 +222,13 @@ export function PromptInput({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {isTranscribing && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/50 px-2.5 py-1 text-[10px] text-muted-foreground">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Refining…
+            </span>
+          )}
+
           <Tooltip>
             <TooltipTrigger
               render={
@@ -149,25 +238,29 @@ export function PromptInput({
                   size="icon"
                   disabled={isTranscribing || isStreaming}
                   onClick={onToggleVoice}
-                  className="h-8 w-8 rounded-full"
-                  aria-label="Voice input"
+                  className={`relative h-8 w-8 rounded-full transition-all ${
+                    isRecording
+                      ? 'ring-4 ring-red-500/20'
+                      : ''
+                  }`}
+                  aria-label={isRecording ? 'Stop dictation' : 'Start voice dictation'}
                 />
               }
             >
               {isTranscribing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : isRecording ? (
-                <MicOff className="h-4 w-4 animate-pulse" />
+                <Square className="h-3 w-3 fill-current" />
               ) : (
                 <Mic className="h-4 w-4" />
               )}
             </TooltipTrigger>
             <TooltipContent>
               {isRecording
-                ? 'Stop recording & transcribe'
+                ? 'Stop recording'
                 : hasDeepgramKey
-                  ? 'Voice input (Deepgram nova-3)'
-                  : 'Voice input (Browser Speech — add Deepgram key in Vault for nova-3)'}
+                  ? 'Live voice dictation (Deepgram nova-3)'
+                  : 'Live voice dictation (Browser Speech — add Deepgram key for nova-3)'}
             </TooltipContent>
           </Tooltip>
 

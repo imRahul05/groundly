@@ -66,7 +66,7 @@ export function ModelSelector({
       >
         <ProviderLogo
           provider={activeModel.provider}
-          className="h-3.5 w-3.5 shrink-0 text-foreground/85"
+          className="h-3.5 w-3.5 shrink-0"
         />
         <span className="max-w-36 truncate">{activeModel.shortLabel}</span>
         <span
@@ -116,7 +116,7 @@ export function ModelSelector({
                       <div className="flex items-center gap-1.5">
                         <ProviderLogo
                           provider={group.provider}
-                          className="h-3.5 w-3.5 text-foreground/85"
+                          className="h-3.5 w-3.5"
                         />
                         <span className="text-[11px] font-semibold text-foreground">
                           {group.label}

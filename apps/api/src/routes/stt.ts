@@ -4,13 +4,31 @@ import {
   requireAuth,
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
-import { transcribeWithDeepgram } from '../services/stt.js';
+import {
+  mintDeepgramStreamingToken,
+  transcribeWithDeepgram,
+} from '../services/stt.js';
 
 export const sttRouter = Router();
 
 const audioUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB max audio clip
+});
+
+sttRouter.post('/token', requireAuth, async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  try {
+    const tokenResponse = await mintDeepgramStreamingToken(
+      authReq.user.userId,
+      authReq.sessionKeys
+    );
+    res.json(tokenResponse);
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Unable to initialize voice stream';
+    res.status(400).json({ error: message });
+  }
 });
 
 sttRouter.post(

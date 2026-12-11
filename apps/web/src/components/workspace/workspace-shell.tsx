@@ -220,12 +220,17 @@ export function WorkspaceShell({
     vault.isProviderReady(p)
   ).length;
 
+  const inputRef = useRef('');
+
+  function updateInput(nextValue: string) {
+    inputRef.current = nextValue;
+    setInput(nextValue);
+  }
+
   const voice = useVoiceInput({
     hasDeepgramKey,
-    onTranscript: (transcript) => {
-      setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      toast.success('Voice transcribed.');
-    },
+    getCurrentInput: () => inputRef.current,
+    onLiveInputChange: updateInput,
     onError: (message) => toast.error(message),
   });
 
@@ -284,7 +289,7 @@ export function WorkspaceShell({
       return;
     }
 
-    setInput('');
+    updateInput('');
     void chat.sendMessage(
       { text },
       {
@@ -664,7 +669,7 @@ export function WorkspaceShell({
             <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
               <PromptInput
                 value={input}
-                onChange={setInput}
+                onChange={updateInput}
                 onSubmit={() => handleSendPrompt()}
                 onStop={() => chat.stop()}
                 isStreaming={isStreaming}
@@ -678,6 +683,9 @@ export function WorkspaceShell({
                 onRemoveScopedDoc={handleToggleSelectDocument}
                 isRecording={voice.isRecording}
                 isTranscribing={voice.isTranscribing}
+                voiceMode={voice.voiceMode}
+                elapsedSeconds={voice.elapsedSeconds}
+                audioLevels={voice.audioLevels}
                 hasDeepgramKey={hasDeepgramKey}
                 onToggleVoice={() => void voice.toggleRecording()}
               />
