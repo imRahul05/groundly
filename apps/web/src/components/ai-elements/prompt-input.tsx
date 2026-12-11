@@ -14,7 +14,7 @@ import {
   type ModelId,
   type ReasoningEffort,
   type TokenUsageMetrics,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';

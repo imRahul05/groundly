@@ -11,7 +11,7 @@ import {
   type DocumentDetail,
   type DocumentItem,
   type UploadDocumentResponse,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { httpRequest } from './http';
 
 const documentListSchema = z.object({

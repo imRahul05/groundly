@@ -12,7 +12,7 @@ import {
   LLM_PROVIDERS,
   type DemoLlamaParseQuota,
   type DemoTokenQuota,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import {
   Dialog,
   DialogContent,

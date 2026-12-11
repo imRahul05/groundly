@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
-  "buildCommand": "cd ../.. && pnpm --filter @verilens/shared build && pnpm --filter @verilens/web build"
+  "buildCommand": "cd ../.. && pnpm --filter @groundly/shared build && pnpm --filter @groundly/web build"
 }

@@ -1,5 +1,5 @@
 {
-  "name": "@verilens/api",
+  "name": "@groundly/api",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -20,7 +20,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@llamaindex/llama-cloud": "^2.21.0",
     "@vercel/functions": "^4.0.0",
-    "@verilens/shared": "workspace:*",
+    "@groundly/shared": "workspace:*",
     "ai": "^7.1.4",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

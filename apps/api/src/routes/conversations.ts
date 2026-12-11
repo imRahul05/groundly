@@ -5,7 +5,7 @@ import {
   CONFIDENCE_LEVELS,
   checkpointRequestSchema,
   type PersistedMessage,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { withTenantDb } from '../db/client.js';
 import { conversations, messages } from '../db/schema.js';
 import {

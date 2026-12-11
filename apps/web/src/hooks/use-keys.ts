@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { KeyProvider, UpsertKeyInput } from '@verilens/shared';
+import type { KeyProvider, UpsertKeyInput } from '@groundly/shared';
 import {
   fetchKeyStatuses,
   removeUserKey,

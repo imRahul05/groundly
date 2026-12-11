@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { LLM_PROVIDERS, type LlmProvider } from '@verilens/shared';
+import { LLM_PROVIDERS, type LlmProvider } from '@groundly/shared';
 import { env } from '../config/env.js';
 
 const WEBHOOK_TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -30,6 +30,8 @@ export interface LlamaWebhookTokenPayload {
 function getWebhookTokenSigningKey(): Buffer {
   return crypto
     .createHmac('sha256', env.KEY_ENCRYPTION_SECRET)
+    // Fixed derivation label (pre-rename); changing it would invalidate
+    // webhook tokens for parse jobs that are still in flight.
     .update('verilens:llamaparse-webhook-token-key')
     .digest();
 }

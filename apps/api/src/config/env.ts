@@ -10,6 +10,9 @@ const repoRoot = path.resolve(currentDir, '../../../..');
 dotenv.config({ path: path.join(repoRoot, '.env') });
 dotenv.config({ path: path.resolve(currentDir, '../../.env') });
 
+const DEV_KEY_ENCRYPTION_SECRET =
+  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -19,7 +22,7 @@ const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .min(1)
-    .default('postgresql://verilens:verilens_dev@localhost:5432/verilens'),
+    .default('postgresql://groundly:groundly_dev@localhost:5432/groundly'),
   MIGRATION_DATABASE_URL: z.string().optional().default(''),
   // Neon Managed Better Auth (Google OAuth)
   NEON_AUTH_BASE_URL: z.string().optional().default(''),
@@ -28,16 +31,15 @@ const envSchema = z.object({
   AWS_REGION: z.string().optional().default('us-east-2'),
   AWS_ACCESS_KEY_ID: z.string().optional().default(''),
   AWS_SECRET_ACCESS_KEY: z.string().optional().default(''),
+  // Kept as 'verilens-docs': it is the existing bucket that already holds
+  // uploaded files. Set NEON_STORAGE_BUCKET to use a differently named bucket.
   NEON_STORAGE_BUCKET: z.string().optional().default('verilens-docs'),
-  // Security secrets
-  JWT_SECRET: z
-    .string()
-    .min(16)
-    .default('verilens-dev-jwt-secret-change-before-production-001'),
+  // Security secret: encrypts vault API keys and signs LlamaParse webhook tokens.
+  // The default is for local development only; production refuses to start with it.
   KEY_ENCRYPTION_SECRET: z
     .string()
     .min(32)
-    .default('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'),
+    .default(DEV_KEY_ENCRYPTION_SECRET),
   // Optional server-side demo keys (users can override & 1-click delete in Key Vault)
   DEMO_GOOGLE_API_KEY: z.string().optional().default(''),
   DEMO_OPENAI_API_KEY: z.string().optional().default(''),
@@ -59,6 +61,40 @@ const envSchema = z.object({
 export type AppEnv = z.infer<typeof envSchema>;
 
 const parsed = envSchema.parse(process.env);
+
+/**
+ * Fails fast in production when a secret is missing or still set to the
+ * public development default, instead of silently running with values that
+ * anyone reading the repository could use to forge webhook tokens or decrypt
+ * stored API keys.
+ */
+function assertProductionConfig(config: z.infer<typeof envSchema>): void {
+  if (config.NODE_ENV !== 'production') {
+    return;
+  }
+  const problems: string[] = [];
+  if (
+    !process.env.KEY_ENCRYPTION_SECRET ||
+    config.KEY_ENCRYPTION_SECRET === DEV_KEY_ENCRYPTION_SECRET
+  ) {
+    problems.push(
+      'KEY_ENCRYPTION_SECRET must be set to a private random value (openssl rand -hex 32)'
+    );
+  }
+  if (!config.NEON_AUTH_BASE_URL) {
+    problems.push('NEON_AUTH_BASE_URL must be set (Google sign-in via Neon Auth)');
+  }
+  if (!process.env.DATABASE_URL) {
+    problems.push('DATABASE_URL must be set');
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `[env] Refusing to start in production:\n- ${problems.join('\n- ')}`
+    );
+  }
+}
+
+assertProductionConfig(parsed);
 
 export const env: AppEnv = {
   ...parsed,
@@ -109,6 +145,7 @@ export function getLlamaParseWebhookSecret(): string {
   }
   return crypto
     .createHmac('sha256', env.KEY_ENCRYPTION_SECRET)
+    // Fixed derivation label (pre-rename); changing it would rotate the secret.
     .update('verilens:llamaparse-webhook-secret')
     .digest('hex');
 }

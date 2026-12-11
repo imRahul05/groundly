@@ -148,13 +148,13 @@ describe('PostgreSQL Row-Level Security (RLS) live enforcement', () => {
       await db.insert(users).values([
         {
           id: tenantA,
-          email: `rls-test-a-${runNonce}@verilens.test`,
+          email: `rls-test-a-${runNonce}@groundly.test`,
           name: 'RLS Test Tenant A',
           passwordHash: 'test-hash-not-used',
         },
         {
           id: tenantB,
-          email: `rls-test-b-${runNonce}@verilens.test`,
+          email: `rls-test-b-${runNonce}@groundly.test`,
           name: 'RLS Test Tenant B',
           passwordHash: 'test-hash-not-used',
         },

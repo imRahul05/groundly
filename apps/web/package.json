@@ -1,5 +1,5 @@
 {
-  "name": "@verilens/web",
+  "name": "@groundly/web",
   "version": "1.0.0",
   "private": true,
   "scripts": {
@@ -14,7 +14,7 @@
     "@base-ui/react": "^1.9.0",
     "@neondatabase/auth": "0.7.0-beta",
     "@tanstack/react-query": "^5.108.7",
-    "@verilens/shared": "workspace:*",
+    "@groundly/shared": "workspace:*",
     "ai": "^7.1.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

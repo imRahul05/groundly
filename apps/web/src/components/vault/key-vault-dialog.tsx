@@ -25,7 +25,7 @@ import {
   type LlmProvider,
   type TestKeyResponse,
   type UpsertKeyInput,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { Progress } from '@/components/ui/progress';
 import {
   Dialog,

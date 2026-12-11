@@ -1,7 +1,7 @@
 import { LLM_PROVIDERS, type LlmProvider } from './constants.js';
 
 /**
- * Single source of truth for every AI model ID used across VeriLens
+ * Single source of truth for every AI model ID used across Groundly
  * (frontend selector, backend Vercel AI SDK v7 providers, embeddings, and STT).
  * Never hardcode model strings outside this file.
  */

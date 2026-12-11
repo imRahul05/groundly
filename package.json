@@ -1,17 +1,17 @@
 {
-  "name": "verilens",
+  "name": "groundly",
   "version": "1.0.0",
   "license": "PolyForm-Noncommercial-1.0.0",
   "private": true,
   "packageManager": "pnpm@10.26.2",
   "scripts": {
-    "dev": "pnpm --parallel --filter @verilens/api --filter @verilens/web dev",
-    "dev:api": "pnpm --filter @verilens/api dev",
-    "dev:web": "pnpm --filter @verilens/web dev",
-    "build": "pnpm --filter @verilens/shared build && pnpm --filter @verilens/api build && pnpm --filter @verilens/web build",
-    "lint": "pnpm --filter @verilens/shared typecheck && pnpm --filter @verilens/api typecheck && pnpm --filter @verilens/web lint",
-    "test": "pnpm --filter @verilens/api test",
-    "db:push": "pnpm --filter @verilens/api db:push",
-    "db:migrate": "pnpm --filter @verilens/api db:migrate"
+    "dev": "pnpm --parallel --filter @groundly/api --filter @groundly/web dev",
+    "dev:api": "pnpm --filter @groundly/api dev",
+    "dev:web": "pnpm --filter @groundly/web dev",
+    "build": "pnpm --filter @groundly/shared build && pnpm --filter @groundly/api build && pnpm --filter @groundly/web build",
+    "lint": "pnpm --filter @groundly/shared typecheck && pnpm --filter @groundly/api typecheck && pnpm --filter @groundly/web lint",
+    "test": "pnpm --filter @groundly/api test",
+    "db:push": "pnpm --filter @groundly/api db:push",
+    "db:migrate": "pnpm --filter @groundly/api db:migrate"
   }
 }

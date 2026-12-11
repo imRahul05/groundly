@@ -3,7 +3,7 @@ import {
   sttTokenResponseSchema,
   type SttResponse,
   type SttTokenResponse,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { httpRequest } from './http';
 
 export async function requestDeepgramStreamingToken(): Promise<SttTokenResponse> {

@@ -2,7 +2,6 @@ import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { db, withTenantDb } from '../db/client.js';
 import { documentVersions, users } from '../db/schema.js';
-import { clearAuthCookie } from '../services/auth.js';
 import {
   requireAuth,
   type AuthenticatedRequest,
@@ -54,6 +53,5 @@ accountRouter.delete('/', async (req: Request, res: Response) => {
 
   await Promise.all(filePaths.map((p) => deleteStoredDocument(p)));
 
-  clearAuthCookie(res);
   res.json({ deleted: true });
 });

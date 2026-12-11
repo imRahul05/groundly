@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { KEY_PROVIDERS, type KeyProvider } from '@verilens/shared';
+import { KEY_PROVIDERS, type KeyProvider } from '@groundly/shared';
 import { env } from '../config/env.js';
 import { withTenantDb } from '../db/client.js';
 import { userApiKeys } from '../db/schema.js';

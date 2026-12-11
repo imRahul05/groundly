@@ -1,17 +1,20 @@
-import crypto from 'node:crypto';
-import { createRemoteJWKSet, SignJWT, jwtVerify } from 'jose';
-import type { Response } from 'express';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { env, isNeonAuthEnabled } from '../config/env.js';
 
-export const AUTH_COOKIE_NAME = 'verilens_session';
-const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
-
+/**
+ * Groundly signs users in with Google only, through Neon Managed Better Auth.
+ * The API never issues its own session tokens: every request carries the
+ * Ed25519 JWT minted by Neon Auth, verified here against its JWKS.
+ */
 export interface SessionPayload {
+  /** Neon Auth subject id (stable per Google identity). */
   userId: string;
   email: string;
   name: string;
-  authSource: 'neon' | 'local';
 }
+
+/** Marker stored in `users.password_hash` for rows created by Google sign-in. */
+export const NEON_MANAGED_PASSWORD_MARKER = 'neon-oauth-managed';
 
 let cachedNeonJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 let cachedNeonOrigin: string | null = null;
@@ -31,65 +34,11 @@ function getNeonJwks(): {
   return { jwks: cachedNeonJwks, origin: cachedNeonOrigin };
 }
 
-function getJwtSecretBytes(): Uint8Array {
-  return new TextEncoder().encode(env.JWT_SECRET);
-}
-
-export async function hashPassword(password: string): Promise<string> {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derivedKey = await new Promise<Buffer>((resolve, reject) => {
-    crypto.scrypt(password, salt, 64, (err, derived) => {
-      if (err) reject(err);
-      else resolve(derived);
-    });
-  });
-  return `${salt}:${derivedKey.toString('hex')}`;
-}
-
-export async function verifyPassword(
-  password: string,
-  storedHash: string
-): Promise<boolean> {
-  const parts = storedHash.split(':');
-  const salt = parts[0];
-  const hashHex = parts[1];
-  if (!salt || !hashHex) {
-    return false;
-  }
-
-  const derivedKey = await new Promise<Buffer>((resolve, reject) => {
-    crypto.scrypt(password, salt, 64, (err, derived) => {
-      if (err) reject(err);
-      else resolve(derived);
-    });
-  });
-
-  const expected = Buffer.from(hashHex, 'hex');
-  if (expected.length !== derivedKey.length) {
-    return false;
-  }
-  return crypto.timingSafeEqual(expected, derivedKey);
-}
-
-export async function signSessionToken(
-  payload: Omit<SessionPayload, 'authSource'>
-): Promise<string> {
-  return new SignJWT({
-    email: payload.email,
-    name: payload.name,
-  })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setSubject(payload.userId)
-    .setIssuedAt()
-    .setExpirationTime(`${TOKEN_TTL_SECONDS}s`)
-    .sign(getJwtSecretBytes());
-}
-
 /**
  * Verifies a Neon Managed Better Auth Ed25519 (EdDSA) JWT against
  * `<NEON_AUTH_BASE_URL>/.well-known/jwks.json`.
  */
-export async function verifyNeonAuthToken(
+export async function verifySessionToken(
   token: string
 ): Promise<SessionPayload | null> {
   const neon = getNeonJwks();
@@ -124,7 +73,6 @@ export async function verifyNeonAuthToken(
       userId,
       email: email.toLowerCase(),
       name,
-      authSource: 'neon',
     };
   } catch (err) {
     const code =
@@ -136,56 +84,4 @@ export async function verifyNeonAuthToken(
     console.warn(`[auth] Neon JWT verification failed (${code})`);
     return null;
   }
-}
-
-export async function verifyLocalSessionToken(
-  token: string
-): Promise<SessionPayload | null> {
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecretBytes());
-    if (
-      typeof payload.sub !== 'string' ||
-      typeof payload.email !== 'string' ||
-      typeof payload.name !== 'string'
-    ) {
-      return null;
-    }
-    return {
-      userId: payload.sub,
-      email: payload.email,
-      name: payload.name,
-      authSource: 'local',
-    };
-  } catch {
-    return null;
-  }
-}
-
-export async function verifySessionToken(
-  token: string
-): Promise<SessionPayload | null> {
-  const neonSession = await verifyNeonAuthToken(token);
-  if (neonSession) {
-    return neonSession;
-  }
-  return verifyLocalSessionToken(token);
-}
-
-export function setAuthCookie(res: Response, token: string): void {
-  res.cookie(AUTH_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: TOKEN_TTL_SECONDS * 1000,
-    path: '/',
-  });
-}
-
-export function clearAuthCookie(res: Response): void {
-  res.clearCookie(AUTH_COOKIE_NAME, {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-  });
 }

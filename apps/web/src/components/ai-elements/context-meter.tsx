@@ -1,7 +1,7 @@
 'use client';
 
 import { Gauge, ShieldCheck } from 'lucide-react';
-import type { TokenUsageMetrics } from '@verilens/shared';
+import type { TokenUsageMetrics } from '@groundly/shared';
 import {
   HoverCard,
   HoverCardContent,

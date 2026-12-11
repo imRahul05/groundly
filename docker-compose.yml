@@ -1,21 +1,21 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: verilens-postgres
+    container_name: groundly-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: verilens
-      POSTGRES_PASSWORD: verilens_dev
-      POSTGRES_DB: verilens
+      POSTGRES_USER: groundly
+      POSTGRES_PASSWORD: groundly_dev
+      POSTGRES_DB: groundly
     ports:
       - "5432:5432"
     volumes:
-      - verilens_pgdata:/var/lib/postgresql/data
+      - groundly_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U verilens -d verilens"]
+      test: ["CMD-SHELL", "pg_isready -U groundly -d groundly"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
-  verilens_pgdata:
+  groundly_pgdata:

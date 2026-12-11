@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PersistedMessage } from '@verilens/shared';
+import type { PersistedMessage } from '@groundly/shared';
 import {
   deleteConversation,
   fetchConversationMessages,

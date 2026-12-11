@@ -53,17 +53,6 @@ export const confidenceLevelSchema = z.enum([
 ]);
 
 // --- Auth ---
-export const registerSchema = z.object({
-  email: z.string().trim().email().max(254),
-  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
-  name: z.string().trim().min(1).max(80),
-});
-
-export const loginSchema = z.object({
-  email: z.string().trim().email().max(254),
-  password: z.string().min(1).max(128),
-});
-
 export const authUserSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
@@ -71,8 +60,6 @@ export const authUserSchema = z.object({
   createdAt: z.string(),
 });
 
-export type RegisterInput = z.infer<typeof registerSchema>;
-export type LoginInput = z.infer<typeof loginSchema>;
 export type AuthUser = z.infer<typeof authUserSchema>;
 
 // --- API Key Vault ---

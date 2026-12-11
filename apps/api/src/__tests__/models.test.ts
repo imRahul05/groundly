@@ -8,7 +8,7 @@ import {
   REASONING_EFFORTS,
   getModelById,
   resolveSupportedReasoningEffort,
-} from '@verilens/shared';
+} from '@groundly/shared';
 
 describe('Centralized Model Registry', () => {
   it('registers all 9 configured models grouped across Google, Anthropic, and OpenAI', () => {

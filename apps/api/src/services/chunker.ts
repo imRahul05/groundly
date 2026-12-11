@@ -1,4 +1,4 @@
-import { CHUNK_TYPES, type ChunkType } from '@verilens/shared';
+import { CHUNK_TYPES, type ChunkType } from '@groundly/shared';
 import type { ParsedPage } from './parser.js';
 
 export interface StructuredChunk {

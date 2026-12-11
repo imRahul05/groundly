@@ -9,7 +9,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
-import type { TraceStep } from '@verilens/shared';
+import type { TraceStep } from '@groundly/shared';
 import {
   Collapsible,
   CollapsibleContent,

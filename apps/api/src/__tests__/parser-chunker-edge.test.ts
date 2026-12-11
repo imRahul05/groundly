@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_TYPES } from '@verilens/shared';
+import { CHUNK_TYPES } from '@groundly/shared';
 import {
   buildLlamaParsePollingOptions,
   csvToMarkdownTable,

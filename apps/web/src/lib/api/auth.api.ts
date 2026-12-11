@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authUserSchema, type AuthUser } from '@verilens/shared';
+import { authUserSchema, type AuthUser } from '@groundly/shared';
 import { authClient, clearCachedAuthToken } from '../auth/client';
 import { httpRequest } from './http';
 

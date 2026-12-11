@@ -152,7 +152,7 @@ export function VerificationShowcase() {
       <div className="relative overflow-hidden rounded-2xl border border-border/85 bg-card/95 p-4 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-zinc-900/90 dark:shadow-2xl">
         <div
           aria-hidden="true"
-          className="animate-verilens-scan pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-transparent via-emerald-500/12 to-transparent dark:via-emerald-400/10"
+          className="animate-groundly-scan pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-transparent via-emerald-500/12 to-transparent dark:via-emerald-400/10"
         />
 
         <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3 dark:border-white/10">
@@ -179,7 +179,7 @@ export function VerificationShowcase() {
         {/* Structured Table Excerpt */}
         <div
           key={scenario.id}
-          className="animate-verilens-fade mt-3 space-y-1.5"
+          className="animate-groundly-fade mt-3 space-y-1.5"
         >
           {scenario.rows.map((row) => (
             <div
@@ -203,7 +203,7 @@ export function VerificationShowcase() {
       {/* Grounded Answer Card */}
       <div
         key={`${scenario.id}-answer`}
-        className="animate-verilens-fade rounded-2xl border border-border/85 bg-card/90 p-4 shadow-sm backdrop-blur-md space-y-3 dark:border-white/10 dark:bg-zinc-900/75"
+        className="animate-groundly-fade rounded-2xl border border-border/85 bg-card/90 p-4 shadow-sm backdrop-blur-md space-y-3 dark:border-white/10 dark:bg-zinc-900/75"
       >
         <div className="flex items-start gap-2 text-[11px]">
           <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />

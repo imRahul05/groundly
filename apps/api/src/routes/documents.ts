@@ -13,7 +13,7 @@ import {
   type DocumentDetail,
   type DocumentItem,
   type DocumentVersionItem,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { withTenantDb } from '../db/client.js';
 import {
   documentChunks,
@@ -29,8 +29,8 @@ import {
   initiateCommittedS3Upload,
   initiateDocumentUpload,
   reapStaleIngestions,
-  reconcilePendingLlamaWebhookJobs,
   retryDocumentVersion,
+  scheduleIngestionMaintenance,
 } from '../services/ingestion.js';
 import {
   createPresignedUploadUrl,
@@ -94,8 +94,7 @@ function serializeVersion(
 
 documentsRouter.get('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
-  await reconcilePendingLlamaWebhookJobs(authReq.user.userId);
-  await reapStaleIngestions(authReq.user.userId);
+  let hasInProgressVersion = false;
 
   const items: DocumentItem[] = await withTenantDb(
     authReq.user.userId,
@@ -119,7 +118,14 @@ documentsRouter.get('/', async (req: Request, res: Response) => {
       const versionsByDoc = new Map<string, DocumentVersionItem[]>();
       for (const ver of versions) {
         const list = versionsByDoc.get(ver.documentId) ?? [];
-        list.push(serializeVersion(ver));
+        const serialized = serializeVersion(ver);
+        if (
+          serialized.status !== DOCUMENT_STATUSES.READY &&
+          serialized.status !== DOCUMENT_STATUSES.FAILED
+        ) {
+          hasInProgressVersion = true;
+        }
+        list.push(serialized);
         versionsByDoc.set(ver.documentId, list);
       }
 
@@ -146,6 +152,13 @@ documentsRouter.get('/', async (req: Request, res: Response) => {
   );
 
   res.json({ documents: items });
+
+  // Webhook reconciliation and the stuck-upload reaper only matter while
+  // something is processing. They run after the response, throttled, so the
+  // frequent status poll stays a single fast read.
+  if (hasInProgressVersion) {
+    scheduleIngestionMaintenance(authReq.user.userId);
+  }
 });
 
 documentsRouter.get('/:id', async (req: Request, res: Response) => {
