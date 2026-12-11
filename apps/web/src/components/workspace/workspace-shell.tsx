@@ -9,6 +9,7 @@ import {
   BookOpen,
   ChevronDown,
   FileText,
+  HelpCircle,
   KeyRound,
   Loader2,
   LogOut,
@@ -59,6 +60,7 @@ import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import { DocumentSidebar } from '@/components/documents/document-sidebar';
 import { SourceDrawer } from '@/components/documents/source-drawer';
+import { WelcomeOnboardingDialog } from '@/components/workspace/welcome-onboarding-dialog';
 import { KEYS_QUERY_KEY, useKeys } from '@/hooks/use-keys';
 import { useDocuments } from '@/hooks/use-documents';
 import {
@@ -106,6 +108,32 @@ interface FailedTurnState {
 interface VerificationNotice {
   label: string;
   title: string;
+}
+
+function getOnboardingStorageKey(userId: string): string {
+  return `groundly:onboarding-seen:${userId}`;
+}
+
+function readOnboardingSeen(userId: string): boolean {
+  if (typeof window === 'undefined') {
+    return true;
+  }
+  try {
+    return window.localStorage.getItem(getOnboardingStorageKey(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markOnboardingSeen(userId: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(getOnboardingStorageKey(userId), '1');
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
 }
 
 function formatCompactQuota(value: number): string {
@@ -267,6 +295,10 @@ export function WorkspaceShell({
     null
   );
   const [isVaultOpen, setIsVaultOpen] = useState(false);
+  const [hasDismissedWelcome, setHasDismissedWelcome] = useState<boolean>(() =>
+    readOnboardingSeen(user.id)
+  );
+  const [isManualWelcomeOpen, setIsManualWelcomeOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [lastFailedPrompt, setLastFailedPrompt] =
     useState<FailedTurnState | null>(null);
@@ -377,6 +409,23 @@ export function WorkspaceShell({
       !isDemoTokenExhausted &&
       demoTokenPct >= 80
   );
+
+  const isFirstTimeWorkspace =
+    !docs.isLoading &&
+    !convs.isLoading &&
+    docs.documents.length === 0 &&
+    convs.conversations.length === 0;
+  const isWelcomeOpen =
+    isManualWelcomeOpen || (!hasDismissedWelcome && isFirstTimeWorkspace);
+
+  function handleDismissWelcome(openVaultAfter = false) {
+    markOnboardingSeen(user.id);
+    setHasDismissedWelcome(true);
+    setIsManualWelcomeOpen(false);
+    if (openVaultAfter) {
+      setIsVaultOpen(true);
+    }
+  }
 
   const inputRef = useRef('');
 
@@ -810,6 +859,18 @@ export function WorkspaceShell({
           </button>
 
           <ThemeToggle />
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setIsManualWelcomeOpen(true)}
+            className="hidden sm:inline-flex h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+            title="Workspace quick-start guide"
+            aria-label="Open quick-start guide"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </Button>
 
           <Button
             type="button"
@@ -1291,6 +1352,14 @@ export function WorkspaceShell({
           </div>
         </main>
       </div>
+
+      <WelcomeOnboardingDialog
+        isOpen={isWelcomeOpen}
+        onDismiss={() => handleDismissWelcome(false)}
+        onConfigureKeys={() => handleDismissWelcome(true)}
+        demoTokenQuota={vault.demoTokenQuota}
+        demoLlamaParseQuota={vault.demoLlamaParseQuota}
+      />
 
       <KeyVaultDialog
         isOpen={isVaultOpen}

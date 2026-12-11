@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,23 @@ const FOOTER_STACK = [
 ] as const;
 
 export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
+  const [authVerb, setAuthVerb] = useState<'in' | 'up'>('in');
+
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setAuthVerb((prev) => (prev === 'in' ? 'up' : 'in'));
+    }, 2400);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
   async function handleGoogleClick() {
     try {
       await onGoogleSignIn();
@@ -134,12 +152,40 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
             <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
               Workspace Access
             </p>
-            <h2 className="text-2xl font-semibold tracking-tight sm:text-[1.65rem]">
-              Sign in to Groundly
+            <h2
+              aria-label="Sign in or sign up to Groundly"
+              className="flex flex-wrap items-center justify-center gap-x-[0.35em] text-2xl font-semibold leading-[1.25] tracking-tight sm:text-[1.65rem] lg:justify-start"
+            >
+              <span>Sign</span>
+              <span
+                aria-hidden="true"
+                className="relative inline-block h-[1.25em] overflow-hidden text-emerald-600 dark:text-emerald-400"
+              >
+                <span className="invisible select-none">up</span>
+                <span
+                  className={`absolute inset-0 inline-block transition-all duration-500 ease-out ${
+                    authVerb === 'in'
+                      ? 'translate-y-0 opacity-100'
+                      : '-translate-y-full opacity-0'
+                  }`}
+                >
+                  in
+                </span>
+                <span
+                  className={`absolute inset-0 inline-block transition-all duration-500 ease-out ${
+                    authVerb === 'up'
+                      ? 'translate-y-0 opacity-100'
+                      : 'translate-y-full opacity-0'
+                  }`}
+                >
+                  up
+                </span>
+              </span>
+              <span>to Groundly</span>
             </h2>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Continue with Google to open or create your encrypted document
-              vault.
+              Continue with Google to open your vault — new accounts are created
+              automatically on first sign-in.
             </p>
           </div>
 

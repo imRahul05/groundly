@@ -282,7 +282,7 @@ export function KeyVaultDialog({
     }
   }
 
-  function renderProviderCard(meta: ProviderMeta) {
+  function renderProviderCard(meta: ProviderMeta, extraClassName = '') {
     const status = statusMap.get(meta.id);
     const hasSession = Boolean(sessionKeyFlags[meta.id]);
     const hasSaved = Boolean(status?.hasUserKey);
@@ -299,7 +299,7 @@ export function KeyVaultDialog({
           isConnected
             ? 'border-border/90 bg-card'
             : 'border-border/65 bg-muted/20'
-        }`}
+        } ${extraClassName}`}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-start gap-2.5 min-w-0">
@@ -461,7 +461,7 @@ export function KeyVaultDialog({
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
               {demoTokenQuota && hasBuiltInDemoLlm && (
                 <div
-                  className={`space-y-2 rounded-xl border p-3.5 text-xs ${
+                  className={`flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
                     isDemoQuotaExhausted
                       ? 'border-destructive/50 bg-destructive/10'
                       : demoQuotaPct >= 80
@@ -469,20 +469,20 @@ export function KeyVaultDialog({
                         : 'border-border/75 bg-muted/30'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-foreground">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-foreground">
                       {isDemoQuotaExhausted
-                        ? 'Free AI chat token limit reached'
-                        : 'Free AI chat tokens (shared demo key)'}
+                        ? 'Free AI chat limit reached'
+                        : 'Free AI chat tokens'}
                     </span>
-                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
                       {demoTokenQuota.used.toLocaleString()} /{' '}
                       {demoTokenQuota.limit.toLocaleString()} ({demoQuotaPct}%)
                     </span>
                   </div>
                   <Progress value={demoQuotaPct} className="h-1.5" />
-                  <p className="text-[11px] text-muted-foreground">
-                    Combined across all chats. Add your own Google Gemini,
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    Shared demo quota across all chats. Add your own Gemini,
                     OpenAI, or Anthropic key below for unlimited chats.
                   </p>
                 </div>
@@ -490,29 +490,29 @@ export function KeyVaultDialog({
 
               {demoLlamaParseQuota && hasBuiltInDemoLlamaParse && (
                 <div
-                  className={`space-y-2 rounded-xl border p-3.5 text-xs ${
+                  className={`flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
                     isLlamaQuotaExhausted
                       ? 'border-amber-500/50 bg-amber-500/10'
                       : 'border-border/75 bg-muted/30'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-foreground">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-foreground">
                       {isLlamaQuotaExhausted
-                        ? 'Free LlamaParse credits used up'
-                        : 'Free LlamaParse credits (shared demo key)'}
+                        ? 'Free LlamaParse limit reached'
+                        : 'Free LlamaParse credits'}
                     </span>
-                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
                       {demoLlamaParseQuota.used.toLocaleString()} /{' '}
-                      {demoLlamaParseQuota.limit.toLocaleString()} credits ·{' '}
+                      {demoLlamaParseQuota.limit.toLocaleString()} ·{' '}
                       {llamaPagesUsed}/{llamaPagesLimit}p
                     </span>
                   </div>
                   <Progress value={llamaQuotaPct} className="h-1.5" />
-                  <p className="text-[11px] text-muted-foreground">
-                    {demoLlamaParseQuota.creditsPerPage} credits/page. When
-                    exhausted, uploads fall back to the free local parser—or add
-                    your own LlamaParse key below.
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {demoLlamaParseQuota.creditsPerPage} credits/page. Falls
+                    back to the free local parser when exhausted—or add your own
+                    LlamaParse key below.
                   </p>
                 </div>
               )}
@@ -554,48 +554,47 @@ export function KeyVaultDialog({
             </div>
           </div>
 
-          {/* Adaptive 2-Column Layout on Desktop, Stacked on Mobile/Tablet */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-            {/* Column 1: AI Model Providers */}
+          {/* Balanced Provider Sections */}
+          <div className="space-y-5">
+            {/* Section 1: AI Model Providers (2-up + full-width OpenAI) */}
             <div className="space-y-2.5">
               <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
                 AI Model Providers
               </p>
-              <div className="space-y-3">
-                {llmProviders.map((meta) => renderProviderCard(meta))}
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {llmProviders.map((meta, idx) =>
+                  renderProviderCard(
+                    meta,
+                    idx === llmProviders.length - 1 &&
+                      llmProviders.length % 2 === 1
+                      ? 'lg:col-span-2'
+                      : ''
+                  )
+                )}
               </div>
             </div>
 
-            {/* Column 2: Parsing & Voice Pipeline + Security Posture */}
-            <div className="space-y-4">
-              <div className="space-y-2.5">
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-                  Parsing &amp; Voice Pipeline
-                </p>
-                <div className="space-y-3">
-                  {pipelineProviders.map((meta) => renderProviderCard(meta))}
-                </div>
+            {/* Section 2: Parsing & Voice Pipeline (2-up symmetric) */}
+            <div className="space-y-2.5">
+              <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                Parsing &amp; Voice Pipeline
+              </p>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {pipelineProviders.map((meta) => renderProviderCard(meta))}
               </div>
+            </div>
 
-              <div className="rounded-xl border border-border/75 bg-muted/25 p-3.5 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-medium">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Write-Only Credential Protection</span>
-                </div>
-                <ul className="space-y-1 text-[11px] leading-relaxed text-muted-foreground">
-                  <li>
-                    • Inputs are permanently masked; copy, cut, and reveal are disabled.
-                  </li>
-                  <li>
-                    • Stored keys are encrypted with AES-256-GCM and isolated per user via Postgres RLS.
-                  </li>
-                  <li>
-                    • Session-only keys live strictly in private module memory and vanish on tab close.
-                  </li>
-                  <li>
-                    • Workspace defaults run server-side and are never sent to the browser.
-                  </li>
-                </ul>
+            {/* Section 3: Flat Full-Width Write-Only Credential Protection */}
+            <div className="rounded-xl border border-border/75 bg-muted/25 px-4 py-3 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>Write-Only Credential Protection</span>
+              </div>
+              <div className="grid grid-cols-1 gap-x-5 gap-y-1.5 text-[11px] leading-snug text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                <p>• Masked inputs; copy, cut, and reveal are disabled.</p>
+                <p>• AES-256-GCM encrypted &amp; isolated via Postgres RLS.</p>
+                <p>• Session-only keys live in RAM &amp; clear on tab close.</p>
+                <p>• Server defaults never leave the backend.</p>
               </div>
             </div>
           </div>
