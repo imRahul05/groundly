@@ -824,11 +824,11 @@ export function WorkspaceShell({
                   </div>
 
                   {starterSuggestions.length > 0 ? (
-                    <div className="w-full max-w-2xl space-y-2 pt-2">
+                    <div className="w-full min-w-0 max-w-2xl space-y-2.5 pt-2">
                       <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                         Suggested from your uploaded documents
                       </p>
-                      <div className="flex justify-center">
+                      <div className="w-full min-w-0">
                         <SuggestionsBar
                           suggestions={starterSuggestions}
                           onSelect={(q) => handleSendPrompt(q)}
