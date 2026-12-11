@@ -17,6 +17,7 @@
     "@ai-sdk/google": "^4.0.138",
     "@ai-sdk/openai": "^4.0.133",
     "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@llamaindex/llama-cloud": "^2.21.0",
     "@vercel/functions": "^4.0.0",
     "@verilens/shared": "workspace:*",

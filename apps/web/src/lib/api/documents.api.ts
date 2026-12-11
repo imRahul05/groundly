@@ -1,11 +1,16 @@
 import { z } from 'zod';
 import {
+  MAX_DIRECT_UPLOAD_BYTES,
+  MAX_UPLOAD_BYTES,
   chunkDetailSchema,
   documentDetailSchema,
   documentItemSchema,
+  presignUploadResponseSchema,
+  uploadDocumentResponseSchema,
   type ChunkDetail,
   type DocumentDetail,
   type DocumentItem,
+  type UploadDocumentResponse,
 } from '@verilens/shared';
 import { httpRequest } from './http';
 
@@ -21,22 +26,18 @@ const chunkEnvelopeSchema = z.object({
   chunk: chunkDetailSchema,
 });
 
-const uploadResponseSchema = z.object({
-  documentId: z.string().uuid(),
-  versionId: z.string().uuid(),
-  versionNumber: z.number().int().positive(),
-  isNewVersion: z.boolean(),
-});
-
 const deleteDocResponseSchema = z.object({
   deleted: z.boolean(),
 });
+
+const versionActionResponseSchema = z.object({});
 
 export interface UploadDocumentResult {
   documentId: string;
   versionId: string;
   versionNumber: number;
   isNewVersion: boolean;
+  deduplicated?: boolean;
 }
 
 export async function fetchDocuments(): Promise<DocumentItem[]> {
@@ -71,7 +72,59 @@ export async function fetchChunkDetail(
 export async function uploadDocumentFile(params: {
   file: File;
   targetDocumentId?: string;
-}): Promise<UploadDocumentResult> {
+}): Promise<UploadDocumentResponse> {
+  if (params.file.size > MAX_UPLOAD_BYTES) {
+    throw new Error(
+      `File exceeds the ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB maximum upload limit.`
+    );
+  }
+
+  if (params.file.size > MAX_DIRECT_UPLOAD_BYTES) {
+    const contentType = params.file.type || 'application/octet-stream';
+    const presign = await httpRequest('/api/documents/presign', {
+      method: 'POST',
+      body: {
+        filename: params.file.name,
+        contentType,
+        fileSizeBytes: params.file.size,
+        ...(params.targetDocumentId
+          ? { targetDocumentId: params.targetDocumentId }
+          : {}),
+      },
+      schema: presignUploadResponseSchema,
+    });
+
+    if (
+      presign.mode === 'presigned' &&
+      presign.uploadUrl &&
+      presign.storagePath
+    ) {
+      const putResponse = await fetch(presign.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': contentType },
+        body: params.file,
+      });
+
+      if (!putResponse.ok) {
+        throw new Error(
+          `Direct storage upload failed with status ${putResponse.status}`
+        );
+      }
+
+      return httpRequest('/api/documents/commit', {
+        method: 'POST',
+        body: {
+          storagePath: presign.storagePath,
+          originalFilename: params.file.name,
+          ...(params.targetDocumentId
+            ? { targetDocumentId: params.targetDocumentId }
+            : {}),
+        },
+        schema: uploadDocumentResponseSchema,
+      });
+    }
+  }
+
   const formData = new FormData();
   formData.append('file', params.file);
   if (params.targetDocumentId) {
@@ -80,7 +133,7 @@ export async function uploadDocumentFile(params: {
   return httpRequest('/api/documents/upload', {
     method: 'POST',
     body: formData,
-    schema: uploadResponseSchema,
+    schema: uploadDocumentResponseSchema,
   });
 }
 
@@ -100,6 +153,32 @@ export async function deleteDocumentVersion(params: {
     {
       method: 'DELETE',
       schema: deleteDocResponseSchema,
+    }
+  );
+}
+
+export async function retryDocumentVersion(params: {
+  documentId: string;
+  versionId: string;
+}): Promise<void> {
+  await httpRequest(
+    `/api/documents/${params.documentId}/versions/${params.versionId}/retry`,
+    {
+      method: 'POST',
+      schema: versionActionResponseSchema,
+    }
+  );
+}
+
+export async function activateDocumentVersion(params: {
+  documentId: string;
+  versionId: string;
+}): Promise<void> {
+  await httpRequest(
+    `/api/documents/${params.documentId}/versions/${params.versionId}/activate`,
+    {
+      method: 'POST',
+      schema: versionActionResponseSchema,
     }
   );
 }

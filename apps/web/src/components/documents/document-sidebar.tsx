@@ -2,7 +2,9 @@
 
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   Clock,
   FileText,
   GitBranch,
@@ -11,10 +13,10 @@ import {
   MessageSquare,
   Plus,
   RefreshCw,
+  RotateCcw,
   Table2,
   Trash2,
   Upload,
-  AlertCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -44,9 +46,18 @@ interface DocumentSidebarProps {
   onUploadFile: (params: { file: File; targetDocumentId?: string }) => Promise<{
     isNewVersion: boolean;
     versionNumber: number;
+    deduplicated?: boolean;
   }>;
   onDeleteDocument: (documentId: string) => Promise<void>;
   onDeleteVersion: (params: {
+    documentId: string;
+    versionId: string;
+  }) => Promise<void>;
+  onRetryVersion: (params: {
+    documentId: string;
+    versionId: string;
+  }) => Promise<void>;
+  onActivateVersion: (params: {
     documentId: string;
     versionId: string;
   }) => Promise<void>;
@@ -66,6 +77,8 @@ export function DocumentSidebar({
   onUploadFile,
   onDeleteDocument,
   onDeleteVersion,
+  onRetryVersion,
+  onActivateVersion,
   onSelectConversation,
   onNewConversation,
   onDeleteConversation,
@@ -77,6 +90,7 @@ export function DocumentSidebar({
   const [versionTargetId, setVersionTargetId] = useState<string | null>(null);
   const [inspectDocId, setInspectDocId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [busyVersionId, setBusyVersionId] = useState<string | null>(null);
 
   const detailQuery = useDocumentDetail(inspectDocId);
 
@@ -89,7 +103,11 @@ export function DocumentSidebar({
     for (const file of Array.from(files)) {
       try {
         const res = await onUploadFile({ file, targetDocumentId });
-        if (res.isNewVersion) {
+        if (res.deduplicated) {
+          toast.info(
+            `File matches the active v${res.versionNumber} — already indexed (no duplicate created).`
+          );
+        } else if (res.isNewVersion) {
           toast.success(
             `Uploaded v${res.versionNumber} of "${file.name}". Previous version remains active until indexing completes.`
           );
@@ -101,6 +119,44 @@ export function DocumentSidebar({
           err instanceof Error ? err.message : `Failed to upload ${file.name}`
         );
       }
+    }
+  }
+
+  async function handleRetryVersion(
+    documentId: string,
+    versionId: string,
+    versionNumber: number
+  ) {
+    setBusyVersionId(versionId);
+    try {
+      await onRetryVersion({ documentId, versionId });
+      toast.success(`Re-queued v${versionNumber} for parsing and indexing.`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : `Failed to retry v${versionNumber}`
+      );
+    } finally {
+      setBusyVersionId(null);
+    }
+  }
+
+  async function handleActivateVersion(
+    documentId: string,
+    versionId: string,
+    versionNumber: number
+  ) {
+    setBusyVersionId(versionId);
+    try {
+      await onActivateVersion({ documentId, versionId });
+      toast.success(`Switched active RAG index to v${versionNumber}.`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : `Failed to activate v${versionNumber}`
+      );
+    } finally {
+      setBusyVersionId(null);
     }
   }
 
@@ -282,11 +338,34 @@ export function DocumentSidebar({
                       )}
 
                       {latest?.status === DOCUMENT_STATUSES.FAILED && (
-                        <div className="mt-2 flex items-start gap-1.5 rounded-md bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
-                          <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                          <span className="line-clamp-2">
-                            {latest.errorMessage ?? 'Processing failed'}
-                          </span>
+                        <div className="mt-2 flex items-start justify-between gap-2 rounded-md bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+                          <div className="flex items-start gap-1.5 min-w-0">
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            <span className="line-clamp-2">
+                              {latest.errorMessage ?? 'Processing failed'}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busyVersionId === latest.id}
+                            onClick={() =>
+                              void handleRetryVersion(
+                                doc.id,
+                                latest.id,
+                                latest.versionNumber
+                              )
+                            }
+                            className="h-6 shrink-0 border-destructive/30 bg-background/80 px-2 text-[10px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                          >
+                            {busyVersionId === latest.id ? (
+                              <Loader2 className="mr-1 h-2.5 w-2.5 animate-spin" />
+                            ) : (
+                              <RotateCcw className="mr-1 h-2.5 w-2.5" />
+                            )}
+                            Retry
+                          </Button>
                         </div>
                       )}
 
@@ -491,21 +570,79 @@ export function DocumentSidebar({
                           </span>
                         </div>
 
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            void onDeleteVersion({
-                              documentId: detailQuery.data.id,
-                              versionId: ver.id,
-                            })
-                          }
-                          className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          {!ver.isActive &&
+                            ver.status === DOCUMENT_STATUSES.READY && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={busyVersionId === ver.id}
+                                onClick={() =>
+                                  void handleActivateVersion(
+                                    detailQuery.data.id,
+                                    ver.id,
+                                    ver.versionNumber
+                                  )
+                                }
+                                className="h-6 px-2 text-[10px]"
+                              >
+                                {busyVersionId === ver.id ? (
+                                  <Loader2 className="mr-1 h-2.5 w-2.5 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="mr-1 h-2.5 w-2.5" />
+                                )}
+                                Activate
+                              </Button>
+                            )}
+
+                          {ver.status === DOCUMENT_STATUSES.FAILED && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busyVersionId === ver.id}
+                              onClick={() =>
+                                void handleRetryVersion(
+                                  detailQuery.data.id,
+                                  ver.id,
+                                  ver.versionNumber
+                                )
+                              }
+                              className="h-6 border-destructive/30 px-2 text-[10px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                            >
+                              {busyVersionId === ver.id ? (
+                                <Loader2 className="mr-1 h-2.5 w-2.5 animate-spin" />
+                              ) : (
+                                <RotateCcw className="mr-1 h-2.5 w-2.5" />
+                              )}
+                              Retry
+                            </Button>
+                          )}
+
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              void onDeleteVersion({
+                                documentId: detailQuery.data.id,
+                                versionId: ver.id,
+                              })
+                            }
+                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
                       </div>
+
+                      {ver.status === DOCUMENT_STATUSES.FAILED &&
+                        ver.errorMessage && (
+                          <p className="text-[11px] text-destructive/90 line-clamp-2">
+                            {ver.errorMessage}
+                          </p>
+                        )}
 
                       <div className="flex items-center gap-3 font-mono text-[10px] text-muted-foreground">
                         <span>{ver.pageCount} pages</span>

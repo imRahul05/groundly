@@ -1,11 +1,49 @@
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
+import pg from 'pg';
+import { z } from 'zod';
+import { env } from '../config/env.js';
 import { db, pool } from './client.js';
 
-export async function initializeDatabase(): Promise<void> {
-  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
-  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
+const roleCheckRowSchema = z.object({
+  rolsuper: z.boolean().optional(),
+  rolbypassrls: z.boolean().optional(),
+  is_owner: z.boolean().nullable().optional(),
+});
 
-  await db.execute(sql`
+export async function initializeDatabase(): Promise<void> {
+  const migrationPool = env.MIGRATION_DATABASE_URL
+    ? new pg.Pool({ connectionString: env.MIGRATION_DATABASE_URL, max: 2 })
+    : null;
+  const adminDb = migrationPool ? drizzle(migrationPool) : db;
+
+  try {
+    // If running at runtime under a least-privilege NOBYPASSRLS role without
+    // MIGRATION_DATABASE_URL, verify the tables exist and skip privileged DDL.
+    const roleCheck = await adminDb.execute(sql`
+      SELECT r.rolsuper, r.rolbypassrls,
+        (SELECT pg_get_userbyid(c.relowner) = current_user
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relname = 'documents'
+         LIMIT 1) AS is_owner
+      FROM pg_roles r WHERE r.rolname = current_user
+    `);
+    const parsedRole = roleCheckRowSchema.safeParse(roleCheck.rows[0]);
+    const roleRow = parsedRole.success ? parsedRole.data : undefined;
+    if (
+      roleRow &&
+      roleRow.is_owner === false &&
+      !roleRow.rolsuper &&
+      !migrationPool
+    ) {
+      return;
+    }
+
+    await adminDb.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
+    await adminDb.execute(sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
+
+  await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS users (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       email text NOT NULL UNIQUE,
@@ -15,7 +53,7 @@ export async function initializeDatabase(): Promise<void> {
     )
   `);
 
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS user_api_keys (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -28,12 +66,12 @@ export async function initializeDatabase(): Promise<void> {
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE UNIQUE INDEX IF NOT EXISTS user_api_keys_user_provider_idx
     ON user_api_keys (user_id, provider)
   `);
 
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS documents (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -45,15 +83,15 @@ export async function initializeDatabase(): Promise<void> {
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE UNIQUE INDEX IF NOT EXISTS documents_user_canonical_idx
     ON documents (user_id, canonical_filename)
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS documents_user_idx ON documents (user_id)
   `);
 
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS document_versions (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       document_id uuid NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -76,16 +114,16 @@ export async function initializeDatabase(): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE UNIQUE INDEX IF NOT EXISTS doc_versions_doc_ver_idx
     ON document_versions (document_id, version_number)
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS doc_versions_user_active_idx
     ON document_versions (user_id, is_active)
   `);
 
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS document_chunks (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       version_id uuid NOT NULL REFERENCES document_versions(id) ON DELETE CASCADE,
@@ -104,21 +142,21 @@ export async function initializeDatabase(): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS doc_chunks_version_idx ON document_chunks (version_id)
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS doc_chunks_user_doc_idx ON document_chunks (user_id, document_id)
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS doc_chunks_fts_idx ON document_chunks USING GIN (search_vector)
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS doc_chunks_embedding_hnsw_idx
     ON document_chunks USING hnsw (embedding vector_cosine_ops)
   `);
 
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS conversations (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -127,11 +165,11 @@ export async function initializeDatabase(): Promise<void> {
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS conversations_user_idx ON conversations (user_id)
   `);
 
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS messages (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -146,11 +184,11 @@ export async function initializeDatabase(): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS messages_conversation_idx
     ON messages (conversation_id, created_at)
   `);
-  await db.execute(sql`
+  await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS messages_user_idx ON messages (user_id)
   `);
 
@@ -165,17 +203,27 @@ export async function initializeDatabase(): Promise<void> {
   ];
 
   for (const table of tenantTables) {
-    await db.execute(sql.raw(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`));
-    await db.execute(
+    await adminDb.execute(
+      sql.raw(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`)
+    );
+    await adminDb.execute(
+      sql.raw(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`)
+    );
+    await adminDb.execute(
       sql.raw(`DROP POLICY IF EXISTS tenant_isolation_policy ON ${table}`)
     );
-    await db.execute(
+    await adminDb.execute(
       sql.raw(`
         CREATE POLICY tenant_isolation_policy ON ${table}
         USING (user_id::text = current_setting('app.current_user_id', true))
         WITH CHECK (user_id::text = current_setting('app.current_user_id', true))
       `)
     );
+  }
+  } finally {
+    if (migrationPool) {
+      await migrationPool.end();
+    }
   }
 }
 

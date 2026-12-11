@@ -5,14 +5,17 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   FileText,
   KeyRound,
   LogOut,
   Menu,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -24,7 +27,9 @@ import {
   resolveSupportedReasoningEffort,
   type AuthUser,
   type CitationItem,
+  type CitationVerification,
   type ConfidenceLevel,
+  type MessageIdsPayload,
   type ModelId,
   type PersistedMessage,
   type ReasoningEffort,
@@ -64,6 +69,8 @@ export type VeriLensUIMessage = UIMessage<
     trace: TraceStep;
     citations: { items: CitationItem[]; confidence: ConfidenceLevel };
     usage: TokenUsageMetrics;
+    verification: CitationVerification;
+    messageIds: MessageIdsPayload;
   }
 >;
 
@@ -80,6 +87,56 @@ interface ExtractedMessageView {
   citations: CitationItem[];
   confidence: ConfidenceLevel | null;
   usage: TokenUsageMetrics | null;
+  verification: CitationVerification | null;
+  persistedAssistantId: string | null;
+}
+
+interface FailedTurnState {
+  prompt: string;
+  errorMessage: string;
+}
+
+interface VerificationNotice {
+  label: string;
+  title: string;
+}
+
+function getVerificationNotice(
+  verification: CitationVerification | null
+): VerificationNotice | null {
+  if (!verification || verification.wasSelfAbstained) {
+    return null;
+  }
+
+  const details: string[] = [];
+  if (verification.invalidIndices.length > 0) {
+    details.push(
+      `Invalid citation reference(s): [${verification.invalidIndices.join(', ')}]`
+    );
+  }
+  if (verification.unverifiedNumbers.length > 0) {
+    const sample = verification.unverifiedNumbers.slice(0, 5).join(', ');
+    details.push(`Unverified figure(s): ${sample}`);
+  }
+  if (verification.hasUncitedFactualClaims) {
+    details.push('Contains factual statement(s) without inline citations');
+  }
+
+  if (details.length === 0) {
+    return null;
+  }
+
+  const label =
+    verification.invalidIndices.length > 0
+      ? 'Invalid citation'
+      : verification.unverifiedNumbers.length > 0
+        ? 'Verify figures'
+        : 'Uncited claim detected';
+
+  return {
+    label,
+    title: details.join(' · '),
+  };
 }
 
 function extractMessageView(msg: VeriLensUIMessage): ExtractedMessageView {
@@ -89,6 +146,8 @@ function extractMessageView(msg: VeriLensUIMessage): ExtractedMessageView {
   let citations: CitationItem[] = [];
   let confidence: ConfidenceLevel | null = null;
   let usage: TokenUsageMetrics | null = null;
+  let verification: CitationVerification | null = null;
+  let persistedAssistantId: string | null = null;
 
   for (const part of msg.parts) {
     if (part.type === 'text') {
@@ -102,6 +161,10 @@ function extractMessageView(msg: VeriLensUIMessage): ExtractedMessageView {
       confidence = part.data.confidence;
     } else if (part.type === 'data-usage') {
       usage = part.data;
+    } else if (part.type === 'data-verification') {
+      verification = part.data;
+    } else if (part.type === 'data-messageIds') {
+      persistedAssistantId = part.data.assistantMessageId;
     }
   }
 
@@ -112,6 +175,8 @@ function extractMessageView(msg: VeriLensUIMessage): ExtractedMessageView {
     citations,
     confidence,
     usage,
+    verification,
+    persistedAssistantId,
   };
 }
 
@@ -167,8 +232,12 @@ export function WorkspaceShell({
   );
   const [isVaultOpen, setIsVaultOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [lastFailedPrompt, setLastFailedPrompt] =
+    useState<FailedTurnState | null>(null);
+  const [expandedUncitedIds, setExpandedUncitedIds] = useState<string[]>([]);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const lastSubmittedPromptRef = useRef<string | null>(null);
 
   const vault = useKeys(true);
   const docs = useDocuments(true);
@@ -198,11 +267,20 @@ export function WorkspaceShell({
       }
     },
     onFinish: () => {
+      lastSubmittedPromptRef.current = null;
+      setLastFailedPrompt(null);
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     },
     onError: (err) => {
-      toast.error(err.message || 'Failed to generate grounded response');
+      const message = err.message || 'Failed to generate grounded response';
+      toast.error(message);
+      if (lastSubmittedPromptRef.current) {
+        setLastFailedPrompt({
+          prompt: lastSubmittedPromptRef.current,
+          errorMessage: message,
+        });
+      }
     },
   });
 
@@ -289,6 +367,8 @@ export function WorkspaceShell({
       return;
     }
 
+    lastSubmittedPromptRef.current = text;
+    setLastFailedPrompt(null);
     updateInput('');
     void chat.sendMessage(
       { text },
@@ -303,10 +383,37 @@ export function WorkspaceShell({
     );
   }
 
+  function handleRetryFailedPrompt() {
+    if (!lastFailedPrompt || isStreaming) return;
+    const promptToRetry = lastFailedPrompt.prompt;
+    setLastFailedPrompt(null);
+
+    const lastMsg = chat.messages[chat.messages.length - 1];
+    if (
+      lastMsg &&
+      lastMsg.role === 'user' &&
+      extractMessageView(lastMsg).text.trim() === promptToRetry
+    ) {
+      chat.setMessages(chat.messages.slice(0, -1));
+    }
+
+    handleSendPrompt(promptToRetry);
+  }
+
+  function handleToggleUncited(messageId: string) {
+    setExpandedUncitedIds((prev) =>
+      prev.includes(messageId)
+        ? prev.filter((id) => id !== messageId)
+        : [...prev, messageId]
+    );
+  }
+
   async function handleSelectConversation(convId: string) {
     try {
       const persisted = await fetchConversationMessages(convId);
       setActiveConversationId(convId);
+      setLastFailedPrompt(null);
+      lastSubmittedPromptRef.current = null;
       chat.setMessages(mapPersistedToUiMessages(persisted));
       setIsMobileSidebarOpen(false);
     } catch (err) {
@@ -318,34 +425,42 @@ export function WorkspaceShell({
 
   function handleNewConversation() {
     setActiveConversationId(null);
+    setLastFailedPrompt(null);
+    lastSubmittedPromptRef.current = null;
     chat.setMessages([]);
     setIsMobileSidebarOpen(false);
   }
 
-  async function handleRestoreCheckpoint(messageId: string) {
+  async function handleRestoreCheckpoint(
+    targetId: string,
+    uiMessageId: string
+  ) {
     if (!activeConversationId) {
-      const idx = chat.messages.findIndex((m) => m.id === messageId);
+      const idx = chat.messages.findIndex((m) => m.id === uiMessageId);
       if (idx >= 0) {
         chat.setMessages(chat.messages.slice(0, idx + 1));
       }
+      setLastFailedPrompt(null);
       return;
     }
 
     try {
       await convs.rewindMutation.mutateAsync({
         conversationId: activeConversationId,
-        keepUntilMessageId: messageId,
+        keepUntilMessageId: targetId,
       });
-      const idx = chat.messages.findIndex((m) => m.id === messageId);
+      const idx = chat.messages.findIndex((m) => m.id === uiMessageId);
       if (idx >= 0) {
         chat.setMessages(chat.messages.slice(0, idx + 1));
       }
+      setLastFailedPrompt(null);
       toast.success('Conversation rewound to checkpoint.');
-    } catch {
-      const idx = chat.messages.findIndex((m) => m.id === messageId);
-      if (idx >= 0) {
-        chat.setMessages(chat.messages.slice(0, idx + 1));
-      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'Failed to rewind conversation to checkpoint.'
+      );
     }
   }
 
@@ -380,6 +495,12 @@ export function WorkspaceShell({
       }}
       onDeleteVersion={async (params) =>
         docs.deleteVersionMutation.mutateAsync(params)
+      }
+      onRetryVersion={async (params) =>
+        docs.retryVersionMutation.mutateAsync(params)
+      }
+      onActivateVersion={async (params) =>
+        docs.activateVersionMutation.mutateAsync(params)
       }
       onSelectConversation={(id) => void handleSelectConversation(id)}
       onNewConversation={handleNewConversation}
@@ -561,6 +682,26 @@ export function WorkspaceShell({
                   const view = extractMessageView(msg);
                   const isLastMessage = index === chat.messages.length - 1;
                   const isAssistant = msg.role === 'assistant';
+                  const isAbstained =
+                    view.confidence === CONFIDENCE_LEVELS.ABSTAINED ||
+                    Boolean(view.verification?.wasSelfAbstained);
+                  const verificationNotice = getVerificationNotice(
+                    view.verification
+                  );
+                  const citedSources = view.verification
+                    ? view.citations.filter((c) =>
+                        view.verification?.citedIndices.includes(c.index)
+                      )
+                    : view.citations;
+                  const uncitedSources = view.verification
+                    ? view.citations.filter(
+                        (c) =>
+                          !view.verification?.citedIndices.includes(c.index)
+                      )
+                    : [];
+                  const isUncitedExpanded = expandedUncitedIds.includes(msg.id);
+                  const checkpointTargetId =
+                    view.persistedAssistantId ?? msg.id;
 
                   return (
                     <div key={msg.id} className="space-y-3">
@@ -597,12 +738,11 @@ export function WorkspaceShell({
                             />
 
                             {(view.citations.length > 0 ||
-                              view.confidence ===
-                                CONFIDENCE_LEVELS.ABSTAINED) && (
+                              isAbstained ||
+                              verificationNotice !== null) && (
                               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  {view.confidence ===
-                                  CONFIDENCE_LEVELS.ABSTAINED ? (
+                                  {isAbstained ? (
                                     <Badge
                                       variant="outline"
                                       className="gap-1 border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-400"
@@ -611,35 +751,81 @@ export function WorkspaceShell({
                                       Abstained — insufficient source evidence
                                     </Badge>
                                   ) : (
-                                    view.citations.map((c) => (
-                                      <button
-                                        key={c.chunkId}
-                                        type="button"
-                                        onClick={() => setActiveCitation(c)}
-                                        className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
-                                      >
-                                        <span className="font-semibold">
-                                          [{c.index}]
-                                        </span>
-                                        <span className="max-w-32 truncate">
-                                          {c.documentTitle}
-                                        </span>
-                                        <span className="text-muted-foreground">
-                                          v{c.versionNumber}·p.{c.pageNumber}
-                                        </span>
-                                      </button>
-                                    ))
+                                    <>
+                                      {citedSources.map((c) => (
+                                        <button
+                                          key={c.chunkId}
+                                          type="button"
+                                          onClick={() => setActiveCitation(c)}
+                                          className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
+                                        >
+                                          <span className="font-semibold">
+                                            [{c.index}]
+                                          </span>
+                                          <span className="max-w-32 truncate">
+                                            {c.documentTitle}
+                                          </span>
+                                          <span className="text-muted-foreground">
+                                            v{c.versionNumber}·p.{c.pageNumber}
+                                          </span>
+                                        </button>
+                                      ))}
+
+                                      {uncitedSources.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleToggleUncited(msg.id)
+                                          }
+                                          className="inline-flex items-center gap-1 rounded-md border border-dashed border-border/70 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                                          title="Retrieved context passages not explicitly cited in this answer"
+                                        >
+                                          {isUncitedExpanded
+                                            ? 'Hide retrieved'
+                                            : `+${uncitedSources.length} retrieved`}
+                                        </button>
+                                      )}
+
+                                      {isUncitedExpanded &&
+                                        uncitedSources.map((c) => (
+                                          <button
+                                            key={c.chunkId}
+                                            type="button"
+                                            onClick={() => setActiveCitation(c)}
+                                            className="inline-flex items-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/20 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                                          >
+                                            <span>[{c.index}]</span>
+                                            <span className="max-w-32 truncate">
+                                              {c.documentTitle}
+                                            </span>
+                                            <span>
+                                              v{c.versionNumber}·p.{c.pageNumber}
+                                            </span>
+                                          </button>
+                                        ))}
+                                    </>
                                   )}
                                 </div>
 
-                                {view.confidence &&
-                                  view.confidence !==
-                                    CONFIDENCE_LEVELS.ABSTAINED && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {verificationNotice && (
+                                    <Badge
+                                      variant="outline"
+                                      title={verificationNotice.title}
+                                      className="gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-400"
+                                    >
+                                      <AlertTriangle className="h-3 w-3" />
+                                      {verificationNotice.label}
+                                    </Badge>
+                                  )}
+
+                                  {view.confidence && !isAbstained && (
                                     <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
                                       <ShieldCheck className="h-3 w-3" />
                                       {view.confidence} grounding
                                     </span>
                                   )}
+                                </div>
                               </div>
                             )}
                           </div>
@@ -649,7 +835,10 @@ export function WorkspaceShell({
                             !isStreaming && (
                               <CheckpointDivider
                                 onRestore={() =>
-                                  void handleRestoreCheckpoint(msg.id)
+                                  void handleRestoreCheckpoint(
+                                    checkpointTargetId,
+                                    msg.id
+                                  )
                                 }
                                 isRestoring={convs.rewindMutation.isPending}
                               />
@@ -667,6 +856,39 @@ export function WorkspaceShell({
           {/* Bottom Composer */}
           <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
             <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
+              {lastFailedPrompt && !isStreaming && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      Last turn failed: {lastFailedPrompt.errorMessage}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleRetryFailedPrompt}
+                      className="h-6 border-destructive/30 bg-background/80 px-2 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                    >
+                      <RotateCcw className="mr-1 h-3 w-3" />
+                      Retry
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => setLastFailedPrompt(null)}
+                      className="h-6 w-6 text-destructive/80 hover:text-destructive"
+                      aria-label="Dismiss failed turn notice"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               <PromptInput
                 value={input}
                 onChange={updateInput}

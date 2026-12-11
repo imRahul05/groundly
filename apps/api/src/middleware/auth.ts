@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import {
@@ -16,16 +17,39 @@ export interface AuthenticatedRequest extends Request {
   sessionKeys: SessionKeyOverrides;
 }
 
-const syncedNeonUsers = new Set<string>();
+// Maps Neon Auth subject ID -> canonical public.users.id (handles local->OAuth email link)
+const syncedNeonUserMap = new Map<string, string>();
 
 /**
  * Mirrors an authenticated Neon Managed Better Auth user into `public.users`
  * so all relational foreign keys, ON DELETE CASCADE, and RLS policies remain
  * unified across both Neon Auth (Google OAuth) and local development mode.
+ * Safely reconciles email collisions when a local account later signs in via OAuth.
  */
-async function ensureNeonUserRecord(session: SessionPayload): Promise<void> {
-  if (session.authSource !== 'neon' || syncedNeonUsers.has(session.userId)) {
-    return;
+async function ensureNeonUserRecord(session: SessionPayload): Promise<string> {
+  if (session.authSource !== 'neon') {
+    return session.userId;
+  }
+
+  const cachedId = syncedNeonUserMap.get(session.userId);
+  if (cachedId) {
+    return cachedId;
+  }
+
+  const existingByEmail = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, session.email))
+    .limit(1);
+
+  if (existingByEmail[0] && existingByEmail[0].id !== session.userId) {
+    const canonicalId = existingByEmail[0].id;
+    await db
+      .update(users)
+      .set({ name: session.name })
+      .where(eq(users.id, canonicalId));
+    syncedNeonUserMap.set(session.userId, canonicalId);
+    return canonicalId;
   }
 
   await db
@@ -44,7 +68,8 @@ async function ensureNeonUserRecord(session: SessionPayload): Promise<void> {
       },
     });
 
-  syncedNeonUsers.add(session.userId);
+  syncedNeonUserMap.set(session.userId, session.userId);
+  return session.userId;
 }
 
 export async function requireAuth(
@@ -75,10 +100,13 @@ export async function requireAuth(
     return;
   }
 
-  await ensureNeonUserRecord(session);
+  const canonicalUserId = await ensureNeonUserRecord(session);
 
   const authReq = req as AuthenticatedRequest;
-  authReq.user = session;
+  authReq.user = {
+    ...session,
+    userId: canonicalUserId,
+  };
   authReq.sessionKeys = extractSessionOverrides(req.headers);
   next();
 }

@@ -1,6 +1,11 @@
 'use client';
 
-import { Fragment, type ReactNode } from 'react';
+import {
+  Fragment,
+  cloneElement,
+  isValidElement,
+  type ReactNode,
+} from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Table2 } from 'lucide-react';
@@ -18,6 +23,20 @@ interface CitedMarkdownProps {
   onSelectCitation: (citation: CitationItem) => void;
 }
 
+interface ElementWithChildrenProps {
+  children?: ReactNode;
+}
+
+function isSafeHttpUrl(href: string | undefined): href is string {
+  if (!href) return false;
+  try {
+    const parsed = new URL(href);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function CitedMarkdown({
   content,
   citations,
@@ -26,32 +45,45 @@ export function CitedMarkdown({
   const citationMap = new Map(citations.map((c) => [c.index, c]));
 
   function renderTextWithCitations(text: string): ReactNode {
-    const parts = text.split(/(\[\d+\])/g);
+    const parts = text.split(/(\[\d+(?:\s*,\s*\d+)*\])/g);
     return parts.map((segment, idx) => {
-      const match = /^\[(\d+)\]$/.exec(segment);
-      if (!match) {
+      const match = /^\[(\d+(?:\s*,\s*\d+)*)\]$/.exec(segment);
+      const group = match?.[1];
+      if (!group) {
         return <Fragment key={idx}>{segment}</Fragment>;
       }
 
-      const num = Number(match[1]);
-      const citation = citationMap.get(num);
-      if (!citation) {
-        return (
-          <span
-            key={idx}
-            className="mx-0.5 inline-flex items-center rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
-          >
-            [{num}]
-          </span>
-        );
+      const nums = group
+        .split(',')
+        .map((raw) => Number(raw.trim()))
+        .filter((n) => Number.isInteger(n) && n > 0);
+
+      if (nums.length === 0) {
+        return <Fragment key={idx}>{segment}</Fragment>;
       }
 
       return (
-        <InlineCitationBadge
-          key={`${idx}-${num}`}
-          citation={citation}
-          onSelect={onSelectCitation}
-        />
+        <Fragment key={idx}>
+          {nums.map((num, nIdx) => {
+            const citation = citationMap.get(num);
+            if (!citation) {
+              return (
+                <UnresolvedCitationBadge
+                  key={`${idx}-${nIdx}-${num}`}
+                  index={num}
+                />
+              );
+            }
+
+            return (
+              <InlineCitationBadge
+                key={`${idx}-${nIdx}-${num}`}
+                citation={citation}
+                onSelect={onSelectCitation}
+              />
+            );
+          })}
+        </Fragment>
       );
     });
   }
@@ -61,11 +93,24 @@ export function CitedMarkdown({
       return renderTextWithCitations(children);
     }
     if (Array.isArray(children)) {
-      return children.map((child, idx) => (
-        <Fragment key={idx}>
-          {typeof child === 'string' ? renderTextWithCitations(child) : child}
-        </Fragment>
+      return children.map((child: ReactNode, idx: number) => (
+        <Fragment key={idx}>{enhanceChildren(child)}</Fragment>
       ));
+    }
+    if (isValidElement<ElementWithChildrenProps>(children)) {
+      if (
+        children.type === InlineCitationBadge ||
+        children.type === UnresolvedCitationBadge ||
+        children.type === 'code'
+      ) {
+        return children;
+      }
+
+      const nested = children.props.children;
+      if (nested !== undefined && nested !== null) {
+        return cloneElement(children, undefined, enhanceChildren(nested));
+      }
+      return children;
     }
     return children;
   }
@@ -74,6 +119,8 @@ export function CitedMarkdown({
     <div className="prose prose-sm dark:prose-invert max-w-none break-words text-sm leading-relaxed">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        disallowedElements={['img']}
+        unwrapDisallowed
         components={{
           p: ({ children }) => (
             <p className="mb-2.5 last:mb-0">{enhanceChildren(children)}</p>
@@ -86,6 +133,50 @@ export function CitedMarkdown({
               {enhanceChildren(children)}
             </strong>
           ),
+          em: ({ children }) => (
+            <em className="italic">{enhanceChildren(children)}</em>
+          ),
+          blockquote: ({ children }) => (
+            <blockquote className="my-2.5 border-l-2 border-border pl-3 italic text-muted-foreground">
+              {enhanceChildren(children)}
+            </blockquote>
+          ),
+          h1: ({ children }) => (
+            <h1 className="mt-4 mb-2 text-base font-semibold tracking-tight text-foreground first:mt-0">
+              {enhanceChildren(children)}
+            </h1>
+          ),
+          h2: ({ children }) => (
+            <h2 className="mt-3.5 mb-1.5 text-[15px] font-semibold tracking-tight text-foreground first:mt-0">
+              {enhanceChildren(children)}
+            </h2>
+          ),
+          h3: ({ children }) => (
+            <h3 className="mt-3 mb-1.5 text-sm font-semibold text-foreground first:mt-0">
+              {enhanceChildren(children)}
+            </h3>
+          ),
+          h4: ({ children }) => (
+            <h4 className="mt-2.5 mb-1 text-xs font-semibold uppercase tracking-wide text-foreground first:mt-0">
+              {enhanceChildren(children)}
+            </h4>
+          ),
+          a: ({ href, children }) => {
+            const enhanced = enhanceChildren(children);
+            if (!isSafeHttpUrl(href)) {
+              return <span>{enhanced}</span>;
+            }
+            return (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-foreground underline underline-offset-4 hover:opacity-80"
+              >
+                {enhanced}
+              </a>
+            );
+          },
           td: ({ children }) => (
             <td className="border border-border/70 px-2.5 py-1.5 text-xs">
               {enhanceChildren(children)}
@@ -113,6 +204,18 @@ export function CitedMarkdown({
         {content}
       </ReactMarkdown>
     </div>
+  );
+}
+
+interface UnresolvedCitationBadgeProps {
+  index: number;
+}
+
+function UnresolvedCitationBadge({ index }: UnresolvedCitationBadgeProps) {
+  return (
+    <span className="mx-0.5 inline-flex items-center rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+      [{index}]
+    </span>
   );
 }
 

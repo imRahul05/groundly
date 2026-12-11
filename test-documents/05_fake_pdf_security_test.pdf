@@ -1,0 +1,2 @@
+This is actually plain text pretending to be a PDF file without %PDF magic bytes.
+VeriLens magic-byte validation should immediately reject this upload with HTTP 400.

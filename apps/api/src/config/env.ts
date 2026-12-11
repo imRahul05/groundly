@@ -17,6 +17,7 @@ const envSchema = z.object({
     .string()
     .min(1)
     .default('postgresql://verilens:verilens_dev@localhost:5432/verilens'),
+  MIGRATION_DATABASE_URL: z.string().optional().default(''),
   // Neon Managed Better Auth (Google OAuth)
   NEON_AUTH_BASE_URL: z.string().optional().default(''),
   // Neon Object Storage (S3-compatible branched buckets)
@@ -40,8 +41,8 @@ const envSchema = z.object({
   DEMO_ANTHROPIC_API_KEY: z.string().optional().default(''),
   DEMO_LLAMA_CLOUD_API_KEY: z.string().optional().default(''),
   DEMO_DEEPGRAM_API_KEY: z.string().optional().default(''),
-  DEMO_MAX_DOCS_PER_USER: z.coerce.number().int().positive().default(10),
-  DEMO_MAX_MESSAGES_PER_DAY: z.coerce.number().int().positive().default(40),
+  DEMO_MAX_DOCS_PER_USER: z.coerce.number().int().positive().default(50),
+  DEMO_MAX_MESSAGES_PER_DAY: z.coerce.number().int().positive().default(250),
   UPLOAD_DIR: z.string().optional().default(''),
 });
 

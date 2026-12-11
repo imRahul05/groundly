@@ -65,6 +65,11 @@ export async function validateUploadedFile(
         `Rejected binary content (${detected.mime}) disguised as ${ext}.`
       );
     }
+    if (buffer.toString('utf8').trim().length === 0) {
+      throw new Error(
+        'Uploaded file is empty or contains only whitespace.'
+      );
+    }
     const mimeMap: Record<string, string> = {
       '.md': 'text/markdown',
       '.txt': 'text/plain',
@@ -78,50 +83,297 @@ export async function validateUploadedFile(
   );
 }
 
-function csvToMarkdownTable(csvText: string): string {
-  const lines = csvText
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+const HTML_NAMED_ENTITIES: Record<string, string> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  ndash: '–',
+  mdash: '—',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  hellip: '…',
+  bull: '•',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  euro: '€',
+  pound: '£',
+  yen: '¥',
+};
 
-  if (lines.length === 0) {
+function decodeHtmlEntities(input: string): string {
+  return input.replace(
+    /&(?:#x([0-9a-fA-F]+)|#(\d+)|([a-zA-Z]+));/g,
+    (match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+      if (hex !== undefined) {
+        const codePoint = Number.parseInt(hex, 16);
+        return Number.isFinite(codePoint) && codePoint > 0 && codePoint <= 0x10ffff
+          ? String.fromCodePoint(codePoint)
+          : match;
+      }
+      if (dec !== undefined) {
+        const codePoint = Number.parseInt(dec, 10);
+        return Number.isFinite(codePoint) && codePoint > 0 && codePoint <= 0x10ffff
+          ? String.fromCodePoint(codePoint)
+          : match;
+      }
+      if (named !== undefined) {
+        return HTML_NAMED_ENTITIES[named.toLowerCase()] ?? match;
+      }
+      return match;
+    }
+  );
+}
+
+function cleanHtmlCellText(cellHtml: string): string {
+  const withoutBreaks = cellHtml
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/p>\s*<p[^>]*>/gi, ' ')
+    .replace(/<\/li>\s*<li[^>]*>/gi, '; ');
+  const stripped = withoutBreaks.replace(/<[^>]+>/g, '');
+  return decodeHtmlEntities(stripped)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\|/g, '\\|');
+}
+
+function convertHtmlTableToMarkdown(tableHtml: string): string {
+  const rows: string[][] = [];
+  const rowRegex = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+  let rowMatch = rowRegex.exec(tableHtml);
+
+  while (rowMatch !== null) {
+    const rowInner = rowMatch[1] ?? '';
+    const cells: string[] = [];
+    const cellRegex = /<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi;
+    let cellMatch = cellRegex.exec(rowInner);
+
+    while (cellMatch !== null) {
+      cells.push(cleanHtmlCellText(cellMatch[1] ?? ''));
+      cellMatch = cellRegex.exec(rowInner);
+    }
+
+    if (cells.length > 0 && cells.some((c) => c.length > 0)) {
+      rows.push(cells);
+    }
+    rowMatch = rowRegex.exec(tableHtml);
+  }
+
+  if (rows.length === 0) {
     return '';
   }
 
-  const parseCsvRow = (row: string): string[] => {
-    const cells: string[] = [];
-    let current = '';
-    let inQuotes = false;
-    for (let i = 0; i < row.length; i++) {
-      const char = row[i];
-      if (char === '"') {
-        if (inQuotes && row[i + 1] === '"') {
-          current += '"';
-          i++;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (char === ',' && !inQuotes) {
-        cells.push(current.trim().replace(/\|/g, '\\|'));
-        current = '';
-      } else {
-        current += char;
-      }
-    }
-    cells.push(current.trim().replace(/\|/g, '\\|'));
-    return cells;
-  };
-
-  const rows = lines.map(parseCsvRow);
-  const header = rows[0] ?? [];
-  const columnCount = header.length;
+  const columnCount = Math.max(...rows.map((r) => r.length));
   if (columnCount === 0) {
-    return csvText;
+    return '';
   }
 
+  const formatRow = (cells: string[]): string => {
+    const padded = Array.from(
+      { length: columnCount },
+      (_, idx) => cells[idx] ?? ''
+    );
+    return `| ${padded.join(' | ')} |`;
+  };
+
+  const header = rows[0] ?? [];
+  const separator = `| ${Array.from({ length: columnCount }, () => '---').join(' | ')} |`;
+  const bodyRows = rows.slice(1).map(formatRow);
+
+  return [formatRow(header), separator, ...bodyRows].join('\n');
+}
+
+function convertInlineHtml(fragment: string): string {
+  return fragment
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<(?:strong|b)\b[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, (_, inner: string) => {
+      const text = inner.replace(/<[^>]+>/g, '').trim();
+      return text.length > 0 ? `**${text}**` : '';
+    })
+    .replace(/<(?:em|i)\b[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, (_, inner: string) => {
+      const text = inner.replace(/<[^>]+>/g, '').trim();
+      return text.length > 0 ? `*${text}*` : '';
+    })
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_, inner: string) => {
+      const text = inner.replace(/<[^>]+>/g, '').trim();
+      return text.length > 0 ? `\`${text}\`` : '';
+    });
+}
+
+export function htmlToMarkdown(html: string): string {
+  const cleaned = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+
+  const tablePlaceholders: string[] = [];
+  const withTableTokens = cleaned.replace(
+    /<table\b[^>]*>[\s\S]*?<\/table>/gi,
+    (tableMatch) => {
+      const mdTable = convertHtmlTableToMarkdown(tableMatch);
+      if (mdTable.length === 0) {
+        return '\n\n';
+      }
+      const tokenIndex = tablePlaceholders.length;
+      tablePlaceholders.push(mdTable);
+      return `\n\n__VERILENS_TABLE_${tokenIndex}__\n\n`;
+    }
+  );
+
+  let text = withTableTokens
+    .replace(
+      /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi,
+      (_, levelStr: string, inner: string) => {
+        const level = Math.min(6, Math.max(1, Number.parseInt(levelStr, 10)));
+        const headingText = inner
+          .replace(/<br\s*\/?>/gi, ' ')
+          .replace(/<[^>]+>/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        return headingText.length > 0
+          ? `\n\n${'#'.repeat(level)} ${headingText}\n\n`
+          : '\n\n';
+      }
+    )
+    .replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_, inner: string) => {
+      let itemIndex = 1;
+      const items = inner.replace(
+        /<li\b[^>]*>([\s\S]*?)<\/li>/gi,
+        (__, itemInner: string) => {
+          const itemText = convertInlineHtml(itemInner)
+            .replace(/<[^>]+>/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          return itemText.length > 0 ? `\n${itemIndex++}. ${itemText}` : '';
+        }
+      );
+      return `\n\n${items.trim()}\n\n`;
+    })
+    .replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_, inner: string) => {
+      const items = inner.replace(
+        /<li\b[^>]*>([\s\S]*?)<\/li>/gi,
+        (__, itemInner: string) => {
+          const itemText = convertInlineHtml(itemInner)
+            .replace(/<[^>]+>/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          return itemText.length > 0 ? `\n- ${itemText}` : '';
+        }
+      );
+      return `\n\n${items.trim()}\n\n`;
+    })
+    .replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_, itemInner: string) => {
+      const itemText = convertInlineHtml(itemInner)
+        .replace(/<[^>]+>/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return itemText.length > 0 ? `\n- ${itemText}\n` : '';
+    })
+    .replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (_, inner: string) => {
+      const paraText = convertInlineHtml(inner)
+        .replace(/<[^>]+>/g, '')
+        .replace(/[ \t]+/g, ' ')
+        .trim();
+      return paraText.length > 0 ? `\n\n${paraText}\n\n` : '\n\n';
+    });
+
+  text = convertInlineHtml(text)
+    .replace(/<\/?(?:div|section|article|blockquote|header|footer)\b[^>]*>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '');
+
+  text = decodeHtmlEntities(text);
+
+  tablePlaceholders.forEach((mdTable, idx) => {
+    text = text.replace(`__VERILENS_TABLE_${idx}__`, mdTable);
+  });
+
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function csvToMarkdownTable(csvText: string): string {
+  const normalized = csvText
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+
+  if (normalized.trim().length === 0) {
+    return '';
+  }
+
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentCell = '';
+  let inQuotes = false;
+
+  const finalizeCell = (raw: string): string =>
+    raw.replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+
+  for (let i = 0; i < normalized.length; i++) {
+    const char = normalized[i] ?? '';
+
+    if (inQuotes) {
+      if (char === '"') {
+        if (normalized[i + 1] === '"') {
+          currentCell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else if (char === '\n') {
+        currentCell += ' ';
+      } else {
+        currentCell += char;
+      }
+      continue;
+    }
+
+    if (char === '"') {
+      inQuotes = true;
+    } else if (char === ',') {
+      currentRow.push(finalizeCell(currentCell));
+      currentCell = '';
+    } else if (char === '\n') {
+      currentRow.push(finalizeCell(currentCell));
+      if (currentRow.some((cell) => cell.length > 0)) {
+        rows.push(currentRow);
+      }
+      currentRow = [];
+      currentCell = '';
+    } else {
+      currentCell += char;
+    }
+  }
+
+  if (currentCell.length > 0 || currentRow.length > 0) {
+    currentRow.push(finalizeCell(currentCell));
+    if (currentRow.some((cell) => cell.length > 0)) {
+      rows.push(currentRow);
+    }
+  }
+
+  if (rows.length === 0) {
+    return '';
+  }
+
+  const columnCount = Math.max(...rows.map((r) => r.length));
+  if (columnCount === 0) {
+    return '';
+  }
+
+  const header = rows[0] ?? [];
   const normalizeRow = (cells: string[]): string => {
-    const padded = Array.from({ length: columnCount }, (_, idx) => cells[idx] ?? '');
+    const padded = Array.from(
+      { length: columnCount },
+      (_, idx) => cells[idx] ?? ''
+    );
     return `| ${padded.join(' | ')} |`;
   };
 
@@ -146,7 +398,7 @@ async function parseWithLlamaParse(
     },
     {
       pollingInterval: 1500,
-      timeout: 180_000,
+      timeout: 45_000,
     }
   );
 
@@ -176,16 +428,28 @@ async function parseWithLlamaParse(
 }
 
 async function parsePdfLocally(buffer: Buffer): Promise<ParsedPage[]> {
-  const pdf = await getDocumentProxy(new Uint8Array(buffer));
-  const { text } = await extractText(pdf, { mergePages: false });
-  const rawPages = Array.isArray(text) ? text : [text];
+  try {
+    const pdf = await getDocumentProxy(new Uint8Array(buffer));
+    const { text } = await extractText(pdf, { mergePages: false });
+    const rawPages = Array.isArray(text) ? text : [text];
 
-  return rawPages
-    .map((pageText, index) => ({
-      pageNumber: index + 1,
-      markdown: pageText.trim(),
-    }))
-    .filter((page) => page.markdown.length > 0);
+    return rawPages
+      .map((pageText, index) => ({
+        pageNumber: index + 1,
+        markdown: pageText.trim(),
+      }))
+      .filter((page) => page.markdown.length > 0);
+  } catch (error) {
+    const detail = error instanceof Error ? `${error.name} ${error.message}` : '';
+    if (/password|encrypted|need a password|incorrect password/i.test(detail)) {
+      throw new Error(
+        'This PDF is password-protected or encrypted. Remove the password and re-upload.'
+      );
+    }
+    throw new Error(
+      'This PDF file appears corrupted or unreadable and could not be parsed.'
+    );
+  }
 }
 
 export async function parseDocumentFile(params: {
@@ -250,10 +514,10 @@ export async function parseDocumentFile(params: {
   }
 
   if (ext === '.docx') {
-    const { value } = await mammoth.extractRawText({ buffer });
-    const cleaned = value.trim();
+    const { value } = await mammoth.convertToHtml({ buffer });
+    const markdown = htmlToMarkdown(value);
     return {
-      pages: cleaned.length > 0 ? [{ pageNumber: 1, markdown: cleaned }] : [],
+      pages: markdown.length > 0 ? [{ pageNumber: 1, markdown }] : [],
       parserUsed: 'mammoth-local',
       pageCount: 1,
       detectedMimeType: mimeType,

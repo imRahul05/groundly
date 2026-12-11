@@ -2,6 +2,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { embed, embedMany, type LanguageModel } from 'ai';
+import { z } from 'zod';
 import {
   EMBEDDING_DIMENSION,
   EMBEDDING_MODEL_IDS,
@@ -163,16 +164,200 @@ export async function resolveLanguageModel(
   };
 }
 
+export interface ResolveEmbeddingOptions {
+  strictPreferred?: boolean;
+}
+
+const MAX_EMBEDDING_RETRIES = 2;
+const RETRY_BASE_DELAY_MS = 400;
+const RETRY_JITTER_MAX_MS = 250;
+
+const retryableErrorShapeSchema = z
+  .object({
+    name: z.string().optional(),
+    message: z.string().optional(),
+    code: z.string().optional(),
+    status: z.number().optional(),
+    statusCode: z.number().optional(),
+    cause: z
+      .object({
+        code: z.string().optional(),
+        status: z.number().optional(),
+        statusCode: z.number().optional(),
+        message: z.string().optional(),
+      })
+      .optional(),
+  })
+  .passthrough();
+
+const TRANSIENT_STATUS_CODES = new Set([429, 502, 503, 504]);
+const TRANSIENT_NETWORK_CODES = new Set([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'ECONNREFUSED',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+function isAbortError(error: Error | object | string | number | boolean | null | undefined): boolean {
+  if (error instanceof Error && error.name === 'AbortError') {
+    return true;
+  }
+  const parsed = retryableErrorShapeSchema.safeParse(error);
+  return parsed.success && parsed.data.name === 'AbortError';
+}
+
+function isTransientEmbeddingError(
+  error: Error | object | string | number | boolean | null | undefined
+): boolean {
+  if (isAbortError(error)) {
+    return false;
+  }
+
+  const parsed = retryableErrorShapeSchema.safeParse(error);
+  if (parsed.success) {
+    const data = parsed.data;
+    const status =
+      data.statusCode ??
+      data.status ??
+      data.cause?.statusCode ??
+      data.cause?.status;
+    if (status !== undefined && TRANSIENT_STATUS_CODES.has(status)) {
+      return true;
+    }
+
+    const code = data.code ?? data.cause?.code;
+    if (code !== undefined && TRANSIENT_NETWORK_CODES.has(code)) {
+      return true;
+    }
+
+    const combinedMessage = `${data.message ?? ''} ${data.cause?.message ?? ''}`;
+    if (
+      /\b(?:429|502|503|504)\b|rate[\s-]?limit|too many requests|temporarily unavailable|service unavailable|overloaded|fetch failed|socket hang up|econnreset|etimedout|eai_again|network\s+error/i.test(
+        combinedMessage
+      )
+    ) {
+      return true;
+    }
+  }
+
+  if (error instanceof Error) {
+    return /\b(?:429|502|503|504)\b|rate[\s-]?limit|too many requests|temporarily unavailable|service unavailable|overloaded|fetch failed|socket hang up|econnreset|etimedout|eai_again|network\s+error/i.test(
+      error.message
+    );
+  }
+
+  return false;
+}
+
+function sleepWithAbort(delayMs: number, abortSignal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (abortSignal?.aborted) {
+      reject(
+        abortSignal.reason instanceof Error
+          ? abortSignal.reason
+          : new Error('Operation aborted')
+      );
+      return;
+    }
+
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(
+        abortSignal?.reason instanceof Error
+          ? abortSignal.reason
+          : new Error('Operation aborted')
+      );
+    };
+
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function withEmbeddingRetry<T>(
+  operation: () => Promise<T>,
+  abortSignal?: AbortSignal
+): Promise<T> {
+  let attempt = 0;
+  for (;;) {
+    if (abortSignal?.aborted) {
+      throw abortSignal.reason instanceof Error
+        ? abortSignal.reason
+        : new Error('Embedding request aborted');
+    }
+
+    try {
+      return await operation();
+    } catch (err) {
+      const normalizedErr =
+        err instanceof Error
+          ? err
+          : typeof err === 'object' && err !== null
+            ? err
+            : typeof err === 'string'
+              ? err
+              : null;
+
+      if (
+        attempt >= MAX_EMBEDDING_RETRIES ||
+        abortSignal?.aborted ||
+        !isTransientEmbeddingError(normalizedErr)
+      ) {
+        throw err;
+      }
+
+      const backoffMs =
+        RETRY_BASE_DELAY_MS * Math.pow(2, attempt) +
+        Math.floor(Math.random() * RETRY_JITTER_MAX_MS);
+      attempt++;
+      await sleepWithAbort(backoffMs, abortSignal);
+    }
+  }
+}
+
 export async function resolveEmbeddingProvider(
   userId: string,
   preferredProvider?: LlmProvider | null,
-  sessionOverrides?: SessionKeyOverrides
+  sessionOverrides?: SessionKeyOverrides,
+  options?: ResolveEmbeddingOptions
 ): Promise<{ provider: LlmProvider; apiKey: string; modelName: string }> {
-  const candidates: LlmProvider[] = [];
-  if (
+  const isSupportedPreferred =
     preferredProvider === LLM_PROVIDERS.GOOGLE ||
-    preferredProvider === LLM_PROVIDERS.OPENAI
-  ) {
+    preferredProvider === LLM_PROVIDERS.OPENAI;
+
+  if (options?.strictPreferred && isSupportedPreferred) {
+    const resolved = await resolveProviderKey(
+      userId,
+      preferredProvider,
+      sessionOverrides
+    );
+    if (resolved) {
+      return {
+        provider: preferredProvider,
+        apiKey: resolved.apiKey,
+        modelName:
+          preferredProvider === LLM_PROVIDERS.GOOGLE
+            ? EMBEDDING_MODEL_IDS.GOOGLE
+            : EMBEDDING_MODEL_IDS.OPENAI,
+      };
+    }
+
+    const providerLabel =
+      preferredProvider === LLM_PROVIDERS.GOOGLE ? 'Google Gemini' : 'OpenAI';
+    throw new Error(
+      `Your workspace documents are indexed with ${providerLabel} embeddings. Add your ${providerLabel} API key or delete existing documents to switch embedding providers.`
+    );
+  }
+
+  const candidates: LlmProvider[] = [];
+  if (isSupportedPreferred) {
     candidates.push(preferredProvider);
   }
   if (!candidates.includes(LLM_PROVIDERS.GOOGLE)) {
@@ -205,7 +390,8 @@ export async function generateEmbeddingsBatch(
   userId: string,
   texts: string[],
   preferredProvider?: LlmProvider | null,
-  sessionOverrides?: SessionKeyOverrides
+  sessionOverrides?: SessionKeyOverrides,
+  abortSignal?: AbortSignal
 ): Promise<EmbeddingBatchResult> {
   if (texts.length === 0) {
     return {
@@ -218,7 +404,8 @@ export async function generateEmbeddingsBatch(
   const resolved = await resolveEmbeddingProvider(
     userId,
     preferredProvider,
-    sessionOverrides
+    sessionOverrides,
+    { strictPreferred: Boolean(preferredProvider) }
   );
 
   const batchSize = 50;
@@ -228,28 +415,38 @@ export async function generateEmbeddingsBatch(
     const slice = texts.slice(i, i + batchSize);
     if (resolved.provider === LLM_PROVIDERS.GOOGLE) {
       const google = createGoogleGenerativeAI({ apiKey: resolved.apiKey });
-      const { embeddings } = await embedMany({
-        model: google.embeddingModel(EMBEDDING_MODEL_IDS.GOOGLE),
-        values: slice,
-        providerOptions: {
-          google: {
-            outputDimensionality: EMBEDDING_DIMENSION,
-            taskType: 'RETRIEVAL_DOCUMENT',
-          },
-        },
-      });
+      const { embeddings } = await withEmbeddingRetry(
+        () =>
+          embedMany({
+            model: google.embeddingModel(EMBEDDING_MODEL_IDS.GOOGLE),
+            values: slice,
+            ...(abortSignal ? { abortSignal } : {}),
+            providerOptions: {
+              google: {
+                outputDimensionality: EMBEDDING_DIMENSION,
+                taskType: 'RETRIEVAL_DOCUMENT',
+              },
+            },
+          }),
+        abortSignal
+      );
       allEmbeddings.push(...embeddings);
     } else {
       const openai = createOpenAI({ apiKey: resolved.apiKey });
-      const { embeddings } = await embedMany({
-        model: openai.embeddingModel(EMBEDDING_MODEL_IDS.OPENAI),
-        values: slice,
-        providerOptions: {
-          openai: {
-            dimensions: EMBEDDING_DIMENSION,
-          },
-        },
-      });
+      const { embeddings } = await withEmbeddingRetry(
+        () =>
+          embedMany({
+            model: openai.embeddingModel(EMBEDDING_MODEL_IDS.OPENAI),
+            values: slice,
+            ...(abortSignal ? { abortSignal } : {}),
+            providerOptions: {
+              openai: {
+                dimensions: EMBEDDING_DIMENSION,
+              },
+            },
+          }),
+        abortSignal
+      );
       allEmbeddings.push(...embeddings);
     }
   }
@@ -265,26 +462,33 @@ export async function generateQueryEmbedding(
   userId: string,
   query: string,
   preferredProvider?: LlmProvider | null,
-  sessionOverrides?: SessionKeyOverrides
+  sessionOverrides?: SessionKeyOverrides,
+  abortSignal?: AbortSignal
 ): Promise<{ embedding: number[]; provider: LlmProvider; modelName: string }> {
   const resolved = await resolveEmbeddingProvider(
     userId,
     preferredProvider,
-    sessionOverrides
+    sessionOverrides,
+    { strictPreferred: Boolean(preferredProvider) }
   );
 
   if (resolved.provider === LLM_PROVIDERS.GOOGLE) {
     const google = createGoogleGenerativeAI({ apiKey: resolved.apiKey });
-    const { embedding } = await embed({
-      model: google.embeddingModel(EMBEDDING_MODEL_IDS.GOOGLE),
-      value: query,
-      providerOptions: {
-        google: {
-          outputDimensionality: EMBEDDING_DIMENSION,
-          taskType: 'RETRIEVAL_QUERY',
-        },
-      },
-    });
+    const { embedding } = await withEmbeddingRetry(
+      () =>
+        embed({
+          model: google.embeddingModel(EMBEDDING_MODEL_IDS.GOOGLE),
+          value: query,
+          ...(abortSignal ? { abortSignal } : {}),
+          providerOptions: {
+            google: {
+              outputDimensionality: EMBEDDING_DIMENSION,
+              taskType: 'RETRIEVAL_QUERY',
+            },
+          },
+        }),
+      abortSignal
+    );
     return {
       embedding,
       provider: resolved.provider,
@@ -293,15 +497,20 @@ export async function generateQueryEmbedding(
   }
 
   const openai = createOpenAI({ apiKey: resolved.apiKey });
-  const { embedding } = await embed({
-    model: openai.embeddingModel(EMBEDDING_MODEL_IDS.OPENAI),
-    value: query,
-    providerOptions: {
-      openai: {
-        dimensions: EMBEDDING_DIMENSION,
-      },
-    },
-  });
+  const { embedding } = await withEmbeddingRetry(
+    () =>
+      embed({
+        model: openai.embeddingModel(EMBEDDING_MODEL_IDS.OPENAI),
+        value: query,
+        ...(abortSignal ? { abortSignal } : {}),
+        providerOptions: {
+          openai: {
+            dimensions: EMBEDDING_DIMENSION,
+          },
+        },
+      }),
+    abortSignal
+  );
 
   return {
     embedding,

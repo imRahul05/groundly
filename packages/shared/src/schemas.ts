@@ -5,6 +5,7 @@ import {
   DOCUMENT_STATUSES,
   KEY_PROVIDERS,
   LLM_PROVIDERS,
+  MAX_UPLOAD_BYTES,
 } from './constants.js';
 import {
   DEFAULT_CHAT_MODEL_ID,
@@ -200,9 +201,59 @@ export const tokenUsageSchema = z.object({
   modelId: z.string(),
 });
 
+export const citationVerificationSchema = z.object({
+  citedIndices: z.array(z.number().int().positive()),
+  invalidIndices: z.array(z.number().int().positive()),
+  wasSelfAbstained: z.boolean(),
+  numericTotal: z.number().int().nonnegative(),
+  numericVerified: z.number().int().nonnegative(),
+  unverifiedNumbers: z.array(z.string()),
+  hasUncitedFactualClaims: z.boolean(),
+});
+
+export const messageIdsSchema = z.object({
+  userMessageId: z.string().uuid(),
+  assistantMessageId: z.string().uuid(),
+});
+
+export const presignUploadRequestSchema = z.object({
+  filename: z.string().trim().min(1).max(260),
+  contentType: z.string().trim().max(120).optional(),
+  fileSizeBytes: z.number().int().positive().max(MAX_UPLOAD_BYTES),
+  targetDocumentId: z.string().uuid().optional(),
+});
+
+export const presignUploadResponseSchema = z.object({
+  mode: z.enum(['presigned', 'direct']),
+  uploadUrl: z.string().url().optional(),
+  storagePath: z.string().min(1).optional(),
+  maxDirectBytes: z.number().int().positive(),
+});
+
+export const commitUploadRequestSchema = z.object({
+  storagePath: z.string().min(1),
+  originalFilename: z.string().trim().min(1).max(260),
+  targetDocumentId: z.string().uuid().optional(),
+  forceNewVersion: z.boolean().optional(),
+});
+
+export const uploadDocumentResponseSchema = z.object({
+  documentId: z.string().uuid(),
+  versionId: z.string().uuid(),
+  versionNumber: z.number().int().positive(),
+  isNewVersion: z.boolean(),
+  deduplicated: z.boolean().optional(),
+});
+
 export type CitationItem = z.infer<typeof citationItemSchema>;
 export type TraceStep = z.infer<typeof traceStepSchema>;
 export type TokenUsageMetrics = z.infer<typeof tokenUsageSchema>;
+export type CitationVerification = z.infer<typeof citationVerificationSchema>;
+export type MessageIdsPayload = z.infer<typeof messageIdsSchema>;
+export type PresignUploadRequest = z.infer<typeof presignUploadRequestSchema>;
+export type PresignUploadResponse = z.infer<typeof presignUploadResponseSchema>;
+export type CommitUploadRequest = z.infer<typeof commitUploadRequestSchema>;
+export type UploadDocumentResponse = z.infer<typeof uploadDocumentResponseSchema>;
 
 // --- Conversations & Chat ---
 export const conversationSummarySchema = z.object({

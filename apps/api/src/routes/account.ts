@@ -48,10 +48,10 @@ accountRouter.delete('/', async (req: Request, res: Response) => {
       .select({ storagePath: documentVersions.storagePath })
       .from(documentVersions)
       .where(eq(documentVersions.userId, authReq.user.userId));
+    await tx.delete(users).where(eq(users.id, authReq.user.userId));
     return versions.map((v) => v.storagePath);
   });
 
-  await db.delete(users).where(eq(users.id, authReq.user.userId));
   await Promise.all(filePaths.map((p) => deleteStoredDocument(p)));
 
   clearAuthCookie(res);

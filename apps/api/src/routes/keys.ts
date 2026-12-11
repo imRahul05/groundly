@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
   KEY_PROVIDERS,
   LLM_PROVIDERS,
@@ -53,7 +53,12 @@ keysRouter.get('/', async (req: Request, res: Response) => {
       const activeVersion = await tx
         .select({ embeddingProvider: documentVersions.embeddingProvider })
         .from(documentVersions)
-        .where(eq(documentVersions.isActive, true))
+        .where(
+          and(
+            eq(documentVersions.userId, authReq.user.userId),
+            eq(documentVersions.isActive, true)
+          )
+        )
         .limit(1);
 
       const embProvider = activeVersion[0]?.embeddingProvider;

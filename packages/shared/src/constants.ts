@@ -46,6 +46,7 @@ export type ConfidenceLevel =
 
 export const EMBEDDING_DIMENSION = 1536;
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
+export const MAX_DIRECT_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB (Vercel proxy safe threshold)
 
 export const ALLOWED_EXTENSIONS = [
   '.pdf',

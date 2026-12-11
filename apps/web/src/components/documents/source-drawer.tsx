@@ -19,6 +19,16 @@ interface SourceDrawerProps {
   onClose: () => void;
 }
 
+function isSafeHttpUrl(href: string | undefined): href is string {
+  if (!href) return false;
+  try {
+    const parsed = new URL(href);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
   const isTable = citation?.chunkType === CHUNK_TYPES.TABLE;
 
@@ -87,7 +97,24 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
               <div className="rounded-xl border border-border/80 bg-card p-4 text-xs leading-relaxed">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
+                  disallowedElements={['img']}
+                  unwrapDisallowed
                   components={{
+                    a: ({ href, children }) => {
+                      if (!isSafeHttpUrl(href)) {
+                        return <span>{children}</span>;
+                      }
+                      return (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-foreground underline underline-offset-4 hover:opacity-80"
+                        >
+                          {children}
+                        </a>
+                      );
+                    },
                     table: ({ children }) => (
                       <div className="my-2 overflow-x-auto rounded border border-border/70">
                         <table className="w-full border-collapse text-xs">

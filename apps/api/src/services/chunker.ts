@@ -19,11 +19,22 @@ interface MarkdownBlock {
   type: 'heading' | 'table' | 'text';
   level?: number;
   text: string;
+  isContinuation?: boolean;
 }
 
-const TARGET_TEXT_CHARS = 1100;
-const OVERLAP_TEXT_CHARS = 160;
-const MAX_TABLE_CHARS = 2200;
+interface TableHeaderState {
+  headerLine: string;
+  separatorLine: string;
+}
+
+interface TrailingProseState {
+  text: string;
+  sectionPath: string;
+}
+
+const TARGET_TEXT_CHARS = 1400;
+const OVERLAP_TEXT_CHARS = 220;
+const MAX_TABLE_CHARS = 4000;
 
 export function estimateTokenCount(text: string): number {
   return Math.max(1, Math.ceil(text.trim().length / 4));
@@ -47,7 +58,23 @@ function isTableRowLine(line: string): boolean {
   return trimmed.includes('|') && trimmed.split('|').length >= 3;
 }
 
-function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
+function extractTableHeaderState(tableMarkdown: string): TableHeaderState | null {
+  const lines = tableMarkdown
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const headerLine = lines[0];
+  const separatorLine = lines[1];
+  if (headerLine && separatorLine && isTableSeparatorLine(separatorLine)) {
+    return { headerLine, separatorLine };
+  }
+  return null;
+}
+
+function parseMarkdownBlocks(
+  markdown: string,
+  carriedTableHeader: TableHeaderState | null
+): MarkdownBlock[] {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const blocks: MarkdownBlock[] = [];
   let textBuffer: string[] = [];
@@ -61,6 +88,48 @@ function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   };
 
   let i = 0;
+
+  // Skip leading blank lines to inspect whether this page continues a table from the previous page
+  while (i < lines.length && (lines[i] ?? '').trim().length === 0) {
+    i++;
+  }
+
+  if (carriedTableHeader !== null && i < lines.length) {
+    const firstLine = lines[i] ?? '';
+    const secondLine = lines[i + 1] ?? '';
+    if (
+      isTableRowLine(firstLine) &&
+      !isTableSeparatorLine(firstLine) &&
+      !isTableSeparatorLine(secondLine)
+    ) {
+      const continuationRows: string[] = [];
+      while (i < lines.length) {
+        const candidate = lines[i] ?? '';
+        if (
+          candidate.trim().length === 0 ||
+          !isTableRowLine(candidate) ||
+          isTableSeparatorLine(candidate)
+        ) {
+          break;
+        }
+        continuationRows.push(candidate.trim());
+        i++;
+      }
+
+      if (continuationRows.length > 0) {
+        blocks.push({
+          type: 'table',
+          text: [
+            carriedTableHeader.headerLine,
+            carriedTableHeader.separatorLine,
+            ...continuationRows,
+          ].join('\n'),
+          isContinuation: true,
+        });
+      }
+    }
+  }
+
   while (i < lines.length) {
     const line = lines[i] ?? '';
     const headingMatch = /^(#{1,6})\s+(.+)$/.exec(line.trim());
@@ -214,6 +283,8 @@ export function chunkParsedPages(
   const headingStack: Array<{ level: number; title: string }> = [];
   let tableCount = 0;
   let chunkIndex = 0;
+  let activeTableHeader: TableHeaderState | null = null;
+  let trailingProse: TrailingProseState | null = null;
 
   const getSectionPath = (): string => {
     if (headingStack.length === 0) {
@@ -223,7 +294,8 @@ export function chunkParsedPages(
   };
 
   for (const page of pages) {
-    const blocks = parseMarkdownBlocks(page.markdown);
+    const blocks = parseMarkdownBlocks(page.markdown, activeTableHeader);
+    let isFirstContentBlockOnPage = true;
 
     for (const block of blocks) {
       if (block.type === 'heading') {
@@ -235,13 +307,22 @@ export function chunkParsedPages(
           headingStack.pop();
         }
         headingStack.push({ level, title: block.text });
+        activeTableHeader = null;
+        trailingProse = null;
+        isFirstContentBlockOnPage = false;
         continue;
       }
 
       const sectionPath = getSectionPath();
 
       if (block.type === 'table') {
-        tableCount++;
+        if (!block.isContinuation) {
+          tableCount++;
+        }
+        activeTableHeader = extractTableHeaderState(block.text) ?? activeTableHeader;
+        trailingProse = null;
+        isFirstContentBlockOnPage = false;
+
         const tableChunks = splitLargeTable(block.text, sectionPath);
         for (const content of tableChunks) {
           chunks.push({
@@ -256,7 +337,20 @@ export function chunkParsedPages(
         continue;
       }
 
-      const textChunks = splitProseBlock(block.text, sectionPath);
+      activeTableHeader = null;
+
+      let proseText = block.text;
+      if (
+        isFirstContentBlockOnPage &&
+        trailingProse !== null &&
+        trailingProse.sectionPath === sectionPath &&
+        trailingProse.text.length > 0
+      ) {
+        proseText = `${trailingProse.text}\n\n${proseText}`;
+      }
+      isFirstContentBlockOnPage = false;
+
+      const textChunks = splitProseBlock(proseText, sectionPath);
       for (const content of textChunks) {
         chunks.push({
           chunkIndex: chunkIndex++,
@@ -267,6 +361,10 @@ export function chunkParsedPages(
           tokenCount: estimateTokenCount(content),
         });
       }
+
+      const nextOverlap = block.text.trim().slice(-OVERLAP_TEXT_CHARS).trim();
+      trailingProse =
+        nextOverlap.length > 0 ? { text: nextOverlap, sectionPath } : null;
     }
   }
 

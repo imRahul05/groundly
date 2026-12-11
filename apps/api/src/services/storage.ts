@@ -4,10 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   DeleteObjectCommand,
+  GetObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { ALLOWED_EXTENSIONS } from '@verilens/shared';
 import { env, isNeonStorageEnabled } from '../config/env.js';
+
+const PRESIGN_EXPIRY_SECONDS = 600; // 10 minutes
+const STORED_OBJECT_FILENAME_RE =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\.[a-z0-9]+)$/i;
 
 let cachedS3Client: S3Client | null = null;
 
@@ -28,6 +35,48 @@ function getNeonS3Client(): S3Client | null {
     });
   }
   return cachedS3Client;
+}
+
+function parseS3Path(storagePath: string): { bucket: string; key: string } | null {
+  if (!storagePath.startsWith('s3://')) {
+    return null;
+  }
+  const withoutScheme = storagePath.slice('s3://'.length);
+  const slashIdx = withoutScheme.indexOf('/');
+  if (slashIdx <= 0 || slashIdx >= withoutScheme.length - 1) {
+    return null;
+  }
+  return {
+    bucket: withoutScheme.slice(0, slashIdx),
+    key: withoutScheme.slice(slashIdx + 1),
+  };
+}
+
+export async function createPresignedUploadUrl(params: {
+  userId: string;
+  ext: string;
+  contentType: string;
+}): Promise<{ uploadUrl: string; storagePath: string } | null> {
+  const s3 = getNeonS3Client();
+  if (!s3) {
+    return null;
+  }
+
+  const objectKey = `${params.userId}/${crypto.randomUUID()}${params.ext}`;
+  const command = new PutObjectCommand({
+    Bucket: env.NEON_STORAGE_BUCKET,
+    Key: objectKey,
+    ContentType: params.contentType,
+  });
+
+  const uploadUrl = await getSignedUrl(s3, command, {
+    expiresIn: PRESIGN_EXPIRY_SECONDS,
+  });
+
+  return {
+    uploadUrl,
+    storagePath: `s3://${env.NEON_STORAGE_BUCKET}/${objectKey}`,
+  };
 }
 
 export async function storeRawDocument(params: {
@@ -59,21 +108,82 @@ export async function storeRawDocument(params: {
   return localPath;
 }
 
-export async function deleteStoredDocument(storagePath: string): Promise<void> {
+export async function readStoredDocument(storagePath: string): Promise<Buffer> {
   if (storagePath.startsWith('s3://')) {
+    const s3 = getNeonS3Client();
+    if (!s3) {
+      throw new Error('Object storage is not configured on this server.');
+    }
+    const parsed = parseS3Path(storagePath);
+    if (!parsed) {
+      throw new Error('Invalid S3 storage path.');
+    }
+    const response = await s3.send(
+      new GetObjectCommand({
+        Bucket: parsed.bucket,
+        Key: parsed.key,
+      })
+    );
+    if (!response.Body) {
+      throw new Error('Stored document object could not be read.');
+    }
+    const bytes = await response.Body.transformToByteArray();
+    return Buffer.from(bytes);
+  }
+
+  return fs.readFile(storagePath);
+}
+
+export function isOwnedStoragePath(
+  storagePath: string,
+  userId: string
+): boolean {
+  if (
+    !userId ||
+    userId.includes('/') ||
+    userId.includes('\\') ||
+    userId.includes('..') ||
+    !env.NEON_STORAGE_BUCKET
+  ) {
+    return false;
+  }
+
+  if (
+    storagePath.includes('..') ||
+    storagePath.includes('\\') ||
+    storagePath.includes('\0')
+  ) {
+    return false;
+  }
+
+  const expectedPrefix = `s3://${env.NEON_STORAGE_BUCKET}/${userId}/`;
+  if (!storagePath.startsWith(expectedPrefix)) {
+    return false;
+  }
+
+  const objectFilename = storagePath.slice(expectedPrefix.length);
+  if (objectFilename.includes('/')) {
+    return false;
+  }
+
+  const match = STORED_OBJECT_FILENAME_RE.exec(objectFilename);
+  if (!match) {
+    return false;
+  }
+
+  const ext = (match[2] ?? '').toLowerCase();
+  return (ALLOWED_EXTENSIONS as readonly string[]).includes(ext);
+}
+
+export async function deleteStoredDocument(storagePath: string): Promise<void> {
+  const parsed = parseS3Path(storagePath);
+  if (parsed) {
     const s3 = getNeonS3Client();
     if (!s3) {
       return;
     }
-    const withoutScheme = storagePath.slice('s3://'.length);
-    const slashIdx = withoutScheme.indexOf('/');
-    if (slashIdx <= 0) {
-      return;
-    }
-    const bucket = withoutScheme.slice(0, slashIdx);
-    const key = withoutScheme.slice(slashIdx + 1);
     await s3
-      .send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
+      .send(new DeleteObjectCommand({ Bucket: parsed.bucket, Key: parsed.key }))
       .catch(() => undefined);
     return;
   }

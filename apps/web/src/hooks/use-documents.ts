@@ -3,10 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DOCUMENT_STATUSES, type DocumentItem } from '@verilens/shared';
 import {
+  activateDocumentVersion,
   deleteDocument,
   deleteDocumentVersion,
   fetchDocumentDetail,
   fetchDocuments,
+  retryDocumentVersion,
   uploadDocumentFile,
 } from '@/lib/api/documents.api';
 
@@ -62,6 +64,28 @@ export function useDocuments(isAuthenticated: boolean) {
     },
   });
 
+  const retryVersionMutation = useMutation({
+    mutationFn: (params: { documentId: string; versionId: string }) =>
+      retryDocumentVersion(params),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: DOCUMENTS_QUERY_KEY });
+      void queryClient.invalidateQueries({
+        queryKey: ['documents', variables.documentId],
+      });
+    },
+  });
+
+  const activateVersionMutation = useMutation({
+    mutationFn: (params: { documentId: string; versionId: string }) =>
+      activateDocumentVersion(params),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: DOCUMENTS_QUERY_KEY });
+      void queryClient.invalidateQueries({
+        queryKey: ['documents', variables.documentId],
+      });
+    },
+  });
+
   return {
     documents: documentsQuery.data ?? [],
     isLoading: documentsQuery.isLoading,
@@ -69,6 +93,8 @@ export function useDocuments(isAuthenticated: boolean) {
     uploadMutation,
     deleteDocumentMutation,
     deleteVersionMutation,
+    retryVersionMutation,
+    activateVersionMutation,
   };
 }
 

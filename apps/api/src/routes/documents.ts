@@ -1,10 +1,15 @@
+import path from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  ALLOWED_EXTENSIONS,
   DOCUMENT_STATUSES,
+  MAX_DIRECT_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
+  commitUploadRequestSchema,
+  presignUploadRequestSchema,
   type DocumentDetail,
   type DocumentItem,
   type DocumentVersionItem,
@@ -19,8 +24,17 @@ import {
   requireAuth,
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
-import { initiateDocumentUpload } from '../services/ingestion.js';
-import { deleteStoredDocument } from '../services/storage.js';
+import {
+  activateDocumentVersion,
+  initiateCommittedS3Upload,
+  initiateDocumentUpload,
+  reapStaleIngestions,
+  retryDocumentVersion,
+} from '../services/ingestion.js';
+import {
+  createPresignedUploadUrl,
+  deleteStoredDocument,
+} from '../services/storage.js';
 
 export const documentsRouter = Router();
 documentsRouter.use(requireAuth);
@@ -31,6 +45,19 @@ const upload = multer({
 });
 
 const uuidSchema = z.string().uuid();
+
+const EXTENSION_CONTENT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.docx':
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.md': 'text/markdown',
+  '.txt': 'text/plain',
+  '.csv': 'text/csv',
+};
+
+function inferContentType(ext: string): string {
+  return EXTENSION_CONTENT_TYPES[ext] ?? 'application/octet-stream';
+}
 
 function serializeVersion(
   row: typeof documentVersions.$inferSelect
@@ -66,6 +93,7 @@ function serializeVersion(
 
 documentsRouter.get('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
+  await reapStaleIngestions(authReq.user.userId);
 
   const items: DocumentItem[] = await withTenantDb(
     authReq.user.userId,
@@ -125,6 +153,8 @@ documentsRouter.get('/:id', async (req: Request, res: Response) => {
     res.status(400).json({ error: 'Invalid document ID' });
     return;
   }
+
+  await reapStaleIngestions(authReq.user.userId);
 
   const detail: DocumentDetail | null = await withTenantDb(
     authReq.user.userId,
@@ -233,6 +263,81 @@ documentsRouter.get(
   }
 );
 
+documentsRouter.post('/presign', async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const parsed = presignUploadRequestSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid presign request',
+      details: parsed.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  const ext = path.extname(parsed.data.filename).toLowerCase();
+  if (!(ALLOWED_EXTENSIONS as readonly string[]).includes(ext)) {
+    res.status(400).json({
+      error: `Unsupported file format "${ext || 'unknown'}". Allowed formats: PDF, DOCX, MD, TXT, CSV.`,
+    });
+    return;
+  }
+
+  if (parsed.data.fileSizeBytes > MAX_DIRECT_UPLOAD_BYTES) {
+    const presigned = await createPresignedUploadUrl({
+      userId: authReq.user.userId,
+      ext,
+      contentType: parsed.data.contentType || inferContentType(ext),
+    });
+
+    if (presigned) {
+      res.json({
+        mode: 'presigned',
+        uploadUrl: presigned.uploadUrl,
+        storagePath: presigned.storagePath,
+        maxDirectBytes: MAX_DIRECT_UPLOAD_BYTES,
+      });
+      return;
+    }
+  }
+
+  res.json({
+    mode: 'direct',
+    maxDirectBytes: MAX_DIRECT_UPLOAD_BYTES,
+  });
+});
+
+documentsRouter.post('/commit', async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const parsed = commitUploadRequestSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid commit upload request',
+      details: parsed.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  try {
+    const result = await initiateCommittedS3Upload({
+      userId: authReq.user.userId,
+      storagePath: parsed.data.storagePath,
+      originalFilename: parsed.data.originalFilename,
+      targetDocumentId: parsed.data.targetDocumentId,
+      forceNewVersion: parsed.data.forceNewVersion,
+      sessionOverrides: authReq.sessionKeys,
+    });
+
+    res.status(202).json(result);
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Document commit failed';
+    const status = message.toLowerCase().includes('unauthorized') ? 403 : 400;
+    res.status(status).json({ error: message });
+  }
+});
+
 documentsRouter.post(
   '/upload',
   upload.single('file'),
@@ -255,12 +360,16 @@ documentsRouter.post(
       return;
     }
 
+    const forceNewVersion =
+      req.body?.forceNewVersion === 'true' || req.body?.forceNewVersion === true;
+
     try {
       const result = await initiateDocumentUpload({
         userId: authReq.user.userId,
         originalFilename: file.originalname,
         buffer: file.buffer,
         targetDocumentId: rawTargetId,
+        forceNewVersion,
         sessionOverrides: authReq.sessionKeys,
       });
 
@@ -269,6 +378,69 @@ documentsRouter.post(
       const message =
         err instanceof Error ? err.message : 'Document upload failed';
       res.status(400).json({ error: message });
+    }
+  }
+);
+
+documentsRouter.post(
+  '/:id/versions/:versionId/retry',
+  async (req: Request, res: Response) => {
+    const authReq = req as AuthenticatedRequest;
+    const docId = uuidSchema.safeParse(req.params.id);
+    const versionId = uuidSchema.safeParse(req.params.versionId);
+
+    if (!docId.success || !versionId.success) {
+      res.status(400).json({ error: 'Invalid document or version ID' });
+      return;
+    }
+
+    try {
+      const result = await retryDocumentVersion({
+        userId: authReq.user.userId,
+        documentId: docId.data,
+        versionId: versionId.data,
+        sessionOverrides: authReq.sessionKeys,
+      });
+
+      res.status(202).json(result);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to retry document version';
+      const status = message.toLowerCase().includes('not found') ? 404 : 400;
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+documentsRouter.post(
+  '/:id/versions/:versionId/activate',
+  async (req: Request, res: Response) => {
+    const authReq = req as AuthenticatedRequest;
+    const docId = uuidSchema.safeParse(req.params.id);
+    const versionId = uuidSchema.safeParse(req.params.versionId);
+
+    if (!docId.success || !versionId.success) {
+      res.status(400).json({ error: 'Invalid document or version ID' });
+      return;
+    }
+
+    try {
+      const result = await activateDocumentVersion({
+        userId: authReq.user.userId,
+        documentId: docId.data,
+        versionId: versionId.data,
+      });
+
+      res.json({
+        activated: true,
+        versionId: result.activeVersionId,
+        versionNumber: result.versionNumber,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to activate version';
+      const status = message.toLowerCase().includes('not found') ? 404 : 400;
+      res.status(status).json({ error: message });
     }
   }
 );
