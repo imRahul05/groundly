@@ -1,0 +1,320 @@
+'use client';
+
+import { useState } from 'react';
+import { Popover } from '@base-ui/react/popover';
+import {
+  Brain,
+  Check,
+  ChevronDown,
+  KeyRound,
+  Sparkles,
+} from 'lucide-react';
+import {
+  MODEL_TIERS,
+  PROVIDER_GROUPS,
+  REASONING_EFFORTS,
+  REASONING_EFFORT_OPTIONS,
+  getModelById,
+  getReasoningEffortMeta,
+  type KeyProvider,
+  type ModelId,
+  type ModelOption,
+  type ModelTier,
+  type ReasoningEffort,
+} from '@verilens/shared';
+import { ProviderLogo } from './provider-logo';
+
+interface ModelSelectorProps {
+  modelId: ModelId;
+  onModelChange: (modelId: ModelId) => void;
+  isProviderReady: (provider: KeyProvider) => boolean;
+  onOpenVault: () => void;
+}
+
+interface ReasoningSelectorProps {
+  model: ModelOption;
+  reasoningEffort: ReasoningEffort;
+  onReasoningChange: (effort: ReasoningEffort) => void;
+}
+
+export function ModelSelector({
+  modelId,
+  onModelChange,
+  isProviderReady,
+  onOpenVault,
+}: ModelSelectorProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const activeModel = getModelById(modelId);
+  const isActiveProviderReady = isProviderReady(activeModel.provider);
+
+  function handleSelectModel(nextId: ModelId) {
+    onModelChange(nextId);
+    setIsOpen(false);
+  }
+
+  function handleAddKeyClick() {
+    setIsOpen(false);
+    onOpenVault();
+  }
+
+  return (
+    <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
+      <Popover.Trigger
+        type="button"
+        className="inline-flex h-8 items-center gap-2 rounded-full border border-border/80 bg-muted/45 px-3 text-xs font-medium text-foreground transition-colors hover:border-foreground/30 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        aria-label="Select AI model"
+      >
+        <ProviderLogo
+          provider={activeModel.provider}
+          className="h-3.5 w-3.5 shrink-0 text-foreground/85"
+        />
+        <span className="max-w-36 truncate">{activeModel.shortLabel}</span>
+        <span
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+            isActiveProviderReady ? 'bg-emerald-500' : 'bg-amber-500/70'
+          }`}
+          title={
+            isActiveProviderReady
+              ? 'API key ready'
+              : 'API key required in Vault'
+          }
+        />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      </Popover.Trigger>
+
+      <Popover.Portal>
+        <Popover.Positioner
+          side="top"
+          align="start"
+          sideOffset={8}
+          className="z-50"
+        >
+          <Popover.Popup className="w-[336px] max-w-[calc(100vw-2rem)] rounded-xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+            <div className="flex items-center justify-between px-2.5 pt-1 pb-1.5">
+              <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                Model
+              </span>
+              <button
+                type="button"
+                onClick={handleAddKeyClick}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <KeyRound className="h-3 w-3" />
+                <span>API Keys</span>
+              </button>
+            </div>
+
+            <div className="max-h-[60vh] space-y-2 overflow-y-auto px-0.5 pb-0.5">
+              {PROVIDER_GROUPS.map((group) => {
+                const isReady = isProviderReady(group.provider);
+                return (
+                  <div
+                    key={group.provider}
+                    className="rounded-lg border border-border/60 bg-background/60 p-1"
+                  >
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <div className="flex items-center gap-1.5">
+                        <ProviderLogo
+                          provider={group.provider}
+                          className="h-3.5 w-3.5 text-foreground/85"
+                        />
+                        <span className="text-[11px] font-semibold text-foreground">
+                          {group.label}
+                        </span>
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {group.tagline}
+                        </span>
+                      </div>
+
+                      {isReady ? (
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          Ready
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleAddKeyClick}
+                          className="font-mono text-[10px] text-amber-700 underline-offset-2 hover:underline dark:text-amber-400"
+                        >
+                          Add key
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-0.5">
+                      {group.models.map((model) => {
+                        const isSelected = model.id === activeModel.id;
+                        return (
+                          <button
+                            key={model.id}
+                            type="button"
+                            onClick={() => handleSelectModel(model.id)}
+                            className={`flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
+                              isSelected
+                                ? 'bg-accent text-accent-foreground'
+                                : 'hover:bg-muted/70'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-xs font-medium">
+                                  {model.label}
+                                </span>
+                                <span
+                                  className={`rounded px-1 py-px font-mono text-[9px] uppercase ${getTierBadgeClasses(model.tier)}`}
+                                >
+                                  {model.tier}
+                                </span>
+                              </div>
+                              <p className="truncate text-[11px] text-muted-foreground">
+                                {model.description}
+                              </p>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {formatContextWindow(model.contextWindow)}
+                              </span>
+                              <span className="flex h-4 w-4 items-center justify-center">
+                                {isSelected && (
+                                  <Check className="h-3.5 w-3.5 text-foreground" />
+                                )}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+export function ReasoningSelector({
+  model,
+  reasoningEffort,
+  onReasoningChange,
+}: ReasoningSelectorProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const currentMeta = getReasoningEffortMeta(reasoningEffort);
+  const isReasoningActive = reasoningEffort !== REASONING_EFFORTS.OFF;
+
+  function handleSelectEffort(effort: ReasoningEffort) {
+    onReasoningChange(effort);
+    setIsOpen(false);
+  }
+
+  return (
+    <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
+      <Popover.Trigger
+        type="button"
+        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+          isReasoningActive
+            ? 'border-foreground/25 bg-foreground/[0.06] font-medium text-foreground hover:bg-foreground/[0.1]'
+            : 'border-border/80 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
+        }`}
+        aria-label="Select reasoning level"
+      >
+        <Brain
+          className={`h-3.5 w-3.5 shrink-0 ${
+            isReasoningActive ? 'text-foreground' : 'text-muted-foreground'
+          }`}
+        />
+        <span>{currentMeta.label}</span>
+        <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+      </Popover.Trigger>
+
+      <Popover.Portal>
+        <Popover.Positioner
+          side="top"
+          align="start"
+          sideOffset={8}
+          className="z-50"
+        >
+          <Popover.Popup className="w-64 rounded-xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+            <div className="flex items-center justify-between px-2 pt-1 pb-1.5">
+              <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <Sparkles className="h-3 w-3" />
+                Reasoning
+              </span>
+              <span className="truncate font-mono text-[10px] text-muted-foreground">
+                {model.shortLabel}
+              </span>
+            </div>
+
+            <div className="space-y-0.5">
+              {REASONING_EFFORT_OPTIONS.map((option) => {
+                const isSupported = model.supportedReasoningLevels.includes(
+                  option.value
+                );
+                const isSelected = option.value === reasoningEffort;
+
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={!isSupported}
+                    onClick={() => handleSelectEffort(option.value)}
+                    className={`flex w-full items-start justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                      isSelected
+                        ? 'bg-accent text-accent-foreground'
+                        : isSupported
+                          ? 'hover:bg-muted/70'
+                          : 'cursor-not-allowed opacity-45'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-medium">
+                          {option.label}
+                        </span>
+                        {!isSupported && (
+                          <span className="font-mono text-[9px] text-muted-foreground">
+                            {option.value === REASONING_EFFORTS.OFF
+                              ? 'Always on'
+                              : 'Unsupported'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] leading-snug text-muted-foreground">
+                        {option.description}
+                      </p>
+                    </div>
+
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center pt-0.5">
+                      {isSelected && <Check className="h-3.5 w-3.5" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function getTierBadgeClasses(tier: ModelTier): string {
+  if (tier === MODEL_TIERS.FLAGSHIP) {
+    return 'bg-foreground/10 text-foreground';
+  }
+  if (tier === MODEL_TIERS.FAST) {
+    return 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400';
+  }
+  return 'bg-muted text-muted-foreground';
+}
+
+function formatContextWindow(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    return `${Math.round(tokens / 1_000_000)}M`;
+  }
+  return `${Math.round(tokens / 1_000)}K`;
+}

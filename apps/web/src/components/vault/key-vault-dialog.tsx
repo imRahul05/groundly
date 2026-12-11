@@ -13,11 +13,16 @@ import {
 import { toast } from 'sonner';
 import {
   KEY_PROVIDERS,
+  LLM_PROVIDERS,
+  STT_MODEL_IDS,
+  getModelsByProvider,
   type KeyProvider,
   type KeyStatusItem,
+  type LlmProvider,
   type TestKeyResponse,
   type UpsertKeyInput,
 } from '@verilens/shared';
+import { ProviderLogo } from '@/components/ai-elements/provider-logo';
 import {
   Dialog,
   DialogContent,
@@ -32,33 +37,43 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 interface ProviderMeta {
   id: KeyProvider;
+  llmProvider?: LlmProvider;
   label: string;
   role: string;
   placeholder: string;
   docsNote: string;
 }
 
+function summarizeModels(provider: LlmProvider): string {
+  return getModelsByProvider(provider)
+    .map((m) => m.shortLabel)
+    .join(', ');
+}
+
 const PROVIDER_META: readonly ProviderMeta[] = [
   {
     id: KEY_PROVIDERS.GOOGLE,
+    llmProvider: LLM_PROVIDERS.GOOGLE,
     label: 'Google Gemini',
-    role: 'LLM + 1536-dim Embeddings (Free tier eligible)',
+    role: `${summarizeModels(LLM_PROVIDERS.GOOGLE)} + 1536-dim Embeddings`,
     placeholder: 'AIzaSy...',
-    docsNote: 'Get a free key at aistudio.google.com',
-  },
-  {
-    id: KEY_PROVIDERS.OPENAI,
-    label: 'OpenAI',
-    role: 'GPT-4o / o4-mini + 1536-dim Embeddings',
-    placeholder: 'sk-proj-...',
-    docsNote: 'Supports reasoningEffort on o4-mini',
+    docsNote: 'Get a key at aistudio.google.com (free tier eligible)',
   },
   {
     id: KEY_PROVIDERS.ANTHROPIC,
+    llmProvider: LLM_PROVIDERS.ANTHROPIC,
     label: 'Anthropic Claude',
-    role: 'Claude Sonnet 4.5 + Extended Thinking',
+    role: `${summarizeModels(LLM_PROVIDERS.ANTHROPIC)} + Adaptive Thinking`,
     placeholder: 'sk-ant-...',
     docsNote: 'Uses Google or OpenAI key for embeddings',
+  },
+  {
+    id: KEY_PROVIDERS.OPENAI,
+    llmProvider: LLM_PROVIDERS.OPENAI,
+    label: 'OpenAI',
+    role: `${summarizeModels(LLM_PROVIDERS.OPENAI)} + 1536-dim Embeddings`,
+    placeholder: 'sk-proj-...',
+    docsNote: 'Full reasoning effort control (Off to Max)',
   },
   {
     id: KEY_PROVIDERS.LLAMAPARSE,
@@ -70,7 +85,7 @@ const PROVIDER_META: readonly ProviderMeta[] = [
   {
     id: KEY_PROVIDERS.DEEPGRAM,
     label: 'Deepgram STT (Optional)',
-    role: 'Voice-to-text nova-3 ($200 free credits)',
+    role: `Voice-to-text ${STT_MODEL_IDS.DEEPGRAM} ($200 free credits)`,
     placeholder: 'dg-...',
     docsNote: 'Auto-falls back to Browser Speech API when unset',
   },
@@ -218,6 +233,12 @@ export function KeyVaultDialog({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
+                      {meta.llmProvider && (
+                        <ProviderLogo
+                          provider={meta.llmProvider}
+                          className="h-4 w-4 text-foreground/85"
+                        />
+                      )}
                       <span className="text-sm font-semibold">{meta.label}</span>
                       {hasSession && (
                         <Badge variant="default" className="font-mono text-[10px]">

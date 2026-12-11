@@ -5,8 +5,12 @@ import {
   DOCUMENT_STATUSES,
   KEY_PROVIDERS,
   LLM_PROVIDERS,
-  REASONING_EFFORTS,
 } from './constants.js';
+import {
+  DEFAULT_CHAT_MODEL_ID,
+  DEFAULT_REASONING_EFFORT,
+  REASONING_EFFORTS,
+} from './models.js';
 
 export const keyProviderSchema = z.enum([
   KEY_PROVIDERS.GOOGLE,
@@ -27,6 +31,7 @@ export const reasoningEffortSchema = z.enum([
   REASONING_EFFORTS.LOW,
   REASONING_EFFORTS.MEDIUM,
   REASONING_EFFORTS.HIGH,
+  REASONING_EFFORTS.MAX,
 ]);
 
 export const documentStatusSchema = z.enum([
@@ -235,8 +240,8 @@ export const incomingUiMessageSchema = z.object({
 export const chatRequestSchema = z.object({
   conversationId: z.string().uuid().optional(),
   messages: z.array(incomingUiMessageSchema).min(1),
-  modelId: z.string().min(1).default('gemini-2.5-flash'),
-  reasoningEffort: reasoningEffortSchema.default('low'),
+  modelId: z.string().min(1).default(DEFAULT_CHAT_MODEL_ID),
+  reasoningEffort: reasoningEffortSchema.default(DEFAULT_REASONING_EFFORT),
   documentIds: z.array(z.string().uuid()).optional(),
 });
 

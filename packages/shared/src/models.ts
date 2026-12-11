@@ -1,0 +1,376 @@
+import { LLM_PROVIDERS, type LlmProvider } from './constants.js';
+
+/**
+ * Single source of truth for every AI model ID used across VeriLens
+ * (frontend selector, backend Vercel AI SDK v7 providers, embeddings, and STT).
+ * Never hardcode model strings outside this file.
+ */
+export const MODEL_IDS = {
+  // Google Gemini (2026)
+  GOOGLE_NEON: 'gemini-4-neon',
+  GOOGLE_HYDROGEN: 'gemini-4-hydrogen',
+  GOOGLE_GEMINI_3_5_LITE: 'gemini-3.5-flash-lite',
+
+  // Anthropic Claude (2026)
+  ANTHROPIC_HAIKU: 'claude-haiku-5-5',
+  ANTHROPIC_SONNET: 'claude-sonnet-5-5',
+  ANTHROPIC_OPUS: 'claude-opus-5-5',
+
+  // OpenAI GPT-6 (2026)
+  OPENAI_LUNA: 'gpt-6-luna',
+  OPENAI_TERRA: 'gpt-6.1-terra',
+  OPENAI_SOL: 'gpt-6.2-sol',
+} as const;
+
+export type ModelId = (typeof MODEL_IDS)[keyof typeof MODEL_IDS];
+
+export const EMBEDDING_MODEL_IDS = {
+  GOOGLE: 'gemini-embedding-001',
+  OPENAI: 'text-embedding-3-small',
+} as const;
+
+export type EmbeddingModelId =
+  (typeof EMBEDDING_MODEL_IDS)[keyof typeof EMBEDDING_MODEL_IDS];
+
+export const STT_MODEL_IDS = {
+  DEEPGRAM: 'nova-3',
+} as const;
+
+export type SttModelId = (typeof STT_MODEL_IDS)[keyof typeof STT_MODEL_IDS];
+
+/**
+ * Aligned directly with Vercel AI SDK v7's portable top-level `reasoning` parameter.
+ * Each provider adapter maps these levels to native thinkingLevel / adaptive effort / reasoningEffort.
+ */
+export const REASONING_EFFORTS = {
+  OFF: 'none',
+  LOW: 'low',
+  MEDIUM: 'medium',
+  HIGH: 'high',
+  MAX: 'max',
+} as const;
+
+export type ReasoningEffort =
+  (typeof REASONING_EFFORTS)[keyof typeof REASONING_EFFORTS];
+
+export const MODEL_TIERS = {
+  FAST: 'fast',
+  BALANCED: 'balanced',
+  FLAGSHIP: 'flagship',
+} as const;
+
+export type ModelTier = (typeof MODEL_TIERS)[keyof typeof MODEL_TIERS];
+
+export const TEMPERATURE_SUPPORT = {
+  ALWAYS: 'always',
+  WHEN_NO_REASONING: 'when-no-reasoning',
+  NEVER: 'never',
+} as const;
+
+export type TemperatureSupport =
+  (typeof TEMPERATURE_SUPPORT)[keyof typeof TEMPERATURE_SUPPORT];
+
+export interface ReasoningEffortMeta {
+  value: ReasoningEffort;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const REASONING_EFFORT_OPTIONS: readonly ReasoningEffortMeta[] = [
+  {
+    value: REASONING_EFFORTS.OFF,
+    label: 'Off',
+    shortLabel: 'Off',
+    description: 'Direct response without extended reasoning tokens',
+  },
+  {
+    value: REASONING_EFFORTS.LOW,
+    label: 'Low',
+    shortLabel: 'Low',
+    description: 'Light verification pass — fast and token-efficient',
+  },
+  {
+    value: REASONING_EFFORTS.MEDIUM,
+    label: 'Medium',
+    shortLabel: 'Med',
+    description: 'Balanced multi-passage synthesis and table checking',
+  },
+  {
+    value: REASONING_EFFORTS.HIGH,
+    label: 'High',
+    shortLabel: 'High',
+    description: 'Deep cross-document reasoning for dense contracts',
+  },
+  {
+    value: REASONING_EFFORTS.MAX,
+    label: 'Max',
+    shortLabel: 'Max',
+    description: 'Maximum reasoning depth for complex audits and math',
+  },
+] as const;
+
+export interface ModelOption {
+  id: ModelId;
+  label: string;
+  shortLabel: string;
+  provider: LlmProvider;
+  tier: ModelTier;
+  supportsReasoning: boolean;
+  supportedReasoningLevels: readonly ReasoningEffort[];
+  defaultReasoning: ReasoningEffort;
+  temperatureSupport: TemperatureSupport;
+  contextWindow: number;
+  description: string;
+}
+
+export interface ProviderGroup {
+  provider: LlmProvider;
+  label: string;
+  tagline: string;
+  models: readonly ModelOption[];
+}
+
+export const DEFAULT_CHAT_MODEL_ID: ModelId = MODEL_IDS.GOOGLE_NEON;
+export const DEFAULT_REASONING_EFFORT: ReasoningEffort = REASONING_EFFORTS.LOW;
+
+export const MODEL_CATALOG: readonly ModelOption[] = [
+  // --- Google ---
+  {
+    id: MODEL_IDS.GOOGLE_NEON,
+    label: 'Gemini 4 Neon',
+    shortLabel: 'Gemini 4 Neon',
+    provider: LLM_PROVIDERS.GOOGLE,
+    tier: MODEL_TIERS.BALANCED,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.OFF,
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.LOW,
+    temperatureSupport: TEMPERATURE_SUPPORT.ALWAYS,
+    contextWindow: 1_048_576,
+    description: 'Fast next-gen Gemini 4 with configurable thinking levels',
+  },
+  {
+    id: MODEL_IDS.GOOGLE_HYDROGEN,
+    label: 'Gemini 4 Hydrogen',
+    shortLabel: 'Gemini 4 Hydrogen',
+    provider: LLM_PROVIDERS.GOOGLE,
+    tier: MODEL_TIERS.FLAGSHIP,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.OFF,
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.MEDIUM,
+    temperatureSupport: TEMPERATURE_SUPPORT.ALWAYS,
+    contextWindow: 1_048_576,
+    description: 'Flagship Gemini 4 for dense multi-table & legal synthesis',
+  },
+  {
+    id: MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
+    label: 'Gemini 3.5 Flash Lite',
+    shortLabel: 'Gemini 3.5 Lite',
+    provider: LLM_PROVIDERS.GOOGLE,
+    tier: MODEL_TIERS.FAST,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+    ],
+    defaultReasoning: REASONING_EFFORTS.LOW,
+    temperatureSupport: TEMPERATURE_SUPPORT.ALWAYS,
+    contextWindow: 1_048_576,
+    description: 'Ultra-low-latency, high-throughput document QA',
+  },
+
+  // --- Anthropic ---
+  {
+    id: MODEL_IDS.ANTHROPIC_HAIKU,
+    label: 'Claude Haiku 5.5',
+    shortLabel: 'Claude Haiku 5.5',
+    provider: LLM_PROVIDERS.ANTHROPIC,
+    tier: MODEL_TIERS.FAST,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.OFF,
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.LOW,
+    temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
+    contextWindow: 200_000,
+    description: 'Fast, crisp citation adherence with adaptive thinking',
+  },
+  {
+    id: MODEL_IDS.ANTHROPIC_SONNET,
+    label: 'Claude Sonnet 5.5',
+    shortLabel: 'Claude Sonnet 5.5',
+    provider: LLM_PROVIDERS.ANTHROPIC,
+    tier: MODEL_TIERS.BALANCED,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.MEDIUM,
+    temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
+    contextWindow: 200_000,
+    description: 'Precision document reasoning and structured analysis',
+  },
+  {
+    id: MODEL_IDS.ANTHROPIC_OPUS,
+    label: 'Claude Opus 5.5',
+    shortLabel: 'Claude Opus 5.5',
+    provider: LLM_PROVIDERS.ANTHROPIC,
+    tier: MODEL_TIERS.FLAGSHIP,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.HIGH,
+    temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
+    contextWindow: 200_000,
+    description: 'Deepest Claude reasoning for high-stakes contract audits',
+  },
+
+  // --- OpenAI ---
+  {
+    id: MODEL_IDS.OPENAI_LUNA,
+    label: 'GPT-6 Luna',
+    shortLabel: 'GPT-6 Luna',
+    provider: LLM_PROVIDERS.OPENAI,
+    tier: MODEL_TIERS.FAST,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.OFF,
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.LOW,
+    temperatureSupport: TEMPERATURE_SUPPORT.WHEN_NO_REASONING,
+    contextWindow: 400_000,
+    description: 'Nimble GPT-6 model with full reasoning effort control',
+  },
+  {
+    id: MODEL_IDS.OPENAI_TERRA,
+    label: 'GPT-6.1 Terra',
+    shortLabel: 'GPT-6.1 Terra',
+    provider: LLM_PROVIDERS.OPENAI,
+    tier: MODEL_TIERS.BALANCED,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.OFF,
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.MEDIUM,
+    temperatureSupport: TEMPERATURE_SUPPORT.WHEN_NO_REASONING,
+    contextWindow: 400_000,
+    description: 'Balanced GPT-6.1 generalist for tables and nuanced QA',
+  },
+  {
+    id: MODEL_IDS.OPENAI_SOL,
+    label: 'GPT-6.2 Sol',
+    shortLabel: 'GPT-6.2 Sol',
+    provider: LLM_PROVIDERS.OPENAI,
+    tier: MODEL_TIERS.FLAGSHIP,
+    supportsReasoning: true,
+    supportedReasoningLevels: [
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.HIGH,
+    temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
+    contextWindow: 400_000,
+    description: 'Flagship GPT-6.2 deep reasoner for complex numerical tables',
+  },
+] as const;
+
+export const FAST_ORIENTATION_MODEL_IDS: readonly ModelId[] = [
+  MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
+  MODEL_IDS.GOOGLE_NEON,
+  MODEL_IDS.ANTHROPIC_HAIKU,
+  MODEL_IDS.OPENAI_LUNA,
+] as const;
+
+export function getModelsByProvider(
+  provider: LlmProvider
+): readonly ModelOption[] {
+  return MODEL_CATALOG.filter((item) => item.provider === provider);
+}
+
+export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
+  {
+    provider: LLM_PROVIDERS.GOOGLE,
+    label: 'Google',
+    tagline: 'Gemini 4 & 3.5',
+    models: getModelsByProvider(LLM_PROVIDERS.GOOGLE),
+  },
+  {
+    provider: LLM_PROVIDERS.ANTHROPIC,
+    label: 'Anthropic',
+    tagline: 'Claude 5.5',
+    models: getModelsByProvider(LLM_PROVIDERS.ANTHROPIC),
+  },
+  {
+    provider: LLM_PROVIDERS.OPENAI,
+    label: 'OpenAI',
+    tagline: 'GPT-6 Series',
+    models: getModelsByProvider(LLM_PROVIDERS.OPENAI),
+  },
+] as const;
+
+export function getModelById(modelId: string): ModelOption {
+  const found = MODEL_CATALOG.find((item) => item.id === modelId);
+  if (found) {
+    return found;
+  }
+  return MODEL_CATALOG[0]!;
+}
+
+export function resolveSupportedReasoningEffort(
+  model: ModelOption,
+  requested: ReasoningEffort
+): ReasoningEffort {
+  if (model.supportedReasoningLevels.includes(requested)) {
+    return requested;
+  }
+  if (requested === REASONING_EFFORTS.OFF) {
+    return model.supportedReasoningLevels[0] ?? model.defaultReasoning;
+  }
+  return (
+    model.supportedReasoningLevels[model.supportedReasoningLevels.length - 1] ??
+    model.defaultReasoning
+  );
+}
+
+export function getReasoningEffortMeta(
+  effort: ReasoningEffort
+): ReasoningEffortMeta {
+  return (
+    REASONING_EFFORT_OPTIONS.find((item) => item.value === effort) ??
+    REASONING_EFFORT_OPTIONS[1]!
+  );
+}

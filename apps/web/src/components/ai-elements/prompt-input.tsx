@@ -3,7 +3,6 @@
 import type { FormEvent, KeyboardEvent } from 'react';
 import {
   ArrowUp,
-  Brain,
   Loader2,
   Mic,
   MicOff,
@@ -11,26 +10,20 @@ import {
   X,
 } from 'lucide-react';
 import {
-  MODEL_CATALOG,
-  REASONING_EFFORTS,
+  getModelById,
   type KeyProvider,
+  type ModelId,
   type ReasoningEffort,
 } from '@verilens/shared';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { ModelSelector, ReasoningSelector } from './model-selector';
 
 interface PromptInputProps {
   value: string;
@@ -38,11 +31,12 @@ interface PromptInputProps {
   onSubmit: () => void;
   onStop: () => void;
   isStreaming: boolean;
-  modelId: string;
-  onModelChange: (modelId: string) => void;
+  modelId: ModelId;
+  onModelChange: (modelId: ModelId) => void;
   reasoningEffort: ReasoningEffort;
   onReasoningChange: (effort: ReasoningEffort) => void;
   isProviderReady: (provider: KeyProvider) => boolean;
+  onOpenVault: () => void;
   scopedDocumentTitles: Array<{ id: string; title: string }>;
   onRemoveScopedDoc: (id: string) => void;
   isRecording: boolean;
@@ -62,6 +56,7 @@ export function PromptInput({
   reasoningEffort,
   onReasoningChange,
   isProviderReady,
+  onOpenVault,
   scopedDocumentTitles,
   onRemoveScopedDoc,
   isRecording,
@@ -69,8 +64,7 @@ export function PromptInput({
   hasDeepgramKey,
   onToggleVoice,
 }: PromptInputProps) {
-  const activeModel =
-    MODEL_CATALOG.find((m) => m.id === modelId) ?? MODEL_CATALOG[0]!;
+  const activeModel = getModelById(modelId);
 
   function handleFormSubmit(event: FormEvent) {
     event.preventDefault();
@@ -128,61 +122,20 @@ export function PromptInput({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={modelId}
-            onValueChange={(val) => {
-              if (val) onModelChange(val);
-            }}
-          >
-            <SelectTrigger className="h-8 w-auto gap-1.5 rounded-full border-border/70 bg-muted/40 px-3 text-xs font-medium">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {MODEL_CATALOG.map((model) => {
-                const ready = isProviderReady(model.provider);
-                return (
-                  <SelectItem key={model.id} value={model.id} className="text-xs">
-                    <div className="flex items-center gap-2">
-                      <span>{model.label}</span>
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          ready ? 'bg-emerald-500' : 'bg-muted-foreground/30'
-                        }`}
-                      />
-                    </div>
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <ModelSelector
+            modelId={modelId}
+            onModelChange={onModelChange}
+            isProviderReady={isProviderReady}
+            onOpenVault={onOpenVault}
+          />
 
           {activeModel.supportsReasoning && (
-            <Select
-              value={reasoningEffort}
-              onValueChange={(val) => {
-                if (val) onReasoningChange(val as ReasoningEffort);
-              }}
-            >
-              <SelectTrigger className="h-8 w-auto gap-1.5 rounded-full border-border/70 bg-muted/40 px-2.5 text-xs">
-                <Brain className="h-3.5 w-3.5 text-muted-foreground" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start">
-                <SelectItem value={REASONING_EFFORTS.OFF} className="text-xs">
-                  Reasoning: Off
-                </SelectItem>
-                <SelectItem value={REASONING_EFFORTS.LOW} className="text-xs">
-                  Reasoning: Low
-                </SelectItem>
-                <SelectItem value={REASONING_EFFORTS.MEDIUM} className="text-xs">
-                  Reasoning: Medium
-                </SelectItem>
-                <SelectItem value={REASONING_EFFORTS.HIGH} className="text-xs">
-                  Reasoning: High
-                </SelectItem>
-              </SelectContent>
-            </Select>
+            <ReasoningSelector
+              model={activeModel}
+              reasoningEffort={reasoningEffort}
+              onReasoningChange={onReasoningChange}
+            />
           )}
         </div>
 

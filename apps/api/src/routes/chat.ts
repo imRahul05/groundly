@@ -10,6 +10,7 @@ import {
 import {
   CONFIDENCE_LEVELS,
   chatRequestSchema,
+  getModelById,
   type CitationItem,
   type ConfidenceLevel,
   type TokenUsageMetrics,
@@ -246,15 +247,16 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         writer.write({ type: 'text-delta', id: textId, delta: abstentionText });
         writer.write({ type: 'text-end', id: textId });
 
+        const requestedModel = getModelById(modelId);
         const zeroUsage: TokenUsageMetrics = {
           inputTokens: 0,
           outputTokens: 0,
           reasoningTokens: 0,
           contextChunkTokens: 0,
           totalTokens: 0,
-          contextWindow: 128_000,
+          contextWindow: requestedModel.contextWindow,
           wasAbstained: true,
-          modelId,
+          modelId: requestedModel.id,
         };
 
         writer.write({ type: 'data-usage', data: zeroUsage });
@@ -301,7 +303,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
       pushTrace({
         id: 'generate',
         label: 'Grounded synthesis',
-        detail: `Streaming via ${resolvedModel.modelOption.label} (reasoning: ${reasoningEffort}, key: ${resolvedModel.keySource})…`,
+        detail: `Streaming via ${resolvedModel.modelOption.label} (reasoning: ${resolvedModel.reasoning}, key: ${resolvedModel.keySource})…`,
         status: 'running',
       });
 
@@ -315,6 +317,9 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         `User Question: ${userQuery}`,
       ].join('\n');
 
+      const hasProviderOptions =
+        Object.keys(resolvedModel.providerOptions).length > 0;
+
       const result = streamText({
         model: resolvedModel.model,
         system: GROUNDED_SYSTEM_PROMPT,
@@ -322,8 +327,13 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           ...compactedHistory,
           { role: 'user', content: groundedUserPrompt },
         ],
-        temperature: 0.1,
-        providerOptions: resolvedModel.providerOptions,
+        reasoning: resolvedModel.reasoning,
+        ...(resolvedModel.temperature !== undefined
+          ? { temperature: resolvedModel.temperature }
+          : {}),
+        ...(hasProviderOptions
+          ? { providerOptions: resolvedModel.providerOptions }
+          : {}),
         onFinish: async ({ text, reasoningText, usage }) => {
           const genMs = Date.now() - genStart;
           pushTrace({

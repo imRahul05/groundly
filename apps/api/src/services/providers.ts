@@ -4,10 +4,13 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { embed, embedMany, type LanguageModel } from 'ai';
 import {
   EMBEDDING_DIMENSION,
+  EMBEDDING_MODEL_IDS,
   KEY_PROVIDERS,
   LLM_PROVIDERS,
-  MODEL_CATALOG,
   REASONING_EFFORTS,
+  TEMPERATURE_SUPPORT,
+  getModelById,
+  resolveSupportedReasoningEffort,
   type LlmProvider,
   type ModelOption,
   type ReasoningEffort,
@@ -17,11 +20,32 @@ import {
   type SessionKeyOverrides,
 } from './vault.js';
 
+type ProviderOptionPrimitive = string | number | boolean;
+type ProviderOptionNested = Record<string, ProviderOptionPrimitive>;
+export type ProviderOptionsMap = Record<
+  string,
+  Record<string, ProviderOptionPrimitive | ProviderOptionNested>
+>;
+
 export interface ResolvedLanguageModel {
   model: LanguageModel;
   modelOption: ModelOption;
   keySource: 'session' | 'vault' | 'demo';
-  providerOptions: Record<string, Record<string, string | number | boolean | Record<string, string | number | boolean>>>;
+  /**
+   * Portable Vercel AI SDK v7 top-level `reasoning` level, clamped to what
+   * the selected model actually supports.
+   */
+  reasoning: ReasoningEffort;
+  /**
+   * Deterministic low temperature when supported by the model at the active
+   * reasoning level; undefined on models that disallow sampling parameters.
+   */
+  temperature: number | undefined;
+  /**
+   * Minimal provider-specific metadata (e.g. thought/reasoning summary visibility)
+   * layered cleanly on top of AI SDK v7's portable `reasoning` parameter.
+   */
+  providerOptions: ProviderOptionsMap;
 }
 
 export interface EmbeddingBatchResult {
@@ -31,41 +55,39 @@ export interface EmbeddingBatchResult {
 }
 
 export function findModelOption(modelId: string): ModelOption {
-  const found = MODEL_CATALOG.find((item) => item.id === modelId);
-  if (found) {
-    return found;
-  }
-  return MODEL_CATALOG[0]!;
+  return getModelById(modelId);
 }
 
-function buildReasoningProviderOptions(
+function resolveTemperature(
   modelOption: ModelOption,
-  effort: ReasoningEffort
-): ResolvedLanguageModel['providerOptions'] {
-  if (!modelOption.supportsReasoning || effort === REASONING_EFFORTS.OFF) {
-    if (modelOption.provider === LLM_PROVIDERS.GOOGLE) {
-      return {
-        google: {
-          thinkingConfig: {
-            thinkingBudget: 0,
-            includeThoughts: false,
-          },
-        },
-      };
-    }
+  reasoning: ReasoningEffort
+): number | undefined {
+  if (modelOption.temperatureSupport === TEMPERATURE_SUPPORT.ALWAYS) {
+    return 0.1;
+  }
+  if (
+    modelOption.temperatureSupport === TEMPERATURE_SUPPORT.WHEN_NO_REASONING &&
+    reasoning === REASONING_EFFORTS.OFF
+  ) {
+    return 0.1;
+  }
+  return undefined;
+}
+
+function buildReasoningSummaryOptions(
+  modelOption: ModelOption,
+  reasoning: ReasoningEffort
+): ProviderOptionsMap {
+  if (!modelOption.supportsReasoning || reasoning === REASONING_EFFORTS.OFF) {
     return {};
   }
 
   if (modelOption.provider === LLM_PROVIDERS.GOOGLE) {
-    const budgetMap: Record<Exclude<ReasoningEffort, 'off'>, number> = {
-      low: 1024,
-      medium: 4096,
-      high: 8192,
-    };
+    // AI SDK v7 maps top-level `reasoning` -> `thinkingLevel` automatically
+    // and merges `includeThoughts: true` so thought deltas stream to the UI.
     return {
       google: {
         thinkingConfig: {
-          thinkingBudget: budgetMap[effort],
           includeThoughts: true,
         },
       },
@@ -73,29 +95,15 @@ function buildReasoningProviderOptions(
   }
 
   if (modelOption.provider === LLM_PROVIDERS.OPENAI) {
+    // AI SDK v7 maps top-level `reasoning` -> `reasoningEffort`; request auto summaries.
     return {
       openai: {
-        reasoningEffort: effort,
+        reasoningSummary: 'auto',
       },
     };
   }
 
-  if (modelOption.provider === LLM_PROVIDERS.ANTHROPIC) {
-    const budgetMap: Record<Exclude<ReasoningEffort, 'off'>, number> = {
-      low: 1024,
-      medium: 4096,
-      high: 8192,
-    };
-    return {
-      anthropic: {
-        thinking: {
-          type: 'enabled',
-          budgetTokens: budgetMap[effort],
-        },
-      },
-    };
-  }
-
+  // Anthropic Claude 5.5 handles adaptive thinking + reasoning visibility natively via top-level `reasoning`.
   return {};
 }
 
@@ -105,7 +113,7 @@ export async function resolveLanguageModel(
   reasoningEffort: ReasoningEffort,
   sessionOverrides?: SessionKeyOverrides
 ): Promise<ResolvedLanguageModel> {
-  const modelOption = findModelOption(modelId);
+  const modelOption = getModelById(modelId);
   const resolved = await resolveProviderKey(
     userId,
     modelOption.provider,
@@ -137,11 +145,21 @@ export async function resolveLanguageModel(
     }
   }
 
+  const effectiveReasoning = resolveSupportedReasoningEffort(
+    modelOption,
+    reasoningEffort
+  );
+
   return {
     model,
     modelOption,
     keySource: resolved.source,
-    providerOptions: buildReasoningProviderOptions(modelOption, reasoningEffort),
+    reasoning: effectiveReasoning,
+    temperature: resolveTemperature(modelOption, effectiveReasoning),
+    providerOptions: buildReasoningSummaryOptions(
+      modelOption,
+      effectiveReasoning
+    ),
   };
 }
 
@@ -172,8 +190,8 @@ export async function resolveEmbeddingProvider(
         apiKey: resolved.apiKey,
         modelName:
           candidate === LLM_PROVIDERS.GOOGLE
-            ? 'gemini-embedding-001'
-            : 'text-embedding-3-small',
+            ? EMBEDDING_MODEL_IDS.GOOGLE
+            : EMBEDDING_MODEL_IDS.OPENAI,
       };
     }
   }
@@ -193,7 +211,7 @@ export async function generateEmbeddingsBatch(
     return {
       embeddings: [],
       provider: LLM_PROVIDERS.GOOGLE,
-      modelName: 'gemini-embedding-001',
+      modelName: EMBEDDING_MODEL_IDS.GOOGLE,
     };
   }
 
@@ -211,7 +229,7 @@ export async function generateEmbeddingsBatch(
     if (resolved.provider === LLM_PROVIDERS.GOOGLE) {
       const google = createGoogleGenerativeAI({ apiKey: resolved.apiKey });
       const { embeddings } = await embedMany({
-        model: google.textEmbeddingModel('gemini-embedding-001'),
+        model: google.embeddingModel(EMBEDDING_MODEL_IDS.GOOGLE),
         values: slice,
         providerOptions: {
           google: {
@@ -224,7 +242,7 @@ export async function generateEmbeddingsBatch(
     } else {
       const openai = createOpenAI({ apiKey: resolved.apiKey });
       const { embeddings } = await embedMany({
-        model: openai.textEmbeddingModel('text-embedding-3-small'),
+        model: openai.embeddingModel(EMBEDDING_MODEL_IDS.OPENAI),
         values: slice,
         providerOptions: {
           openai: {
@@ -258,7 +276,7 @@ export async function generateQueryEmbedding(
   if (resolved.provider === LLM_PROVIDERS.GOOGLE) {
     const google = createGoogleGenerativeAI({ apiKey: resolved.apiKey });
     const { embedding } = await embed({
-      model: google.textEmbeddingModel('gemini-embedding-001'),
+      model: google.embeddingModel(EMBEDDING_MODEL_IDS.GOOGLE),
       value: query,
       providerOptions: {
         google: {
@@ -276,7 +294,7 @@ export async function generateQueryEmbedding(
 
   const openai = createOpenAI({ apiKey: resolved.apiKey });
   const { embedding } = await embed({
-    model: openai.textEmbeddingModel('text-embedding-3-small'),
+    model: openai.embeddingModel(EMBEDDING_MODEL_IDS.OPENAI),
     value: query,
     providerOptions: {
       openai: {

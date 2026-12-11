@@ -17,11 +17,15 @@ import {
 import { toast } from 'sonner';
 import {
   CONFIDENCE_LEVELS,
+  DEFAULT_CHAT_MODEL_ID,
+  DEFAULT_REASONING_EFFORT,
   KEY_PROVIDERS,
-  REASONING_EFFORTS,
+  getModelById,
+  resolveSupportedReasoningEffort,
   type AuthUser,
   type CitationItem,
   type ConfidenceLevel,
+  type ModelId,
   type PersistedMessage,
   type ReasoningEffort,
   type TokenUsageMetrics,
@@ -149,9 +153,9 @@ export function WorkspaceShell({
 }: WorkspaceShellProps) {
   const queryClient = useQueryClient();
   const [input, setInput] = useState('');
-  const [modelId, setModelId] = useState('gemini-2.5-flash');
+  const [modelId, setModelId] = useState<ModelId>(DEFAULT_CHAT_MODEL_ID);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
-    REASONING_EFFORTS.LOW
+    DEFAULT_REASONING_EFFORT
   );
   const [activeConversationId, setActiveConversationId] = useState<
     string | null
@@ -249,6 +253,14 @@ export function WorkspaceShell({
         .map((d) => ({ id: d.id, title: d.title })),
     [docs.documents, selectedDocIds]
   );
+
+  function handleModelChange(nextModelId: ModelId) {
+    setModelId(nextModelId);
+    const nextModel = getModelById(nextModelId);
+    setReasoningEffort((prev) =>
+      resolveSupportedReasoningEffort(nextModel, prev)
+    );
+  }
 
   function handleToggleSelectDocument(docId: string) {
     setSelectedDocIds((prev) =>
@@ -633,10 +645,11 @@ export function WorkspaceShell({
                 onStop={() => chat.stop()}
                 isStreaming={isStreaming}
                 modelId={modelId}
-                onModelChange={setModelId}
+                onModelChange={handleModelChange}
                 reasoningEffort={reasoningEffort}
                 onReasoningChange={setReasoningEffort}
                 isProviderReady={vault.isProviderReady}
+                onOpenVault={() => setIsVaultOpen(true)}
                 scopedDocumentTitles={scopedDocumentTitles}
                 onRemoveScopedDoc={handleToggleSelectDocument}
                 isRecording={voice.isRecording}

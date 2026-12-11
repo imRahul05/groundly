@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { KEY_PROVIDERS } from '@verilens/shared';
+import { KEY_PROVIDERS, STT_MODEL_IDS } from '@verilens/shared';
 import {
   resolveProviderKey,
   type SessionKeyOverrides,
@@ -51,8 +51,7 @@ export async function transcribeWithDeepgram(
     );
   }
 
-  const endpoint =
-    'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true';
+  const endpoint = `https://api.deepgram.com/v1/listen?model=${STT_MODEL_IDS.DEEPGRAM}&smart_format=true&punctuate=true`;
 
   const response = await fetch(endpoint, {
     method: 'POST',
