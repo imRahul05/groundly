@@ -3,7 +3,7 @@ import {
   CHUNK_TYPES,
   CONFIDENCE_LEVELS,
   type CitationItem,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import {
   applyTokenBudget,
   buildLexicalTsQuery,

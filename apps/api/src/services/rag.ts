@@ -10,7 +10,7 @@ import {
   type CitationVerification,
   type ConfidenceLevel,
   type LlmProvider,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { withTenantDb } from '../db/client.js';
 import { estimateTokenCount } from './chunker.js';
 import { generateQueryEmbedding } from './providers.js';

@@ -1,7 +1,8 @@
 import { createNeonAuth } from '@neondatabase/auth/next/server';
 
+// Local development only. Production refuses to run with it (see below).
 const FALLBACK_DEV_SECRET =
-  'verilens-neon-auth-dev-cookie-secret-please-replace-32-chars';
+  'groundly-neon-auth-dev-cookie-secret-please-replace-32-chars';
 
 export function isNeonAuthConfigured(): boolean {
   return Boolean(process.env.NEON_AUTH_BASE_URL?.trim());
@@ -13,8 +14,15 @@ export function getNeonAuthServer() {
     return null;
   }
 
-  const secret =
-    process.env.NEON_AUTH_COOKIE_SECRET?.trim() || FALLBACK_DEV_SECRET;
+  const configuredSecret = process.env.NEON_AUTH_COOKIE_SECRET?.trim();
+  if (!configuredSecret && process.env.NODE_ENV === 'production') {
+    // The fallback is public in the repository; signing session cookies with
+    // it in production would let anyone forge them.
+    throw new Error(
+      'NEON_AUTH_COOKIE_SECRET must be set in production (openssl rand -base64 32).'
+    );
+  }
+  const secret = configuredSecret || FALLBACK_DEV_SECRET;
 
   return createNeonAuth({
     baseUrl,

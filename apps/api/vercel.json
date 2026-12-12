@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
-  "buildCommand": "cd ../.. && pnpm --filter @verilens/shared build && pnpm --filter @verilens/api build",
+  "buildCommand": "cd ../.. && pnpm --filter @groundly/shared build && pnpm --filter @groundly/api build",
   "outputDirectory": "public",
   "functions": {
     "api/index.js": {

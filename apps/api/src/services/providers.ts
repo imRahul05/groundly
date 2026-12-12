@@ -15,11 +15,12 @@ import {
   type LlmProvider,
   type ModelOption,
   type ReasoningEffort,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import {
   resolveProviderKey,
   type SessionKeyOverrides,
 } from './vault.js';
+import { UserFacingError } from '../lib/errors.js';
 
 type ProviderOptionPrimitive = string | number | boolean;
 type ProviderOptionNested = Record<string, ProviderOptionPrimitive>;
@@ -122,7 +123,7 @@ export async function resolveLanguageModel(
   );
 
   if (!resolved) {
-    throw new Error(
+    throw new UserFacingError(
       `No API key configured for ${modelOption.provider}. Open API Key Vault to add your key (or switch to a model with an active key).`
     );
   }
@@ -351,7 +352,7 @@ export async function resolveEmbeddingProvider(
 
     const providerLabel =
       preferredProvider === LLM_PROVIDERS.GOOGLE ? 'Google Gemini' : 'OpenAI';
-    throw new Error(
+    throw new UserFacingError(
       `Your workspace documents are indexed with ${providerLabel} embeddings. Add your ${providerLabel} API key or delete existing documents to switch embedding providers.`
     );
   }
@@ -381,7 +382,7 @@ export async function resolveEmbeddingProvider(
     }
   }
 
-  throw new Error(
+  throw new UserFacingError(
     `No embedding API key configured. Add a Google Gemini (free tier) or OpenAI key in the API Key Vault.`
   );
 }

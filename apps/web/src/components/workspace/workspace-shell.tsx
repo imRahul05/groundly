@@ -2,29 +2,23 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport, type UIMessage } from 'ai';
+import { DefaultChatTransport } from 'ai';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle,
-  BookOpen,
-  ChevronDown,
   FileText,
   HelpCircle,
   KeyRound,
   Loader2,
   LogOut,
   Menu,
-  RefreshCw,
   RotateCcw,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  CONFIDENCE_LEVELS,
   DEFAULT_CHAT_MODEL_ID,
   DEFAULT_REASONING_EFFORT,
   KEY_PROVIDERS,
@@ -32,35 +26,29 @@ import {
   resolveSupportedReasoningEffort,
   type AuthUser,
   type CitationItem,
-  type CitationVerification,
-  type ConfidenceLevel,
-  type MessageIdsPayload,
   type ModelId,
-  type PersistedMessage,
   type ReasoningEffort,
   type TokenUsageMetrics,
-  type TraceStep,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
-import { TracePanel } from '@/components/ai-elements/trace';
-import { ReasoningBlock } from '@/components/ai-elements/reasoning';
-import { CitedMarkdown } from '@/components/ai-elements/inline-citation';
 import { SuggestionsBar } from '@/components/ai-elements/suggestions';
-import { CheckpointDivider } from '@/components/ai-elements/checkpoint';
-import {
-  CopyActionButton,
-  MessageAction,
-  MessageActions,
-} from '@/components/ai-elements/message-actions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import { DocumentSidebar } from '@/components/documents/document-sidebar';
 import { SourceDrawer } from '@/components/documents/source-drawer';
 import { WelcomeOnboardingDialog } from '@/components/workspace/welcome-onboarding-dialog';
+import { ChatMessageItem } from '@/components/workspace/chat-message-item';
+import {
+  extractConversationDocumentIds,
+  extractMessageView,
+  formatCompactQuota,
+  mapPersistedToUiMessages,
+  type GroundlyUIMessage,
+} from '@/components/workspace/chat-message-view';
 import { KEYS_QUERY_KEY, useKeys } from '@/hooks/use-keys';
 import { useDocuments } from '@/hooks/use-documents';
 import {
@@ -71,43 +59,15 @@ import { useVoiceInput } from '@/hooks/use-voice-input';
 import { buildSessionKeyHeaders } from '@/lib/session-keys';
 import { getNeonAuthBearerToken } from '@/lib/auth/client';
 
-export type VeriLensUIMessage = UIMessage<
-  never,
-  {
-    conversation: { id: string; title: string };
-    trace: TraceStep;
-    citations: { items: CitationItem[]; confidence: ConfidenceLevel };
-    usage: TokenUsageMetrics;
-    verification: CitationVerification;
-    messageIds: MessageIdsPayload;
-  }
->;
-
 interface WorkspaceShellProps {
   user: AuthUser;
   onLogout: () => Promise<void>;
   onDeleteAccount: () => Promise<void>;
 }
 
-interface ExtractedMessageView {
-  text: string;
-  reasoning: string;
-  trace: TraceStep[];
-  citations: CitationItem[];
-  confidence: ConfidenceLevel | null;
-  usage: TokenUsageMetrics | null;
-  verification: CitationVerification | null;
-  persistedAssistantId: string | null;
-}
-
 interface FailedTurnState {
   prompt: string;
   errorMessage: string;
-}
-
-interface VerificationNotice {
-  label: string;
-  title: string;
 }
 
 function getOnboardingStorageKey(userId: string): string {
@@ -134,143 +94,6 @@ function markOnboardingSeen(userId: string): void {
   } catch {
     // Ignore storage quota / private mode failures
   }
-}
-
-function formatCompactQuota(value: number): string {
-  if (value >= 1000) {
-    const thousands = value / 1000;
-    const formatted =
-      thousands >= 10 || Number.isInteger(thousands)
-        ? Math.round(thousands).toString()
-        : thousands.toFixed(1);
-    return `${formatted}k`;
-  }
-  return value.toLocaleString();
-}
-
-function getVerificationNotice(
-  verification: CitationVerification | null
-): VerificationNotice | null {
-  if (!verification || verification.wasSelfAbstained) {
-    return null;
-  }
-
-  const details: string[] = [];
-  if (verification.invalidIndices.length > 0) {
-    details.push(
-      `Invalid citation reference(s): [${verification.invalidIndices.join(', ')}]`
-    );
-  }
-  if (verification.unverifiedNumbers.length > 0) {
-    const sample = verification.unverifiedNumbers.slice(0, 5).join(', ');
-    details.push(`Unverified figure(s): ${sample}`);
-  }
-  if (verification.hasUncitedFactualClaims) {
-    details.push('Contains factual statement(s) without inline citations');
-  }
-
-  if (details.length === 0) {
-    return null;
-  }
-
-  const label =
-    verification.invalidIndices.length > 0
-      ? 'Invalid citation'
-      : verification.unverifiedNumbers.length > 0
-        ? 'Verify figures'
-        : 'Uncited claim detected';
-
-  return {
-    label,
-    title: details.join(' · '),
-  };
-}
-
-function extractMessageView(msg: VeriLensUIMessage): ExtractedMessageView {
-  let text = '';
-  let reasoning = '';
-  const traceMap = new Map<string, TraceStep>();
-  let citations: CitationItem[] = [];
-  let confidence: ConfidenceLevel | null = null;
-  let usage: TokenUsageMetrics | null = null;
-  let verification: CitationVerification | null = null;
-  let persistedAssistantId: string | null = null;
-
-  for (const part of msg.parts) {
-    if (part.type === 'text') {
-      text += part.text;
-    } else if (part.type === 'reasoning') {
-      reasoning += part.text;
-    } else if (part.type === 'data-trace') {
-      traceMap.set(part.data.id, part.data);
-    } else if (part.type === 'data-citations') {
-      citations = part.data.items;
-      confidence = part.data.confidence;
-    } else if (part.type === 'data-usage') {
-      usage = part.data;
-    } else if (part.type === 'data-verification') {
-      verification = part.data;
-    } else if (part.type === 'data-messageIds') {
-      persistedAssistantId = part.data.assistantMessageId;
-    }
-  }
-
-  return {
-    text,
-    reasoning,
-    trace: Array.from(traceMap.values()),
-    citations,
-    confidence,
-    usage,
-    verification,
-    persistedAssistantId,
-  };
-}
-
-function extractConversationDocumentIds(
-  persisted: PersistedMessage[]
-): string[] {
-  const seen = new Set<string>();
-  for (const msg of persisted) {
-    for (const citation of msg.citations) {
-      if (citation.documentId) {
-        seen.add(citation.documentId);
-      }
-    }
-  }
-  return Array.from(seen);
-}
-
-function mapPersistedToUiMessages(
-  persisted: PersistedMessage[]
-): VeriLensUIMessage[] {
-  return persisted.map((m) => {
-    const parts: VeriLensUIMessage['parts'] = [];
-    for (const step of m.trace) {
-      parts.push({ type: 'data-trace', data: step });
-    }
-    if (m.citations.length > 0 || m.confidence) {
-      parts.push({
-        type: 'data-citations',
-        data: {
-          items: m.citations,
-          confidence: m.confidence ?? CONFIDENCE_LEVELS.MEDIUM,
-        },
-      });
-    }
-    if (m.reasoning) {
-      parts.push({ type: 'reasoning', text: m.reasoning });
-    }
-    parts.push({ type: 'text', text: m.content });
-    if (m.usage) {
-      parts.push({ type: 'data-usage', data: m.usage });
-    }
-    return {
-      id: m.id,
-      role: m.role,
-      parts,
-    };
-  });
 }
 
 export function WorkspaceShell({
@@ -321,6 +144,27 @@ export function WorkspaceShell({
       new DefaultChatTransport({
         api: '/api/chat',
         credentials: 'include',
+        // The server loads earlier turns from the database, so only the
+        // newest user turn is sent. Keeps requests small in long chats.
+        prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => {
+          let lastUserIndex = -1;
+          for (let i = messages.length - 1; i >= 0; i--) {
+            if (messages[i]?.role === 'user') {
+              lastUserIndex = i;
+              break;
+            }
+          }
+          return {
+            body: {
+              ...body,
+              id,
+              messages:
+                lastUserIndex >= 0 ? messages.slice(lastUserIndex) : messages,
+              trigger,
+              messageId,
+            },
+          };
+        },
         headers: async () => {
           const bearer = await getNeonAuthBearerToken();
           return {
@@ -332,7 +176,7 @@ export function WorkspaceShell({
     []
   );
 
-  const chat = useChat<VeriLensUIMessage>({
+  const chat = useChat<GroundlyUIMessage>({
     transport,
     onData: (dataPart) => {
       if (dataPart.type === 'data-conversation') {
@@ -1004,262 +848,25 @@ export function WorkspaceShell({
                   )}
                 </div>
               ) : (
-                chat.messages.map((msg, index) => {
-                  const view = extractMessageView(msg);
-                  const isLastMessage = index === chat.messages.length - 1;
-                  const isAssistant = msg.role === 'assistant';
-                  const isAbstained =
-                    view.confidence === CONFIDENCE_LEVELS.ABSTAINED ||
-                    Boolean(view.verification?.wasSelfAbstained);
-                  const verificationNotice = getVerificationNotice(
-                    view.verification
-                  );
-                  const citedSources = view.verification
-                    ? view.citations.filter((c) =>
-                        view.verification?.citedIndices.includes(c.index)
-                      )
-                    : view.citations;
-                  const uncitedSources = view.verification
-                    ? view.citations.filter(
-                        (c) =>
-                          !view.verification?.citedIndices.includes(c.index)
-                      )
-                    : [];
-                  const isCitationsExpanded = expandedCitationsIds.includes(
-                    msg.id
-                  );
-                  const isUncitedExpanded = expandedUncitedIds.includes(msg.id);
-                  const checkpointTargetId =
-                    view.persistedAssistantId ?? msg.id;
-
-                  return (
-                    <div key={msg.id} className="space-y-3">
-                      {msg.role === 'user' ? (
-                        <div className="group flex items-center justify-end gap-1.5">
-                          <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                            <CopyActionButton
-                              text={view.text}
-                              tooltip="Copy prompt"
-                              className="h-7 w-7 px-0"
-                            />
-                          </div>
-                          <div className="max-w-[85%] rounded-2xl bg-foreground px-4 py-2.5 font-prose text-[14.5px] leading-relaxed text-background">
-                            {view.text}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-2.5">
-                          <TracePanel
-                            steps={view.trace}
-                            isStreaming={isStreaming && isLastMessage}
-                          />
-
-                          <ReasoningBlock
-                            reasoning={view.reasoning}
-                            isStreaming={
-                              isStreaming &&
-                              isLastMessage &&
-                              view.text.length === 0
-                            }
-                          />
-
-                          <div className="rounded-2xl border border-border/75 bg-card px-5 py-4.5 sm:px-6 sm:py-5 shadow-2xs space-y-4">
-                            <CitedMarkdown
-                              content={
-                                view.text ||
-                                (isStreaming && isLastMessage ? '…' : '')
-                              }
-                              citations={view.citations}
-                              onSelectCitation={setActiveCitation}
-                            />
-
-                            {(view.citations.length > 0 ||
-                              isAbstained ||
-                              verificationNotice !== null) && (
-                              <div className="space-y-2.5 border-t border-border/60 pt-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    {isAbstained ? (
-                                      <Badge
-                                        variant="outline"
-                                        className="gap-1 border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-400"
-                                      >
-                                        <ShieldAlert className="h-3 w-3" />
-                                        Abstained — insufficient source evidence
-                                      </Badge>
-                                    ) : (
-                                      (citedSources.length > 0 ||
-                                        uncitedSources.length > 0) && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleToggleCitations(msg.id)
-                                          }
-                                          aria-expanded={isCitationsExpanded}
-                                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 font-mono text-[10.5px] font-medium text-foreground/85 transition-colors hover:border-foreground/35 hover:bg-muted"
-                                        >
-                                          <FileText className="h-3 w-3 text-muted-foreground" />
-                                          <span>
-                                            {citedSources.length > 0
-                                              ? `${citedSources.length} ${
-                                                  citedSources.length === 1
-                                                    ? 'citation'
-                                                    : 'citations'
-                                                }`
-                                              : `${uncitedSources.length} retrieved`}
-                                          </span>
-                                          <ChevronDown
-                                            className={`h-3 w-3 text-muted-foreground transition-transform duration-200 ${
-                                              isCitationsExpanded
-                                                ? 'rotate-180'
-                                                : 'rotate-0'
-                                            }`}
-                                          />
-                                        </button>
-                                      )
-                                    )}
-                                  </div>
-
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    {verificationNotice && (
-                                      <Badge
-                                        variant="outline"
-                                        title={verificationNotice.title}
-                                        className="gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-400"
-                                      >
-                                        <AlertTriangle className="h-3 w-3" />
-                                        {verificationNotice.label}
-                                      </Badge>
-                                    )}
-
-                                    {view.confidence && !isAbstained && (
-                                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
-                                        <ShieldCheck className="h-3 w-3" />
-                                        {view.confidence} grounding
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {!isAbstained && isCitationsExpanded && (
-                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                    {citedSources.map((c) => (
-                                      <button
-                                        key={c.chunkId}
-                                        type="button"
-                                        onClick={() => setActiveCitation(c)}
-                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
-                                      >
-                                        <span className="font-semibold">
-                                          [{c.index}]
-                                        </span>
-                                        <span className="max-w-36 truncate">
-                                          {c.documentTitle}
-                                        </span>
-                                        <span className="text-muted-foreground">
-                                          v{c.versionNumber}·p.{c.pageNumber}
-                                        </span>
-                                      </button>
-                                    ))}
-
-                                    {uncitedSources.length > 0 && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleToggleUncited(msg.id)
-                                        }
-                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-                                        title="Retrieved context passages not explicitly cited in this answer"
-                                      >
-                                        {isUncitedExpanded
-                                          ? 'Hide retrieved'
-                                          : `+${uncitedSources.length} retrieved`}
-                                      </button>
-                                    )}
-
-                                    {isUncitedExpanded &&
-                                      uncitedSources.map((c) => (
-                                        <button
-                                          key={c.chunkId}
-                                          type="button"
-                                          onClick={() => setActiveCitation(c)}
-                                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/20 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-                                        >
-                                          <span>[{c.index}]</span>
-                                          <span className="max-w-36 truncate">
-                                            {c.documentTitle}
-                                          </span>
-                                          <span>
-                                            v{c.versionNumber}·p.{c.pageNumber}
-                                          </span>
-                                        </button>
-                                      ))}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-
-                          {!(isStreaming && isLastMessage) &&
-                            view.text.trim().length > 0 && (
-                              <MessageActions className="px-1">
-                                <CopyActionButton
-                                  text={view.text}
-                                  tooltip="Copy answer"
-                                  showLabel
-                                />
-
-                                <MessageAction
-                                  label="Regenerate response"
-                                  tooltip="Regenerate response"
-                                  onClick={() =>
-                                    void handleRegenerateMessage(index)
-                                  }
-                                  disabled={
-                                    isStreaming ||
-                                    convs.rewindMutation.isPending
-                                  }
-                                >
-                                  <RefreshCw className="h-3.5 w-3.5" />
-                                  <span>Regenerate</span>
-                                </MessageAction>
-
-                                {citedSources.length > 0 && (
-                                  <MessageAction
-                                    label="Inspect cited sources"
-                                    tooltip="Open cited source passage"
-                                    onClick={() => {
-                                      const firstSource = citedSources[0];
-                                      if (firstSource) {
-                                        setActiveCitation(firstSource);
-                                      }
-                                    }}
-                                  >
-                                    <BookOpen className="h-3.5 w-3.5" />
-                                    <span>Inspect sources</span>
-                                  </MessageAction>
-                                )}
-                              </MessageActions>
-                            )}
-
-                          {isAssistant &&
-                            !isLastMessage &&
-                            !isStreaming && (
-                              <CheckpointDivider
-                                onRestore={() =>
-                                  void handleRestoreCheckpoint(
-                                    checkpointTargetId,
-                                    msg.id
-                                  )
-                                }
-                                isRestoring={convs.rewindMutation.isPending}
-                              />
-                            )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
+                chat.messages.map((msg, index) => (
+                  <ChatMessageItem
+                    key={msg.id}
+                    msg={msg}
+                    index={index}
+                    messageCount={chat.messages.length}
+                    isStreaming={isStreaming}
+                    isCitationsExpanded={expandedCitationsIds.includes(msg.id)}
+                    isUncitedExpanded={expandedUncitedIds.includes(msg.id)}
+                    isRewindPending={convs.rewindMutation.isPending}
+                    onToggleCitations={handleToggleCitations}
+                    onToggleUncited={handleToggleUncited}
+                    onSelectCitation={setActiveCitation}
+                    onRegenerate={(i) => void handleRegenerateMessage(i)}
+                    onRestoreCheckpoint={(targetId, uiId) =>
+                      void handleRestoreCheckpoint(targetId, uiId)
+                    }
+                  />
+                ))
               )}
               <div ref={bottomRef} />
             </div>

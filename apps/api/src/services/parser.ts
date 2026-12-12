@@ -4,7 +4,7 @@ import { fileTypeFromBuffer } from 'file-type';
 import mammoth from 'mammoth';
 import { extractText, getDocumentProxy } from 'unpdf';
 import LlamaCloud from '@llamaindex/llama-cloud';
-import { KEY_PROVIDERS } from '@verilens/shared';
+import { KEY_PROVIDERS } from '@groundly/shared';
 import {
   resolveProviderKey,
   type SessionKeyOverrides,
@@ -220,7 +220,7 @@ export function htmlToMarkdown(html: string): string {
       }
       const tokenIndex = tablePlaceholders.length;
       tablePlaceholders.push(mdTable);
-      return `\n\n__VERILENS_TABLE_${tokenIndex}__\n\n`;
+      return `\n\n__GROUNDLY_TABLE_${tokenIndex}__\n\n`;
     }
   );
 
@@ -288,7 +288,7 @@ export function htmlToMarkdown(html: string): string {
   text = decodeHtmlEntities(text);
 
   tablePlaceholders.forEach((mdTable, idx) => {
-    text = text.replace(`__VERILENS_TABLE_${idx}__`, mdTable);
+    text = text.replace(`__GROUNDLY_TABLE_${idx}__`, mdTable);
   });
 
   return text
@@ -471,7 +471,7 @@ export async function submitLlamaParseWebhookJob(params: {
           webhook_signing_secret: webhookSigningSecret,
           webhook_output_format: 'json',
           webhook_headers: {
-            'x-verilens-webhook-token': webhookToken,
+            'x-groundly-webhook-token': webhookToken,
           },
         },
       ],

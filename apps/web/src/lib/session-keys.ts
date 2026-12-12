@@ -1,4 +1,4 @@
-import type { KeyProvider } from '@verilens/shared';
+import type { KeyProvider } from '@groundly/shared';
 
 type SessionKeyMap = Partial<Record<KeyProvider, string>>;
 export type SessionKeyFlags = Partial<Record<KeyProvider, boolean>>;

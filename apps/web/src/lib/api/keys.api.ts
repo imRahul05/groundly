@@ -6,7 +6,7 @@ import {
   type KeyStatusResponse,
   type TestKeyResponse,
   type UpsertKeyInput,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { httpRequest } from './http';
 
 const upsertResponseSchema = z.object({

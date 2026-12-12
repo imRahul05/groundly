@@ -9,7 +9,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { ALLOWED_EXTENSIONS } from '@verilens/shared';
+import { ALLOWED_EXTENSIONS } from '@groundly/shared';
 import { env, isNeonStorageEnabled } from '../config/env.js';
 
 const PRESIGN_EXPIRY_SECONDS = 600; // 10 minutes
@@ -202,7 +202,7 @@ export async function withTempFile<T>(
 ): Promise<T> {
   const tempPath = path.join(
     os.tmpdir(),
-    `verilens-${crypto.randomUUID()}${ext}`
+    `groundly-${crypto.randomUUID()}${ext}`
   );
   await fs.writeFile(tempPath, buffer);
   try {

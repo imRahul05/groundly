@@ -6,6 +6,6 @@ export default defineConfig({
   out: './drizzle',
   dialect: 'postgresql',
   dbCredentials: {
-    url: process.env.DATABASE_URL ?? 'postgresql://verilens:verilens_dev@localhost:5432/verilens',
+    url: process.env.DATABASE_URL ?? 'postgresql://groundly:groundly_dev@localhost:5432/groundly',
   },
 });

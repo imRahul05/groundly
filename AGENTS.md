@@ -12,7 +12,7 @@ Groundly is a privacy-first, multi-tenant, citation-grounded RAG workspace built
 3. **True Hard Deletion:** Deleting a document, version, API key, conversation, or account runs a real SQL `DELETE` (`ON DELETE CASCADE`) plus physical S3/disk unlink. No soft deletes, no orphaned vectors.
 4. **Grounded Abstention & Injection Defense:** Never answer from model parametric memory. Wrap retrieved passages in per-request nonce `<untrusted_document_chunk nonce="...">` XML delimiters, treat document text strictly as untrusted data, and short-circuit zero-match queries before calling the LLM.
 5. **Zero Secret Leaks:** Encrypt persisted BYOK API keys with AES-256-GCM. Never log raw API keys, tokens, or decrypted values, and never return decrypted keys to the client.
-6. **Strict TypeScript:** No `any`, no `unknown` in application code, no `enum` (use `as const` maps). Validate every external/API boundary with Zod schemas from `@verilens/shared`.
+6. **Strict TypeScript:** No `any`, no `unknown` in application code, no `enum` (use `as const` maps). Validate every external/API boundary with Zod schemas from `@groundly/shared`.
 7. **Frontend State & API Hygiene:** Route all HTTP calls through `apps/web/src/lib/api/http.ts` and manage server state with TanStack Query hooks in `apps/web/src/hooks/` (for caching & in-flight deduplication). Never call raw `fetch` inside React components.
 8. **SDK & UI Conventions:**
    - `@llamaindex/llama-cloud` `PollingOptions` (`pollingInterval`, `maxInterval`, `timeout`) uses **seconds**, not milliseconds; `parsing.create()` may return cached `status: 'COMPLETED'` immediately without firing a webhook.
@@ -29,7 +29,7 @@ Groundly is a privacy-first, multi-tenant, citation-grounded RAG workspace built
 ```bash
 pnpm dev     # Run Express API (:4000) and Next.js Web (:3000) in parallel
 pnpm db:push # Apply Drizzle schema, pgvector HNSW/GIN indexes, and RLS policies
-pnpm lint    # Typecheck @verilens/shared + @verilens/api, ESLint @verilens/web
+pnpm lint    # Typecheck @groundly/shared + @groundly/api, ESLint @groundly/web
 pnpm test    # Run Vitest unit + live Neon RLS integration suite
 pnpm build   # Full production build of shared, API, and web
 ```

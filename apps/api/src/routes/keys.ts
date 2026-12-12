@@ -8,7 +8,7 @@ import {
   upsertKeySchema,
   type KeyStatusItem,
   type LlmProvider,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { env } from '../config/env.js';
 import { withTenantDb } from '../db/client.js';
 import { documentVersions, userApiKeys, users } from '../db/schema.js';

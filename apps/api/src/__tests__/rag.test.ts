@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_TYPES, CONFIDENCE_LEVELS } from '@verilens/shared';
+import { CHUNK_TYPES, CONFIDENCE_LEVELS } from '@groundly/shared';
 import {
   applyTokenBudget,
   buildSandboxedContext,

@@ -1,7 +1,7 @@
 'use client';
 
 import { useId } from 'react';
-import { LLM_PROVIDERS, type LlmProvider } from '@verilens/shared';
+import { LLM_PROVIDERS, type LlmProvider } from '@groundly/shared';
 
 interface ProviderLogoProps {
   provider: LlmProvider;

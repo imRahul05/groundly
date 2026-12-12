@@ -4,7 +4,7 @@ import {
   persistedMessageSchema,
   type ConversationSummary,
   type PersistedMessage,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { httpRequest } from './http';
 
 const conversationsListSchema = z.object({

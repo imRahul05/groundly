@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { LLM_PROVIDERS } from '@verilens/shared';
+import { LLM_PROVIDERS } from '@groundly/shared';
 import { isPublicHttpsUrl } from '../config/env.js';
 import { parseLlamaWebhookPayload } from '../routes/webhooks.js';
 import {
@@ -76,8 +76,8 @@ describe('LlamaParse Webhook Security & Routing', () => {
 
   describe('isPublicHttpsUrl & shouldUseLlamaParseWebhook', () => {
     it('only allows public HTTPS endpoints and rejects localhost / private hosts', () => {
-      expect(isPublicHttpsUrl('https://verilens-api-mu.vercel.app')).toBe(true);
-      expect(isPublicHttpsUrl('http://verilens-api-mu.vercel.app')).toBe(false);
+      expect(isPublicHttpsUrl('https://groundly-api.example.com')).toBe(true);
+      expect(isPublicHttpsUrl('http://groundly-api.example.com')).toBe(false);
       expect(isPublicHttpsUrl('http://localhost:3001')).toBe(false);
       expect(isPublicHttpsUrl('https://localhost:3001')).toBe(false);
       expect(isPublicHttpsUrl('https://127.0.0.1:4000')).toBe(false);
@@ -88,7 +88,7 @@ describe('LlamaParse Webhook Security & Routing', () => {
       expect(
         shouldUseLlamaParseWebhook({
           ext: '.pdf',
-          webhookUrl: 'https://verilens-api-mu.vercel.app/api/webhooks/llamaparse',
+          webhookUrl: 'https://groundly-api.example.com/api/webhooks/llamaparse',
           llamaKeySource: 'demo',
           hasSessionOverrides: false,
         })
@@ -97,7 +97,7 @@ describe('LlamaParse Webhook Security & Routing', () => {
       expect(
         shouldUseLlamaParseWebhook({
           ext: '.docx',
-          webhookUrl: 'https://verilens-api-mu.vercel.app/api/webhooks/llamaparse',
+          webhookUrl: 'https://groundly-api.example.com/api/webhooks/llamaparse',
           llamaKeySource: 'vault',
           hasSessionOverrides: false,
         })
@@ -117,7 +117,7 @@ describe('LlamaParse Webhook Security & Routing', () => {
       expect(
         shouldUseLlamaParseWebhook({
           ext: '.pdf',
-          webhookUrl: 'https://verilens-api-mu.vercel.app/api/webhooks/llamaparse',
+          webhookUrl: 'https://groundly-api.example.com/api/webhooks/llamaparse',
           llamaKeySource: 'demo',
           hasSessionOverrides: true,
         })
@@ -127,7 +127,7 @@ describe('LlamaParse Webhook Security & Routing', () => {
       expect(
         shouldUseLlamaParseWebhook({
           ext: '.md',
-          webhookUrl: 'https://verilens-api-mu.vercel.app/api/webhooks/llamaparse',
+          webhookUrl: 'https://groundly-api.example.com/api/webhooks/llamaparse',
           llamaKeySource: 'demo',
           hasSessionOverrides: false,
         })

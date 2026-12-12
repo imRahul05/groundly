@@ -21,7 +21,7 @@ import {
   type ModelOption,
   type ModelTier,
   type ReasoningEffort,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { ProviderLogo } from './provider-logo';
 
 interface ModelSelectorProps {

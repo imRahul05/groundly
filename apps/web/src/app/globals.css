@@ -134,7 +134,7 @@
   }
 }
 
-@keyframes verilens-scan {
+@keyframes groundly-scan {
   0% {
     transform: translateY(-100%);
     opacity: 0;
@@ -151,7 +151,7 @@
   }
 }
 
-@keyframes verilens-fade-in {
+@keyframes groundly-fade-in {
   0% {
     opacity: 0;
     transform: translateY(6px);
@@ -162,12 +162,12 @@
   }
 }
 
-.animate-verilens-scan {
-  animation: verilens-scan 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+.animate-groundly-scan {
+  animation: groundly-scan 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.animate-verilens-fade {
-  animation: verilens-fade-in 0.35s ease-out both;
+.animate-groundly-fade {
+  animation: groundly-fade-in 0.35s ease-out both;
 }
 
 /* Directional Theme Wipe via View Transitions API:
@@ -214,8 +214,8 @@ html[data-theme-transition="to-light"]::view-transition-new(root) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-verilens-scan,
-  .animate-verilens-fade {
+  .animate-groundly-scan,
+  .animate-groundly-fade {
     animation: none;
   }
 

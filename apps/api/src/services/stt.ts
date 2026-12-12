@@ -3,7 +3,7 @@ import {
   KEY_PROVIDERS,
   STT_MODEL_IDS,
   type SttTokenResponse,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import {
   resolveProviderKey,
   type SessionKeyOverrides,

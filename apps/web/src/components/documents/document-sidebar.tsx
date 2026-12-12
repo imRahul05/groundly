@@ -23,7 +23,7 @@ import {
   DOCUMENT_STATUSES,
   type ConversationSummary,
   type DocumentItem,
-} from '@verilens/shared';
+} from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';

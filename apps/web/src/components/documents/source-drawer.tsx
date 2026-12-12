@@ -3,7 +3,7 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FileText, Info, Layers, MapPin, Table2 } from 'lucide-react';
-import { CHUNK_TYPES, type CitationItem } from '@verilens/shared';
+import { CHUNK_TYPES, type CitationItem } from '@groundly/shared';
 import {
   Sheet,
   SheetContent,

@@ -70,7 +70,10 @@ webhooksRouter.post(
     try {
       const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       const signatureHeader = req.header('lc-signature');
-      const tokenHeader = req.header('x-verilens-webhook-token');
+      // Jobs started before the rename still send the legacy header name.
+      const tokenHeader =
+        req.header('x-groundly-webhook-token') ??
+        req.header('x-verilens-webhook-token');
 
       const isSignatureValid = verifyLlamaCloudSignature(
         rawBody,

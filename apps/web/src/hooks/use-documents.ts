@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DOCUMENT_STATUSES, type DocumentItem } from '@verilens/shared';
+import { DOCUMENT_STATUSES, type DocumentItem } from '@groundly/shared';
 import { KEYS_QUERY_KEY } from '@/hooks/use-keys';
 import {
   activateDocumentVersion,

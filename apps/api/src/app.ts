@@ -1,10 +1,8 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import { env } from './config/env.js';
-import { authRouter } from './routes/auth.js';
 import { accountRouter } from './routes/account.js';
 import { keysRouter } from './routes/keys.js';
 import { documentsRouter } from './routes/documents.js';
@@ -24,7 +22,6 @@ export function createApp(): express.Express {
       credentials: true,
     })
   );
-  app.use(cookieParser());
 
   // Mount signed external webhooks BEFORE express.json() so HMAC verification
   // receives exact raw body bytes and uses a high-throughput webhook limiter.
@@ -49,12 +46,11 @@ export function createApp(): express.Express {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
-      service: 'verilens-api',
+      service: 'groundly-api',
       timestamp: new Date().toISOString(),
     });
   });
 
-  app.use('/api/auth', authRouter);
   app.use('/api/account', accountRouter);
   app.use('/api/keys', keysRouter);
   app.use('/api/documents', documentsRouter);

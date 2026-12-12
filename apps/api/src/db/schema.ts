@@ -16,7 +16,7 @@ import {
   type CitationItem,
   type TokenUsageMetrics,
   type TraceStep,
-} from '@verilens/shared';
+} from '@groundly/shared';
 
 const tsvector = customType<{ data: string }>({
   dataType() {
