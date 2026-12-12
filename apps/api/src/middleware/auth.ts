@@ -2,7 +2,10 @@ import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
-import { isNeonAuthEnabled } from '../config/env.js';
+import {
+  isLocalDockerSandboxEnabled,
+  isNeonAuthEnabled,
+} from '../config/env.js';
 import {
   NEON_MANAGED_PASSWORD_MARKER,
   verifySessionToken,
@@ -116,11 +119,46 @@ async function ensureNeonUserRecord(session: SessionPayload): Promise<string> {
   return session.userId;
 }
 
+const LOCAL_SANDBOX_USER: SessionPayload = {
+  userId: '00000000-0000-4000-8000-000000000001',
+  email: 'evaluator@groundly.local',
+  name: 'Local Evaluator',
+};
+
+const LOCAL_SANDBOX_PASSWORD_MARKER = 'local-docker-sandbox';
+
+async function ensureLocalSandboxUserRecord(
+  session: SessionPayload
+): Promise<void> {
+  await db
+    .insert(users)
+    .values({
+      id: session.userId,
+      email: session.email,
+      name: session.name,
+      passwordHash: LOCAL_SANDBOX_PASSWORD_MARKER,
+    })
+    .onConflictDoNothing({ target: users.id });
+}
+
 export async function requireAuth(
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> {
+  if (isLocalDockerSandboxEnabled() && !isNeonAuthEnabled()) {
+    try {
+      await ensureLocalSandboxUserRecord(LOCAL_SANDBOX_USER);
+      const authReq = req as AuthenticatedRequest;
+      authReq.user = LOCAL_SANDBOX_USER;
+      authReq.sessionKeys = extractSessionOverrides(req.headers);
+      next();
+    } catch (err) {
+      next(err);
+    }
+    return;
+  }
+
   if (!isNeonAuthEnabled()) {
     res.status(503).json({
       error: 'Sign-in is not configured. Set NEON_AUTH_BASE_URL on the API.',

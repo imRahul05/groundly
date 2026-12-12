@@ -1,0 +1,14 @@
+**/node_modules
+.git
+.env
+.env.*
+!.env.example
+apps/web/.next
+apps/web/.env*
+apps/api/dist
+packages/shared/dist
+uploads
+.vercel
+*.log
+groundly-hardening.txt
+docs/RAG_ARCHITECTURE_AUDIT.md

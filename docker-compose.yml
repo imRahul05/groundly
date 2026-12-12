@@ -17,5 +17,57 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: groundly-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      # Local Docker sandbox mode skips Google OAuth so evaluators can open
+      # http://localhost:3000 directly and paste any API key in the Key Vault.
+      NODE_ENV: development
+      LOCAL_DOCKER_SANDBOX: "true"
+      FRONTEND_URL: http://localhost:3000
+      DATABASE_URL: postgresql://groundly:groundly_dev@postgres:5432/groundly
+      UPLOAD_DIR: /app/uploads
+      # Optional: pass any demo keys from your shell or .env if desired
+      DEMO_GOOGLE_API_KEY: ${DEMO_GOOGLE_API_KEY:-}
+      DEMO_OPENAI_API_KEY: ${DEMO_OPENAI_API_KEY:-}
+      DEMO_ANTHROPIC_API_KEY: ${DEMO_ANTHROPIC_API_KEY:-}
+      DEMO_LLAMA_CLOUD_API_KEY: ${DEMO_LLAMA_CLOUD_API_KEY:-}
+      DEMO_DEEPGRAM_API_KEY: ${DEMO_DEEPGRAM_API_KEY:-}
+    ports:
+      - "4000:4000"
+    volumes:
+      - groundly_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/api/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        API_URL: http://api:4000
+    container_name: groundly-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      API_URL: http://api:4000
+    ports:
+      - "3000:3000"
+
 volumes:
   groundly_pgdata:
+  groundly_uploads:

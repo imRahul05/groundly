@@ -3,6 +3,7 @@
 Groundly is a private document Q&A workspace built from scratch in TypeScript. Upload contracts, policies, manuals, or table-heavy PDFs, manage document versions cleanly, and ask plain-language questions with clickable page citations.
 
 - **Live app:** https://verilens-neon.vercel.app
+- **Full setup & troubleshooting:** [docs/setup.md](./docs/setup.md)
 - **Architecture & diagrams:** [docs/architecture.md](./docs/architecture.md) · [Interactive diagram](./docs/architecture.html)
 - **Full AI debugging log:** [AI_LOG.md](./AI_LOG.md)
 
@@ -16,25 +17,30 @@ Open **[https://verilens-neon.vercel.app](https://verilens-neon.vercel.app)** an
 
 A built-in starter allowance (`30,000` chat tokens and `2,000` LlamaParse credits / `200` pages) is enabled so you can test right away. You can also add your own Google Gemini, Anthropic, OpenAI, LlamaParse, or Deepgram keys in **API Keys** (AES-256-GCM encrypted or tab-only RAM, deletable in one click).
 
-### Option 2: Run locally
+### Option 2: Run locally with Docker (zero credentials, no login)
 
-**Requirements:** Node.js `>= 22`, `pnpm >= 10`, and a Neon Postgres database (or local Postgres 16 with `pgvector`).
+```bash
+docker compose up --build
+```
+
+Starts Postgres (`pgvector`), Express API (`:4000`), and Next.js (`:3000`) automatically in local sandbox mode (strictly disabled in production). Open **http://localhost:3000**, paste any Gemini / OpenAI / Anthropic key in **API Keys**, and start testing.
+
+### Option 3: Run locally with `pnpm dev`
+
+See **[docs/setup.md](./docs/setup.md)** for full environment setup, or run `pnpm run doctor` for a color-coded health check of your toolchain, Docker, ports, and `.env` config.
 
 ```bash
 pnpm install
 cp .env.example .env && cp .env.example apps/web/.env.local
-# Fill in DATABASE_URL, NEON_AUTH_BASE_URL, NEON_AUTH_COOKIE_SECRET, KEY_ENCRYPTION_SECRET
-# (and optional DEMO_GOOGLE_API_KEY / DEMO_LLAMAPARSE_API_KEY)
 pnpm db:push
 pnpm dev
 ```
 
-This starts the Express API (`http://localhost:4000`) and Next.js app (`http://localhost:3000`) together.
-
 ```bash
-pnpm lint   # Typecheck shared + api, ESLint web
-pnpm test   # 45 tests including live Neon Postgres RLS isolation
-pnpm build  # Production build for all packages
+pnpm run doctor # Color-coded local & Docker diagnostics
+pnpm lint       # Typecheck shared + api, ESLint web
+pnpm test       # 45 tests including live Neon Postgres RLS isolation
+pnpm build      # Production build for all packages
 ```
 
 ---

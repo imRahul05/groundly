@@ -11,7 +11,12 @@
     "build": "pnpm --filter @groundly/shared build && pnpm --filter @groundly/api build && pnpm --filter @groundly/web build",
     "lint": "pnpm --filter @groundly/shared typecheck && pnpm --filter @groundly/api typecheck && pnpm --filter @groundly/web lint",
     "test": "pnpm --filter @groundly/api test",
+    "doctor": "tsx scripts/doctor.ts",
     "db:push": "pnpm --filter @groundly/api db:push",
     "db:migrate": "pnpm --filter @groundly/api db:migrate"
+  },
+  "devDependencies": {
+    "chalk": "^6.0.1",
+    "tsx": "^4.23.15"
   }
 }

@@ -56,6 +56,13 @@ const envSchema = z.object({
     .default(2_000),
   LLAMAPARSE_CREDITS_PER_PAGE: z.coerce.number().int().positive().default(10),
   UPLOAD_DIR: z.string().optional().default(''),
+  // Opt-in zero-config local Docker evaluation mode (skips Google OAuth screen).
+  // Strictly refused in production or on Vercel.
+  LOCAL_DOCKER_SANDBOX: z
+    .enum(['true', 'false', '1', '0', ''])
+    .optional()
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
@@ -69,6 +76,14 @@ const parsed = envSchema.parse(process.env);
  * stored API keys.
  */
 function assertProductionConfig(config: z.infer<typeof envSchema>): void {
+  if (
+    config.LOCAL_DOCKER_SANDBOX &&
+    (config.NODE_ENV === 'production' || Boolean(process.env.VERCEL))
+  ) {
+    throw new Error(
+      '[env] Refusing to start: LOCAL_DOCKER_SANDBOX cannot be enabled in production or on Vercel.'
+    );
+  }
   if (config.NODE_ENV !== 'production') {
     return;
   }
@@ -152,6 +167,14 @@ export function getLlamaParseWebhookSecret(): string {
 
 export function isNeonAuthEnabled(): boolean {
   return env.NEON_AUTH_BASE_URL.length > 0;
+}
+
+export function isLocalDockerSandboxEnabled(): boolean {
+  return (
+    env.LOCAL_DOCKER_SANDBOX &&
+    env.NODE_ENV !== 'production' &&
+    !process.env.VERCEL
+  );
 }
 
 export function isNeonStorageEnabled(): boolean {
