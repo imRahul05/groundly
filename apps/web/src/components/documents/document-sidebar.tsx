@@ -325,6 +325,16 @@ export function DocumentSidebar({
                                   {active.pageCount}p · {active.chunkCount}ch
                                 </span>
                               )}
+                              {!active &&
+                                !isProcessing &&
+                                latest?.status !== DOCUMENT_STATUSES.FAILED && (
+                                  <Badge
+                                    variant="outline"
+                                    className="h-4 px-1.5 font-mono text-[10px] text-amber-700 dark:text-amber-400"
+                                  >
+                                    No active version
+                                  </Badge>
+                                )}
                             </div>
                           </div>
                         </button>

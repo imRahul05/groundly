@@ -224,14 +224,34 @@ export async function initializeDatabase(): Promise<void> {
     await adminDb.execute(
       sql.raw(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`)
     );
-    await adminDb.execute(
-      sql.raw(`DROP POLICY IF EXISTS tenant_isolation_policy ON ${table}`)
-    );
+    // Atomically create or update the RLS policy without ever dropping it,
+    // preventing a concurrent setup run or interrupted deploy from leaving a
+    // FORCE RLS table with zero policies (which silently denies all rows).
     await adminDb.execute(
       sql.raw(`
-        CREATE POLICY tenant_isolation_policy ON ${table}
-        USING (user_id::text = current_setting('app.current_user_id', true))
-        WITH CHECK (user_id::text = current_setting('app.current_user_id', true))
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1
+            FROM pg_policies
+            WHERE schemaname = 'public'
+              AND tablename = '${table}'
+              AND policyname = 'tenant_isolation_policy'
+          ) THEN
+            EXECUTE 'ALTER POLICY tenant_isolation_policy ON ${table}
+              USING (user_id::text = current_setting(''app.current_user_id'', true))
+              WITH CHECK (user_id::text = current_setting(''app.current_user_id'', true))';
+          ELSE
+            BEGIN
+              EXECUTE 'CREATE POLICY tenant_isolation_policy ON ${table}
+                USING (user_id::text = current_setting(''app.current_user_id'', true))
+                WITH CHECK (user_id::text = current_setting(''app.current_user_id'', true))';
+            EXCEPTION
+              WHEN duplicate_object THEN
+                NULL;
+            END;
+          END IF;
+        END $$;
       `)
     );
   }
