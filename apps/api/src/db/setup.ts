@@ -283,8 +283,10 @@ export async function initializeDatabase(): Promise<void> {
   }
 }
 
+const entryArg = process.argv[1];
 const isDirectExecution =
-  process.argv[1] && process.argv[1].endsWith('setup.ts');
+  typeof entryArg === 'string' &&
+  (entryArg.endsWith('setup.ts') || entryArg.endsWith('setup.js'));
 
 if (isDirectExecution) {
   initializeDatabase()

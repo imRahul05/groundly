@@ -18,5 +18,5 @@ RUN pnpm --filter @groundly/shared build && pnpm --filter @groundly/api build
 
 EXPOSE 4000
 
-# Initialize schema/pgvector/RLS idempotently, then start Express API
-CMD ["sh", "-c", "node apps/api/dist/db/setup.js && node apps/api/dist/index.js"]
+# Express API auto-initializes schema/pgvector/RLS with retry on boot
+CMD ["node", "apps/api/dist/index.js"]
