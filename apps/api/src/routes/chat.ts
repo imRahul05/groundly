@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
   createUIMessageStream,
   pipeUIMessageStreamToResponse,
@@ -19,7 +19,12 @@ import {
   type TraceStep,
 } from '@groundly/shared';
 import { withTenantDb } from '../db/client.js';
-import { conversations, messages } from '../db/schema.js';
+import {
+  conversations,
+  documents,
+  documentVersions,
+  messages,
+} from '../db/schema.js';
 import {
   requireAuth,
   type AuthenticatedRequest,
@@ -37,6 +42,7 @@ import {
   ROUTER_ACTIONS,
   detectObviousGarbagePrompt,
   routeUserPrompt,
+  type ActiveDocTopic,
 } from '../services/prompt-router.js';
 import {
   buildRetrievalQuery,
@@ -169,11 +175,41 @@ chatRouter.post('/', async (req: Request, res: Response) => {
       throw new Error('Failed to persist user message');
     }
 
+    const activeDocConditions = [
+      eq(documents.userId, authReq.user.userId),
+      eq(documentVersions.userId, authReq.user.userId),
+      eq(documentVersions.isActive, true),
+      eq(documentVersions.status, 'ready'),
+    ];
+    if (documentIds && documentIds.length > 0) {
+      activeDocConditions.push(inArray(documents.id, documentIds));
+    }
+
+    const activeDocRows = await tx
+      .select({
+        title: documents.title,
+        summary: documentVersions.summary,
+      })
+      .from(documents)
+      .innerJoin(
+        documentVersions,
+        eq(documentVersions.id, documents.activeVersionId)
+      )
+      .where(and(...activeDocConditions))
+      .orderBy(desc(documents.updatedAt))
+      .limit(4);
+
+    const activeDocTopics: ActiveDocTopic[] = activeDocRows.map((row) => ({
+      title: row.title,
+      summary: row.summary,
+    }));
+
     return {
       id: activeConvId,
       title: convTitle,
       userMessageId: insertedUserMsg.id,
       priorTurns,
+      activeDocTopics,
     };
   });
 
@@ -312,6 +348,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           const route = await routeUserPrompt({
             userQuery,
             priorTurns: convRecord.priorTurns,
+            activeDocTopics: convRecord.activeDocTopics,
             routerModel,
             abortSignal: abortController.signal,
           });

@@ -3,6 +3,8 @@ import { LLM_PROVIDERS, MODEL_IDS } from '@groundly/shared';
 import { getFastRouterModelId } from '../services/providers.js';
 import {
   detectObviousGarbagePrompt,
+  formatActiveDocTopics,
+  isSafetyBlockError,
   slicePromptForRouter,
 } from '../services/prompt-router.js';
 
@@ -41,5 +43,33 @@ describe('Pre-retrieval prompt router helpers', () => {
     expect(sliced.length).toBeLessThan(600);
     expect(sliced).toContain('truncated');
     expect(sliced).toContain('END_TAIL_MARKER');
+  });
+
+  it('detects provider safety blocks without misclassifying normal network errors', () => {
+    expect(
+      isSafetyBlockError(new Error('Response blocked due to SAFETY: PROHIBITED_CONTENT'))
+    ).toBe(true);
+    expect(isSafetyBlockError(new Error('content_filter triggered'))).toBe(true);
+    expect(isSafetyBlockError(new Error('Request timed out (ETIMEDOUT)'))).toBe(
+      false
+    );
+    expect(isSafetyBlockError(null)).toBe(false);
+  });
+
+  it('formats active document topics compactly within budget', () => {
+    expect(formatActiveDocTopics([])).toBe('none uploaded yet');
+    const formatted = formatActiveDocTopics([
+      {
+        title: 'PolicyWordings_myOptimaSecure-76673175551',
+        summary:
+          'HDFC ERGO health insurance policy wording covering hospitalization, deductibles, exclusions, and waiting periods.',
+      },
+      {
+        title: 'Employee_Handbook_2026',
+        summary: 'Company leave, benefits, and workplace conduct policies.',
+      },
+    ]);
+    expect(formatted).toContain('PolicyWordings_myOptimaSecure');
+    expect(formatted.length).toBeLessThanOrEqual(221);
   });
 });
