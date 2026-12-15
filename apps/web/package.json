@@ -12,9 +12,9 @@
   "dependencies": {
     "@ai-sdk/react": "^4.0.200",
     "@base-ui/react": "^1.9.0",
+    "@groundly/shared": "workspace:*",
     "@neondatabase/auth": "0.7.0-beta",
     "@tanstack/react-query": "^5.108.7",
-    "@groundly/shared": "workspace:*",
     "ai": "^7.1.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -25,6 +25,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
+    "recharts": "3.8.0",
     "remark-gfm": "^4.0.1",
     "shadcn": "^4.24.1",
     "sonner": "^2.0.5",
@@ -34,6 +35,8 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/hast": "^3.0.5",
+    "@types/mdast": "^4.0.4",
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
