@@ -203,14 +203,15 @@ export function PromptInput({
         placeholder={
           isRecording
             ? 'Speak naturally — words appear live here…'
-            : 'Ask a question about your active documents (tables, clauses, numbers)…'
+            : 'Ask about your documents…'
         }
-        rows={2}
-        className="min-h-[60px] max-h-44 resize-none border-0 bg-transparent px-4 pt-3.5 pb-2 text-sm shadow-none focus-visible:ring-0"
+        rows={1}
+        // 16px on phones: iOS zooms the page when a smaller field is focused.
+        className="min-h-12 max-h-44 resize-none border-0 bg-transparent px-4 pt-3.5 pb-2 text-base shadow-none focus-visible:ring-0 sm:min-h-[60px] sm:text-sm dark:bg-transparent"
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex items-center justify-between gap-1 px-2 pb-2 sm:gap-2 sm:px-3 sm:pb-3">
+        <div className="flex min-w-0 items-center gap-0.5 sm:gap-1.5">
           <ModelSelector
             modelId={modelId}
             onModelChange={onModelChange}
@@ -227,11 +228,11 @@ export function PromptInput({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
           {isTranscribing && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/50 px-2.5 py-1 text-[10px] text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Refining…
+              <span className="hidden sm:inline">Refining…</span>
             </span>
           )}
 
@@ -250,7 +251,7 @@ export function PromptInput({
                   size="icon"
                   disabled={isTranscribing || isStreaming}
                   onClick={onToggleVoice}
-                  className={`relative h-8 w-8 rounded-full transition-all ${
+                  className={`relative size-9 rounded-full transition-all sm:size-8 ${
                     isRecording
                       ? 'ring-4 ring-red-500/20'
                       : ''
@@ -282,7 +283,7 @@ export function PromptInput({
               size="icon"
               variant="secondary"
               onClick={onStop}
-              className="h-8 w-8 rounded-full"
+              className="ml-1 size-9 rounded-full sm:ml-0 sm:size-8"
               aria-label="Stop generating"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
@@ -292,7 +293,7 @@ export function PromptInput({
               type="submit"
               size="icon"
               disabled={value.trim().length === 0}
-              className="h-8 w-8 rounded-full"
+              className="ml-1 size-9 rounded-full sm:ml-0 sm:size-8"
               aria-label="Send message"
             >
               <ArrowUp className="h-4 w-4" />
