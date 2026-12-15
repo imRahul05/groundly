@@ -29,7 +29,15 @@ import {
   retrieveGroundedContext,
   verifyGroundedAnswer,
 } from '../services/rag.js';
-import { resolveLanguageModel } from '../services/providers.js';
+import {
+  resolveFastRouterModel,
+  resolveLanguageModel,
+} from '../services/providers.js';
+import {
+  ROUTER_ACTIONS,
+  detectObviousGarbagePrompt,
+  routeUserPrompt,
+} from '../services/prompt-router.js';
 import {
   buildRetrievalQuery,
   compactConversationHistory,
@@ -227,6 +235,165 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           await assertDemoChatAllowed(authReq.user.userId);
         }
 
+        // Pre-retrieval prompt guard & intent router:
+        // - Catches obvious garbage/spam at 0 tokens.
+        // - Uses the cheapest fast model for the user's selected provider
+        //   (Gemini 3.5 Flash Lite / Claude Haiku 5.5 / GPT-6 Luna) to handle
+        //   greetings & rude/adult/jailbreak prompts directly without touching RAG,
+        //   and cleanly rewrites follow-up queries. Strictly fail-open to retrieve.
+        let effectiveRetrievalQuery = retrievalQuery;
+        let routerTokensSpent = 0;
+
+        const instantGarbageReply = detectObviousGarbagePrompt(userQuery);
+        if (instantGarbageReply) {
+          pushTrace({
+            id: 'route',
+            label: 'Prompt guard',
+            detail:
+              'Blocked low-signal spam/garbage before retrieval (0 tokens spent).',
+            status: 'abstained',
+            durationMs: 0,
+          });
+
+          const textId = 'router-reply';
+          writer.write({ type: 'text-start', id: textId });
+          writer.write({
+            type: 'text-delta',
+            id: textId,
+            delta: instantGarbageReply,
+          });
+          writer.write({ type: 'text-end', id: textId });
+
+          const requestedModel = getModelById(modelId);
+          const zeroUsage: TokenUsageMetrics = {
+            inputTokens: 0,
+            outputTokens: 0,
+            reasoningTokens: 0,
+            contextChunkTokens: 0,
+            totalTokens: 0,
+            contextWindow: requestedModel.contextWindow,
+            wasAbstained: true,
+            modelId: requestedModel.id,
+          };
+
+          await withTenantDb(authReq.user.userId, async (tx) => {
+            await tx.insert(messages).values({
+              id: assistantMessageId,
+              conversationId: convRecord.id,
+              userId: authReq.user.userId,
+              role: 'assistant',
+              content: instantGarbageReply,
+              citations: [],
+              trace: recordedTrace,
+              usage: zeroUsage,
+              confidence: CONFIDENCE_LEVELS.ABSTAINED,
+            });
+          });
+
+          writer.write({
+            type: 'data-messageIds',
+            data: {
+              userMessageId: convRecord.userMessageId,
+              assistantMessageId,
+            },
+          });
+          writer.write({ type: 'data-usage', data: zeroUsage });
+          writer.write({ type: 'finish', finishReason: 'stop' });
+          return;
+        }
+
+        if (resolvedModel) {
+          const routerModel = await resolveFastRouterModel(
+            authReq.user.userId,
+            resolvedModel.modelOption.provider,
+            authReq.sessionKeys
+          );
+
+          const route = await routeUserPrompt({
+            userQuery,
+            priorTurns: convRecord.priorTurns,
+            routerModel,
+            abortSignal: abortController.signal,
+          });
+          routerTokensSpent = route.routerTotalTokens;
+
+          if (
+            (route.action === ROUTER_ACTIONS.GREETING ||
+              route.action === ROUTER_ACTIONS.REFUSE) &&
+            route.reply
+          ) {
+            const isRefusal = route.action === ROUTER_ACTIONS.REFUSE;
+            pushTrace({
+              id: 'route',
+              label: isRefusal ? 'Prompt guard' : 'Direct reply',
+              detail: `Handled directly via ${routerModel.modelOption.label} (0 document chunks retrieved).`,
+              status: isRefusal ? 'abstained' : 'done',
+              durationMs: route.durationMs,
+            });
+
+            const textId = 'router-reply';
+            writer.write({ type: 'text-start', id: textId });
+            writer.write({
+              type: 'text-delta',
+              id: textId,
+              delta: route.reply,
+            });
+            writer.write({ type: 'text-end', id: textId });
+
+            const routerUsage: TokenUsageMetrics = {
+              inputTokens: route.routerInputTokens,
+              outputTokens: route.routerOutputTokens,
+              reasoningTokens: 0,
+              contextChunkTokens: 0,
+              totalTokens: route.routerTotalTokens,
+              contextWindow: routerModel.modelOption.contextWindow,
+              wasAbstained: isRefusal,
+              modelId: route.routerModelId,
+            };
+
+            await withTenantDb(authReq.user.userId, async (tx) => {
+              await tx.insert(messages).values({
+                id: assistantMessageId,
+                conversationId: convRecord.id,
+                userId: authReq.user.userId,
+                role: 'assistant',
+                content: route.reply ?? '',
+                citations: [],
+                trace: recordedTrace,
+                usage: routerUsage,
+                confidence: isRefusal ? CONFIDENCE_LEVELS.ABSTAINED : null,
+              });
+            });
+
+            if (
+              resolvedModel.keySource === 'demo' &&
+              route.routerTotalTokens > 0
+            ) {
+              runInBackground(
+                settleDemoTokens(
+                  authReq.user.userId,
+                  0,
+                  route.routerTotalTokens
+                ),
+                'demo-quota'
+              );
+            }
+
+            writer.write({
+              type: 'data-messageIds',
+              data: {
+                userMessageId: convRecord.userMessageId,
+                assistantMessageId,
+              },
+            });
+            writer.write({ type: 'data-usage', data: routerUsage });
+            writer.write({ type: 'finish', finishReason: 'stop' });
+            return;
+          }
+
+          effectiveRetrievalQuery = route.searchQuery;
+        }
+
         const retrievalStart = Date.now();
         pushTrace({
           id: 'retrieve',
@@ -238,7 +405,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
 
         const retrieval = await retrieveGroundedContext({
           userId: authReq.user.userId,
-          query: retrievalQuery,
+          query: effectiveRetrievalQuery,
           documentIds,
           sessionOverrides: authReq.sessionKeys,
           abortSignal: abortController.signal,
@@ -496,8 +663,12 @@ chatRouter.post('/', async (req: Request, res: Response) => {
 
             });
             // Some providers report no usage; keep the estimate rather than
-            // refunding it in that case.
-            settleDemo(totalTokens > 0 ? totalTokens : demoReservation);
+            // refunding it in that case. Include any fast-router tokens spent.
+            settleDemo(
+              totalTokens > 0
+                ? totalTokens + routerTokensSpent
+                : demoReservation + routerTokensSpent
+            );
 
             writer.write({
               type: 'data-messageIds',

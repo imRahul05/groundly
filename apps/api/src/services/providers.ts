@@ -8,11 +8,13 @@ import {
   EMBEDDING_MODEL_IDS,
   KEY_PROVIDERS,
   LLM_PROVIDERS,
+  MODEL_IDS,
   REASONING_EFFORTS,
   TEMPERATURE_SUPPORT,
   getModelById,
   resolveSupportedReasoningEffort,
   type LlmProvider,
+  type ModelId,
   type ModelOption,
   type ReasoningEffort,
 } from '@groundly/shared';
@@ -163,6 +165,29 @@ export async function resolveLanguageModel(
       effectiveReasoning
     ),
   };
+}
+
+const FAST_ROUTER_MODEL_BY_PROVIDER: Record<LlmProvider, ModelId> = {
+  [LLM_PROVIDERS.GOOGLE]: MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
+  [LLM_PROVIDERS.ANTHROPIC]: MODEL_IDS.ANTHROPIC_HAIKU,
+  [LLM_PROVIDERS.OPENAI]: MODEL_IDS.OPENAI_LUNA,
+};
+
+export function getFastRouterModelId(provider: LlmProvider): ModelId {
+  return FAST_ROUTER_MODEL_BY_PROVIDER[provider];
+}
+
+export async function resolveFastRouterModel(
+  userId: string,
+  provider: LlmProvider,
+  sessionOverrides?: SessionKeyOverrides
+): Promise<ResolvedLanguageModel> {
+  return resolveLanguageModel(
+    userId,
+    getFastRouterModelId(provider),
+    REASONING_EFFORTS.OFF,
+    sessionOverrides
+  );
 }
 
 export interface ResolveEmbeddingOptions {
