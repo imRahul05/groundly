@@ -140,6 +140,7 @@ export function useVoiceInput({
   const committedTranscriptRef = useRef('');
   const streamingAvailableRef = useRef<boolean | null>(null);
   const isStoppingRef = useRef(false);
+  const browserRestartCountRef = useRef(0);
 
   const stopAudioMeter = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -341,9 +342,14 @@ export function useVoiceInput({
       };
 
       recognition.onerror = (event) => {
+        if (event.error === 'no-speech' && !isStoppingRef.current) {
+          // Allow onend to cleanly restart while the user is still thinking
+          return;
+        }
         if (event.error !== 'aborted' && event.error !== 'no-speech') {
           onError(`Voice input error: ${event.error}`);
         }
+        isStoppingRef.current = true;
         stopAudioMeter();
         stopTimer();
         setIsRecording(false);
@@ -352,6 +358,18 @@ export function useVoiceInput({
       };
 
       recognition.onend = () => {
+        if (
+          !isStoppingRef.current &&
+          browserRestartCountRef.current < 3
+        ) {
+          browserRestartCountRef.current += 1;
+          try {
+            recognition.start();
+            return;
+          } catch {
+            // Fall through to clean stop if browser refuses restart
+          }
+        }
         if (committedTranscriptRef.current) {
           onFinalTranscript?.(committedTranscriptRef.current);
         }
@@ -362,6 +380,7 @@ export function useVoiceInput({
         speechRef.current = null;
       };
 
+      browserRestartCountRef.current = 0;
       speechRef.current = recognition;
       recognition.start();
       startSpeechReactiveMeter();
@@ -377,6 +396,110 @@ export function useVoiceInput({
     onError,
     onFinalTranscript,
     startSpeechReactiveMeter,
+    startTimer,
+    stopAudioMeter,
+    stopTimer,
+  ]);
+
+  const startDeepgramBatch = useCallback(async (): Promise<boolean> => {
+    if (
+      !hasDeepgramKey ||
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      return false;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      if (isStoppingRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return true;
+      }
+
+      streamRef.current = stream;
+      startAudioMeter(stream);
+      startTimer();
+
+      const mimeType = getPreferredAudioMimeType();
+      const baseMime = mimeType.split(';')[0]?.trim() || 'audio/webm';
+      const recorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType } : undefined
+      );
+
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          chunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        mediaRecorderRef.current = null;
+
+        const blob = new Blob(chunksRef.current, { type: baseMime });
+        chunksRef.current = [];
+        if (blob.size < 1500) return;
+
+        setIsTranscribing(true);
+        try {
+          const res = await transcribeAudioClip(blob);
+          const text = res.transcript.trim();
+          if (text.length > 0) {
+            const current = getCurrentInput();
+            if (
+              current === lastLiveFullTextRef.current ||
+              current === baseTextRef.current
+            ) {
+              emitLiveDictation(text);
+            }
+            onFinalTranscript?.(text);
+          } else {
+            onError('No speech detected in recording.');
+          }
+        } catch (err) {
+          onError(
+            err instanceof Error
+              ? err.message
+              : 'Deepgram transcription failed'
+          );
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setVoiceMode('deepgram-batch');
+      setIsRecording(true);
+      return true;
+    } catch (err) {
+      stopAudioMeter();
+      stopTimer();
+      onError(
+        err instanceof Error
+          ? `Microphone access failed: ${err.message}`
+          : 'Microphone permission denied'
+      );
+      return true;
+    }
+  }, [
+    emitLiveDictation,
+    getCurrentInput,
+    hasDeepgramKey,
+    onError,
+    onFinalTranscript,
+    startAudioMeter,
     startTimer,
     stopAudioMeter,
     stopTimer,
@@ -450,6 +573,32 @@ export function useVoiceInput({
         const ws = new WebSocket(wsUrl, ['bearer', tokenInfo.token]);
         socketRef.current = ws;
 
+        let fellBackFromLive = false;
+        const fallbackToBatch = () => {
+          if (
+            fellBackFromLive ||
+            isStoppingRef.current ||
+            committedTranscriptRef.current.length > 0
+          ) {
+            return;
+          }
+          fellBackFromLive = true;
+          streamingAvailableRef.current = false;
+          if (recorder.state !== 'inactive') {
+            recorder.stop();
+          } else {
+            stream.getTracks().forEach((track) => track.stop());
+            streamRef.current = null;
+            mediaRecorderRef.current = null;
+          }
+          socketRef.current = null;
+          stopAudioMeter();
+          stopTimer();
+          setIsRecording(false);
+          setVoiceMode(null);
+          void startDeepgramBatch();
+        };
+
         ws.onopen = () => {
           if (recorder.state === 'inactive' && !isStoppingRef.current) {
             recorder.start(250);
@@ -484,7 +633,13 @@ export function useVoiceInput({
         };
 
         ws.onerror = () => {
-          streamingAvailableRef.current = false;
+          fallbackToBatch();
+        };
+
+        ws.onclose = () => {
+          if (!isStoppingRef.current && committedTranscriptRef.current.length === 0) {
+            fallbackToBatch();
+          }
         };
 
         recorder.ondataavailable = (event) => {
@@ -497,7 +652,7 @@ export function useVoiceInput({
           stream.getTracks().forEach((track) => track.stop());
           streamRef.current = null;
           mediaRecorderRef.current = null;
-          if (committedTranscriptRef.current) {
+          if (!fellBackFromLive && committedTranscriptRef.current) {
             onFinalTranscript?.(committedTranscriptRef.current);
           }
         };
@@ -517,94 +672,16 @@ export function useVoiceInput({
       }
     }
 
-    // Tier 2: Instant 0ms Live Dictation via Browser Web Speech API (never competes
-    // with MediaRecorder for the mic, eliminating audio corruption & post-stop lag)
-    if (startBrowserLiveSpeech()) {
+    // Tier 2: Reliable Deepgram Nova-3 Single-Container Batch Recording
+    // Preferred over Browser Web Speech when a Deepgram key is available, so
+    // Chrome/Brave/Arc/Safari users never hit flaky 1-second SpeechRecognition drops.
+    if (await startDeepgramBatch()) {
       return;
     }
 
-    // Tier 3: Clean Single-Container Deepgram Nova-3 Batch Fallback (Firefox / non-WebSpeech)
-    if (
-      hasDeepgramKey &&
-      typeof navigator !== 'undefined' &&
-      navigator.mediaDevices
-    ) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (isStoppingRef.current) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-
-        streamRef.current = stream;
-        startAudioMeter(stream);
-        startTimer();
-
-        const mimeType = getPreferredAudioMimeType();
-        const baseMime = mimeType.split(';')[0]?.trim() || 'audio/webm';
-        const recorder = new MediaRecorder(
-          stream,
-          mimeType ? { mimeType } : undefined
-        );
-
-        chunksRef.current = [];
-        recorder.ondataavailable = (event) => {
-          if (event.data.size > 0) {
-            chunksRef.current.push(event.data);
-          }
-        };
-
-        recorder.onstop = async () => {
-          stream.getTracks().forEach((track) => track.stop());
-          streamRef.current = null;
-          mediaRecorderRef.current = null;
-
-          const blob = new Blob(chunksRef.current, { type: baseMime });
-          chunksRef.current = [];
-          if (blob.size < 1500) return;
-
-          setIsTranscribing(true);
-          try {
-            const res = await transcribeAudioClip(blob);
-            const text = res.transcript.trim();
-            if (text.length > 0) {
-              const current = getCurrentInput();
-              if (
-                current === lastLiveFullTextRef.current ||
-                current === baseTextRef.current
-              ) {
-                emitLiveDictation(text);
-              }
-              onFinalTranscript?.(text);
-            } else {
-              onError('No speech detected in recording.');
-            }
-          } catch (err) {
-            onError(
-              err instanceof Error
-                ? err.message
-                : 'Deepgram transcription failed'
-            );
-          } finally {
-            setIsTranscribing(false);
-          }
-        };
-
-        mediaRecorderRef.current = recorder;
-        recorder.start();
-        setVoiceMode('deepgram-batch');
-        setIsRecording(true);
-        return;
-      } catch (err) {
-        stopAudioMeter();
-        stopTimer();
-        onError(
-          err instanceof Error
-            ? `Microphone access failed: ${err.message}`
-            : 'Microphone permission denied'
-        );
-        return;
-      }
+    // Tier 3: Browser Web Speech API fallback (only when no Deepgram key is configured)
+    if (startBrowserLiveSpeech()) {
+      return;
     }
 
     onError(
@@ -620,6 +697,7 @@ export function useVoiceInput({
     onFinalTranscript,
     startAudioMeter,
     startBrowserLiveSpeech,
+    startDeepgramBatch,
     startTimer,
     stopAudioMeter,
     stopRecording,
