@@ -1,0 +1,236 @@
+import type { CitationItem, TraceStep } from '@groundly/shared';
+import {
+  formatDuration,
+  parseReasoningSteps,
+  stripMarkdownInline,
+  type ReasoningStep,
+} from '@/lib/format';
+
+/** Pure mapping from a turn's trace and reasoning to what the timeline shows. */
+
+export type ActivityTone = 'neutral' | 'warning' | 'error';
+type ActivityKind = 'route' | 'search' | 'think' | 'write' | 'check';
+
+export interface ActivityRow {
+  id: string;
+  kind: ActivityKind;
+  label: string;
+  detail: string;
+  tone: ActivityTone;
+  isActive: boolean;
+  /** The user stopped the reply during this step. */
+  wasStopped: boolean;
+  durationMs: number | null;
+}
+
+export interface ActivitySource {
+  documentId: string;
+  title: string;
+  pagesLabel: string;
+  firstPassage: CitationItem;
+}
+
+export interface ActivityView {
+  headline: string;
+  /** Coarse stage for screen readers; changes far less often than headline. */
+  stage: string;
+  tone: ActivityTone;
+  rows: ActivityRow[];
+  sources: ActivitySource[];
+  thoughts: ReasoningStep[];
+}
+
+interface ActivityInput {
+  steps: TraceStep[];
+  reasoning: string;
+  citations: CitationItem[];
+  isLive: boolean;
+  hasAnswer: boolean;
+}
+
+/** Trace step ids the API sends, in the order they are shown. */
+const STEP_KINDS: ReadonlyArray<readonly [string, ActivityKind]> = [
+  ['route', 'route'],
+  ['retrieve', 'search'],
+  ['think', 'think'],
+  ['generate', 'write'],
+  ['claim-check', 'check'],
+];
+
+function pluralize(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function groupSources(citations: CitationItem[]): ActivitySource[] {
+  const passagesByDocument = new Map<string, CitationItem[]>();
+  for (const citation of citations) {
+    const passages = passagesByDocument.get(citation.documentId) ?? [];
+    passagesByDocument.set(citation.documentId, [...passages, citation]);
+  }
+  return Array.from(passagesByDocument.entries()).flatMap(
+    ([documentId, passages]) => {
+      const firstPassage = passages[0];
+      if (!firstPassage) {
+        return [];
+      }
+      const pages = Array.from(new Set(passages.map((p) => p.pageNumber))).sort(
+        (a, b) => a - b
+      );
+      const shownPages = pages.slice(0, 4).join(', ');
+      return [
+        {
+          documentId,
+          title: firstPassage.documentTitle,
+          pagesLabel: `p. ${shownPages}${pages.length > 4 ? '…' : ''}`,
+          firstPassage,
+        },
+      ];
+    }
+  );
+}
+
+function describeRow(
+  kind: ActivityKind,
+  step: TraceStep,
+  state: { isActive: boolean; wasStopped: boolean; documentCount: number }
+): string {
+  if (step.status === 'error') {
+    return kind === 'search' ? 'Could not search your documents' : 'Could not finish the answer';
+  }
+  switch (kind) {
+    case 'route':
+      return step.status === 'abstained'
+        ? 'Declined without searching'
+        : 'Replied without searching';
+    case 'search':
+      if (state.isActive) return 'Searching your documents';
+      if (state.wasStopped) return 'Stopped while searching';
+      if (step.status === 'abstained') return 'Found no matching passages';
+      return state.documentCount > 0
+        ? `Read ${pluralize(state.documentCount, 'document')}`
+        : 'Searched your documents';
+    case 'think':
+      if (state.isActive) return 'Thinking';
+      return state.wasStopped ? 'Stopped while thinking' : 'Thought it through';
+    case 'write':
+      if (state.isActive) return 'Writing the answer';
+      if (state.wasStopped) return 'Stopped before finishing';
+      return step.status === 'abstained'
+        ? 'Found no answer in the passages'
+        : 'Wrote the answer';
+    case 'check':
+      return step.flaggedClaims?.length
+        ? `${pluralize(step.flaggedClaims.length, 'statement')} to double-check`
+        : 'Checked the answer against its sources';
+  }
+}
+
+function getRowTone(step: TraceStep): ActivityTone {
+  if (step.status === 'error') return 'error';
+  return step.status === 'abstained' || step.flaggedClaims?.length
+    ? 'warning'
+    : 'neutral';
+}
+
+function summarize(
+  rows: ActivityRow[],
+  documentCount: number,
+  totalMs: number
+): string {
+  const failed = rows.find((row) => row.tone === 'error');
+  if (failed) return failed.label;
+
+  const stopped = rows.find((row) => row.wasStopped);
+  if (stopped) return stopped.label;
+
+  const route = rows.find((row) => row.kind === 'route');
+  if (route) return route.label;
+
+  const unanswered = rows.find(
+    (row) => row.tone === 'warning' && row.kind !== 'check'
+  );
+  if (unanswered) return unanswered.label;
+
+  const read =
+    documentCount > 0
+      ? `Read ${pluralize(documentCount, 'document')}`
+      : 'Searched your documents';
+  const thinkingMs = rows.find((row) => row.kind === 'think')?.durationMs;
+  if (thinkingMs) return `${read}, thought for ${formatDuration(thinkingMs)}`;
+  return totalMs > 0 ? `${read} in ${formatDuration(totalMs)}` : read;
+}
+
+export function buildActivity({
+  steps,
+  reasoning,
+  citations,
+  isLive,
+  hasAnswer,
+}: ActivityInput): ActivityView {
+  const sources = groupSources(citations);
+  const thoughts = parseReasoningSteps(reasoning);
+
+  // Chats saved before thinking was timed have reasoning but no 'think' step.
+  const allSteps: TraceStep[] =
+    thoughts.length > 0 && !steps.some((step) => step.id === 'think')
+      ? [
+          ...steps,
+          { id: 'think', label: 'Thinking', detail: '', status: 'done' },
+        ]
+      : steps;
+
+  const rows = STEP_KINDS.flatMap(([id, kind]): ActivityRow[] => {
+    const step = allSteps.find((candidate) => candidate.id === id);
+    if (!step) return [];
+    const isRunning = step.status === 'running';
+
+    return [
+      {
+        id,
+        kind,
+        label: describeRow(kind, step, {
+          isActive: isLive && isRunning,
+          wasStopped: !isLive && isRunning,
+          documentCount: sources.length,
+        }),
+        detail: step.flaggedClaims?.length
+          ? `${step.detail} “${step.flaggedClaims[0]}”`
+          : step.detail,
+        tone: getRowTone(step),
+        isActive: isLive && isRunning,
+        wasStopped: !isLive && isRunning,
+        durationMs: step.durationMs ? step.durationMs : null,
+      },
+    ];
+  });
+
+  const activeRow = rows.findLast((row) => row.isActive);
+  const stage =
+    activeRow?.label ??
+    (rows.length > 0 ? 'Preparing the answer' : 'Reading your question');
+
+  if (isLive && !hasAnswer) {
+    const currentThought = thoughts.findLast((thought) => thought.title)?.title;
+    return {
+      headline:
+        activeRow?.kind === 'think' && currentThought
+          ? stripMarkdownInline(currentThought)
+          : stage,
+      stage,
+      tone: 'neutral',
+      rows,
+      sources,
+      thoughts,
+    };
+  }
+
+  const totalMs = rows.reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
+  return {
+    headline: summarize(rows, sources.length, isLive ? 0 : totalMs),
+    stage,
+    tone: rows.some((row) => row.tone === 'error') ? 'error' : 'neutral',
+    rows,
+    sources,
+    thoughts,
+  };
+}

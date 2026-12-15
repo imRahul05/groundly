@@ -39,7 +39,8 @@ export function useConversations(isAuthenticated: boolean) {
   const rewindMutation = useMutation({
     mutationFn: (params: {
       conversationId: string;
-      keepUntilMessageId: string;
+      /** Null removes every message but keeps the chat and its URL. */
+      keepUntilMessageId: string | null;
     }) => rewindConversationCheckpoint(params),
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({

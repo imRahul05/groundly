@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { useQueryClient } from '@tanstack/react-query';
@@ -32,6 +32,7 @@ import {
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { useFollowStream } from '@/hooks/use-follow-stream';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
@@ -41,11 +42,15 @@ import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import { DocumentSidebar } from '@/components/documents/document-sidebar';
 import { SourceDrawer } from '@/components/documents/source-drawer';
 import { WelcomeOnboardingDialog } from '@/components/workspace/welcome-onboarding-dialog';
+import { Activity } from '@/components/ai-elements/activity';
 import { ChatMessageItem } from '@/components/workspace/chat-message-item';
 import {
   extractConversationDocumentIds,
+  extractConversationSettings,
   extractMessageView,
+  findModelLabel,
   formatCompactQuota,
+  getAnswerModelId,
   mapPersistedToUiMessages,
   type GroundlyUIMessage,
 } from '@/components/workspace/chat-message-view';
@@ -56,6 +61,8 @@ import {
   useConversations,
 } from '@/hooks/use-conversations';
 import { useVoiceInput } from '@/hooks/use-voice-input';
+import { getErrorStatus } from '@/lib/api/http';
+import { readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
 import { buildSessionKeyHeaders } from '@/lib/session-keys';
 import { getNeonAuthBearerToken } from '@/lib/auth/client';
 
@@ -112,6 +119,9 @@ export function WorkspaceShell({
   >(null);
   const [loadingConversationId, setLoadingConversationId] = useState<
     string | null
+  >(readChatIdFromUrl);
+  const [failedConversationId, setFailedConversationId] = useState<
+    string | null
   >(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [activeCitation, setActiveCitation] = useState<CitationItem | null>(
@@ -134,6 +144,7 @@ export function WorkspaceShell({
   const lastSubmittedPromptRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
   const activeLoadRequestRef = useRef(0);
+  const pendingLoadIdRef = useRef<string | null>(null);
 
   const vault = useKeys(true);
   const docs = useDocuments(true);
@@ -182,6 +193,8 @@ export function WorkspaceShell({
       if (dataPart.type === 'data-conversation') {
         activeConversationIdRef.current = dataPart.data.id;
         setActiveConversationId(dataPart.data.id);
+        setFailedConversationId(null);
+        setChatUrl(dataPart.data.id, 'replace');
       }
     },
     onFinish: () => {
@@ -192,7 +205,6 @@ export function WorkspaceShell({
       if (activeConversationIdRef.current) {
         convs.invalidateConversationMessages(activeConversationIdRef.current);
       }
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     },
     onError: (err) => {
       const message = err.message || 'Failed to generate grounded response';
@@ -212,6 +224,7 @@ export function WorkspaceShell({
 
   const isStreaming =
     chat.status === 'submitted' || chat.status === 'streaming';
+  useFollowStream(bottomRef, isStreaming);
 
   const hasDeepgramKey = vault.isProviderReady(KEY_PROVIDERS.DEEPGRAM);
   const hasAnyLlmKey =
@@ -302,6 +315,23 @@ export function WorkspaceShell({
     return { latestUsage: latest, chatTotalTokens: total };
   }, [chat.messages]);
 
+  /** Label of the new model, by id of the first answer it gave. */
+  const modelSwitches = useMemo(() => {
+    const switches = new Map<string, string>();
+    let previousId: string | null = null;
+    for (const msg of chat.messages) {
+      const answerModelId: string | null =
+        msg.role === 'assistant' ? getAnswerModelId(extractMessageView(msg)) : null;
+      if (!answerModelId) continue;
+      const label = findModelLabel(answerModelId);
+      if (previousId && previousId !== answerModelId && label) {
+        switches.set(msg.id, label);
+      }
+      previousId = answerModelId;
+    }
+    return switches;
+  }, [chat.messages]);
+
   const starterSuggestions = useMemo(() => {
     const collected: string[] = [];
     for (const doc of docs.documents) {
@@ -324,8 +354,14 @@ export function WorkspaceShell({
   );
 
   function handleModelChange(nextModelId: ModelId) {
-    setModelId(nextModelId);
     const nextModel = getModelById(nextModelId);
+    if (nextModelId !== modelId && chat.messages.length > 0) {
+      toast.info(`Next answer uses ${nextModel.label}`, {
+        description:
+          'It gets this chat and your documents too. Earlier answers stay as they are.',
+      });
+    }
+    setModelId(nextModelId);
     setReasoningEffort((prev) =>
       resolveSupportedReasoningEffort(nextModel, prev)
     );
@@ -342,7 +378,7 @@ export function WorkspaceShell({
     overrideConversationId?: string | null
   ) {
     const text = (promptText ?? input).trim();
-    if (!text || isStreaming) return;
+    if (!text || isStreaming || loadingConversationId !== null) return;
 
     if (!hasAnyLlmKey) {
       toast.error('Add an API key in the Key Vault before chatting.');
@@ -363,6 +399,12 @@ export function WorkspaceShell({
         ? overrideConversationId
         : activeConversationId;
 
+    // A selected document may have been deleted since this chat was used.
+    const existingIds = new Set(docs.documents.map((d) => d.id));
+    const scopeIds = docs.isLoading
+      ? selectedDocIds
+      : selectedDocIds.filter((id) => existingIds.has(id));
+
     lastSubmittedPromptRef.current = text;
     setLastFailedPrompt(null);
     updateInput('');
@@ -373,7 +415,7 @@ export function WorkspaceShell({
           conversationId: effectiveConversationId ?? undefined,
           modelId,
           reasoningEffort,
-          documentIds: selectedDocIds.length > 0 ? selectedDocIds : undefined,
+          documentIds: scopeIds.length > 0 ? scopeIds : undefined,
         },
       }
     );
@@ -399,9 +441,11 @@ export function WorkspaceShell({
     const prevAssistant =
       userIndex > 0 ? chat.messages[userIndex - 1] : undefined;
 
-    if (prevAssistant && activeConversationId) {
-      const prevView = extractMessageView(prevAssistant);
-      const prevTargetId = prevView.persistedAssistantId ?? prevAssistant.id;
+    if (activeConversationId) {
+      const prevTargetId = prevAssistant
+        ? (extractMessageView(prevAssistant).persistedAssistantId ??
+          prevAssistant.id)
+        : null;
       try {
         await convs.rewindMutation.mutateAsync({
           conversationId: activeConversationId,
@@ -416,8 +460,6 @@ export function WorkspaceShell({
     }
 
     chat.setMessages([]);
-    activeConversationIdRef.current = null;
-    setActiveConversationId(null);
     handleSendPrompt(promptText, null);
   }
 
@@ -454,80 +496,134 @@ export function WorkspaceShell({
     );
   }
 
-  async function handleSelectConversation(convId: string) {
+  function handleSelectConversation(convId: string) {
     if (isStreaming) {
       toast.info('Wait for the current response to finish before switching chats.');
       return;
     }
-
-    // Ignore redundant clicks on the already-loaded conversation or an in-flight load of the same chat
-    if (convId === loadingConversationId) {
+    setIsMobileSidebarOpen(false);
+    if (convId === activeConversationId && chat.messages.length > 0) {
       return;
     }
-    if (
-      convId === activeConversationId &&
-      loadingConversationId === null &&
-      chat.messages.length > 0
-    ) {
-      setIsMobileSidebarOpen(false);
+    void openConversation(convId, 'push');
+  }
+
+  /** Loads a saved chat and the settings it was last used with. */
+  async function openConversation(
+    convId: string,
+    historyMode: 'push' | 'replace'
+  ) {
+    if (convId === pendingLoadIdRef.current) {
       return;
     }
-
     const requestId = ++activeLoadRequestRef.current;
-    const isCached = convs.hasFreshConversationCache(convId);
-
-    if (!isCached) {
+    pendingLoadIdRef.current = convId;
+    setFailedConversationId(null);
+    if (!convs.hasFreshConversationCache(convId)) {
       setLoadingConversationId(convId);
     }
 
     try {
       const persisted = await convs.loadConversationMessages(convId);
+      const settings = extractConversationSettings(persisted);
+      const canUseModel =
+        settings !== null &&
+        (await vault
+          .waitForProviderReady(getModelById(settings.modelId).provider)
+          .catch(() => false));
       if (requestId !== activeLoadRequestRef.current) {
         return;
       }
+
       activeConversationIdRef.current = convId;
       setActiveConversationId(convId);
+      setChatUrl(convId, historyMode);
       setLastFailedPrompt(null);
       lastSubmittedPromptRef.current = null;
       chat.setMessages(mapPersistedToUiMessages(persisted));
 
-      const referencedDocIds = extractConversationDocumentIds(persisted);
-      if (referencedDocIds.length > 0) {
-        const availableIds = new Set(docs.documents.map((d) => d.id));
-        const nextSelected =
-          availableIds.size > 0
-            ? referencedDocIds.filter((id) => availableIds.has(id))
-            : referencedDocIds;
-        if (nextSelected.length > 0) {
-          setSelectedDocIds(nextSelected);
-        }
+      if (settings && canUseModel) {
+        setModelId(settings.modelId);
+        setReasoningEffort(
+          resolveSupportedReasoningEffort(
+            getModelById(settings.modelId),
+            settings.reasoning
+          )
+        );
       }
-
-      setIsMobileSidebarOpen(false);
+      setSelectedDocIds(
+        settings?.scopeDocumentIds ?? extractConversationDocumentIds(persisted)
+      );
     } catch (err) {
       if (requestId !== activeLoadRequestRef.current) {
         return;
       }
-      toast.error(
-        err instanceof Error ? err.message : 'Could not load conversation'
-      );
+      if (getErrorStatus(err) === 404) {
+        toast.error('That chat does not exist or belongs to another account.');
+        if (readChatIdFromUrl() === convId) {
+          resetToNewChat('replace');
+        }
+        return;
+      }
+      if (readChatIdFromUrl() === convId) {
+        setFailedConversationId(convId);
+      } else {
+        toast.error('Could not load that chat. Please try again.');
+      }
     } finally {
       if (requestId === activeLoadRequestRef.current) {
+        pendingLoadIdRef.current = null;
         setLoadingConversationId(null);
       }
     }
   }
 
-  function handleNewConversation() {
+  function resetToNewChat(historyMode: 'push' | 'replace') {
     activeLoadRequestRef.current += 1;
+    pendingLoadIdRef.current = null;
     activeConversationIdRef.current = null;
     setLoadingConversationId(null);
+    setFailedConversationId(null);
     setActiveConversationId(null);
     setLastFailedPrompt(null);
     lastSubmittedPromptRef.current = null;
     chat.setMessages([]);
+    setChatUrl(null, historyMode);
+  }
+
+  function handleNewConversation() {
+    if (isStreaming) {
+      toast.info('Wait for the current response to finish before starting a new chat.');
+      return;
+    }
+    resetToNewChat('push');
     setIsMobileSidebarOpen(false);
   }
+
+  /** Shows whatever the address bar points at: first load, Back and Forward. */
+  const syncWithUrl = useEffectEvent(() => {
+    const urlId = readChatIdFromUrl();
+    if (urlId === activeConversationIdRef.current && !failedConversationId) {
+      return;
+    }
+    if (isStreaming) {
+      setChatUrl(activeConversationIdRef.current, 'push');
+      toast.info('Wait for the current response to finish before switching chats.');
+      return;
+    }
+    if (urlId) {
+      void openConversation(urlId, 'replace');
+    } else {
+      resetToNewChat('replace');
+    }
+  });
+
+  useEffect(() => {
+    const handlePopState = () => syncWithUrl();
+    handlePopState();
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   async function handleRestoreCheckpoint(
     targetId: string,
@@ -565,7 +661,7 @@ export function WorkspaceShell({
   async function handleDeleteConversation(convId: string) {
     await convs.deleteConversationMutation.mutateAsync(convId);
     if (activeConversationId === convId) {
-      handleNewConversation();
+      resetToNewChat('replace');
     }
     toast.success('Conversation permanently deleted.');
   }
@@ -601,7 +697,7 @@ export function WorkspaceShell({
       onActivateVersion={async (params) =>
         docs.activateVersionMutation.mutateAsync(params)
       }
-      onSelectConversation={(id) => void handleSelectConversation(id)}
+      onSelectConversation={handleSelectConversation}
       onNewConversation={handleNewConversation}
       onDeleteConversation={handleDeleteConversation}
       onAskSuggestion={(q) => handleSendPrompt(q)}
@@ -814,6 +910,36 @@ export function WorkspaceShell({
                     </div>
                   </div>
                 </div>
+              ) : failedConversationId !== null ? (
+                <div
+                  role="alert"
+                  className="flex flex-col items-center gap-4 py-14 text-center"
+                >
+                  <p className="text-sm text-muted-foreground">
+                    This chat could not be loaded. Check your connection and try
+                    again.
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() =>
+                        void openConversation(failedConversationId, 'replace')
+                      }
+                    >
+                      <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                      Try again
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleNewConversation}
+                    >
+                      New chat
+                    </Button>
+                  </div>
+                </div>
               ) : chat.messages.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-14 text-center space-y-5">
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
@@ -860,6 +986,7 @@ export function WorkspaceShell({
                     key={msg.id}
                     msg={msg}
                     index={index}
+                    switchedToModel={modelSwitches.get(msg.id) ?? null}
                     messageCount={chat.messages.length}
                     isStreaming={isStreaming}
                     isCitationsExpanded={expandedCitationsIds.includes(msg.id)}
@@ -874,6 +1001,16 @@ export function WorkspaceShell({
                     }
                   />
                 ))
+              )}
+              {isStreaming && chat.messages.at(-1)?.role === 'user' && (
+                <Activity
+                  steps={[]}
+                  reasoning=""
+                  citations={[]}
+                  isLive
+                  hasAnswer={false}
+                  onSelectCitation={setActiveCitation}
+                />
               )}
               <div ref={bottomRef} />
             </div>

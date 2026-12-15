@@ -18,7 +18,7 @@ const messagesListSchema = z.object({
 const deletedSchema = z.object({ deleted: z.boolean() });
 const rewoundSchema = z.object({
   rewound: z.boolean(),
-  keepUntilMessageId: z.string().uuid(),
+  keepUntilMessageId: z.string().uuid().nullable(),
 });
 
 export async function fetchConversations(): Promise<ConversationSummary[]> {
@@ -46,7 +46,7 @@ export async function deleteConversation(conversationId: string): Promise<void> 
 
 export async function rewindConversationCheckpoint(params: {
   conversationId: string;
-  keepUntilMessageId: string;
+  keepUntilMessageId: string | null;
 }): Promise<void> {
   await httpRequest(`/api/conversations/${params.conversationId}/checkpoint`, {
     method: 'POST',

@@ -11,8 +11,7 @@ import {
 } from 'lucide-react';
 import { CONFIDENCE_LEVELS, type CitationItem } from '@groundly/shared';
 import { Badge } from '@/components/ui/badge';
-import { TracePanel } from '@/components/ai-elements/trace';
-import { ReasoningBlock } from '@/components/ai-elements/reasoning';
+import { Activity } from '@/components/ai-elements/activity';
 import { CitedMarkdown } from '@/components/ai-elements/inline-citation';
 import { CheckpointDivider } from '@/components/ai-elements/checkpoint';
 import {
@@ -22,6 +21,8 @@ import {
 } from '@/components/ai-elements/message-actions';
 import {
   extractMessageView,
+  findModelLabel,
+  getAnswerModelId,
   getVerificationNotice,
   type GroundlyUIMessage,
 } from './chat-message-view';
@@ -29,6 +30,8 @@ import {
 interface ChatMessageItemProps {
   msg: GroundlyUIMessage;
   index: number;
+  /** Set when this answer used a different model than the one before it. */
+  switchedToModel: string | null;
   messageCount: number;
   isStreaming: boolean;
   isCitationsExpanded: boolean;
@@ -43,11 +46,12 @@ interface ChatMessageItemProps {
 
 /**
  * Renders one chat turn: the user's prompt, or the assistant's answer with
- * its trace, reasoning, citations, verification badges and actions.
+ * its activity, citations, verification badges and actions.
  */
 export function ChatMessageItem({
   msg,
   index,
+  switchedToModel,
   messageCount,
   isStreaming,
   isCitationsExpanded,
@@ -61,13 +65,16 @@ export function ChatMessageItem({
 }: ChatMessageItemProps) {
   const view = extractMessageView(msg);
   const isLastMessage = index === messageCount - 1;
+  const isLive = isStreaming && isLastMessage;
   const isAssistant = msg.role === 'assistant';
   const isAbstained =
     view.confidence === CONFIDENCE_LEVELS.ABSTAINED ||
     Boolean(view.verification?.wasSelfAbstained);
   const verificationNotice = getVerificationNotice(
-    view.verification
+    view.verification,
+    view.trace
   );
+  const answerModelLabel = findModelLabel(getAnswerModelId(view));
   const citedSources = view.verification
     ? view.citations.filter((c) =>
         view.verification?.citedIndices.includes(c.index)
@@ -99,26 +106,26 @@ export function ChatMessageItem({
         </div>
       ) : (
         <div className="space-y-2.5">
-          <TracePanel
+          {switchedToModel && (
+            <div className="flex items-center gap-3 font-mono text-[10.5px] text-muted-foreground">
+              <span className="h-px flex-1 bg-border/70" aria-hidden="true" />
+              Switched to {switchedToModel}
+              <span className="h-px flex-1 bg-border/70" aria-hidden="true" />
+            </div>
+          )}
+          <Activity
             steps={view.trace}
-            isStreaming={isStreaming && isLastMessage}
-          />
-
-          <ReasoningBlock
             reasoning={view.reasoning}
-            isStreaming={
-              isStreaming &&
-              isLastMessage &&
-              view.text.length === 0
-            }
+            citations={view.citations}
+            isLive={isLive}
+            hasAnswer={view.text.length > 0}
+            onSelectCitation={onSelectCitation}
           />
 
+          {view.text.length > 0 && (
           <div className="rounded-2xl border border-border/75 bg-card px-5 py-4.5 sm:px-6 sm:py-5 shadow-2xs space-y-4">
             <CitedMarkdown
-              content={
-                view.text ||
-                (isStreaming && isLastMessage ? '…' : '')
-              }
+              content={view.text}
               citations={view.citations}
               onSelectCitation={onSelectCitation}
             />
@@ -253,8 +260,9 @@ export function ChatMessageItem({
               </div>
             )}
           </div>
+          )}
 
-          {!(isStreaming && isLastMessage) &&
+          {!isLive &&
             view.text.trim().length > 0 && (
               <MessageActions className="px-1">
                 <CopyActionButton
@@ -292,6 +300,12 @@ export function ChatMessageItem({
                     <BookOpen className="h-3.5 w-3.5" />
                     <span>Inspect sources</span>
                   </MessageAction>
+                )}
+
+                {answerModelLabel && (
+                  <span className="ml-auto self-center font-mono text-[10.5px] text-muted-foreground">
+                    {answerModelLabel}
+                  </span>
                 )}
               </MessageActions>
             )}

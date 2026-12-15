@@ -72,7 +72,7 @@ export function ContextMeter({
         ) : usage.wasAbstained ? (
           <>
             <ShieldCheck className="h-3 w-3 text-emerald-600" />
-            <span>0 LLM tokens (abstained)</span>
+            <span>{usage.totalTokens.toLocaleString()} tok (no answer)</span>
           </>
         ) : (
           <>
@@ -112,8 +112,20 @@ export function ContextMeter({
         <div className="space-y-1 font-mono text-[11px]">
           <MetricRow label="Context chunks" value={usage.contextChunkTokens} />
           <MetricRow label="Total input" value={usage.inputTokens} />
+          {Boolean(usage.cachedInputTokens) && (
+            <MetricRow
+              label="↳ reused from cache"
+              value={usage.cachedInputTokens ?? 0}
+            />
+          )}
           <MetricRow label="Reasoning (CoT)" value={usage.reasoningTokens} />
           <MetricRow label="Output" value={usage.outputTokens} />
+          {Boolean(usage.overheadTokens) && (
+            <MetricRow
+              label="Routing & checks"
+              value={usage.overheadTokens ?? 0}
+            />
+          )}
           <div className="flex items-center justify-between border-t border-border/60 pt-1 font-semibold text-foreground">
             <span>This turn</span>
             <span>{usage.totalTokens.toLocaleString()} tok</span>

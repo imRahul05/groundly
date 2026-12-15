@@ -45,12 +45,6 @@ function isSafeHttpUrl(href: string | undefined): href is string {
   }
 }
 
-function getSemanticTier(semanticScore: number): string {
-  if (semanticScore >= 0.52) return 'High';
-  if (semanticScore >= 0.36) return 'Medium';
-  return 'Low';
-}
-
 function getKeywordTier(lexicalScore: number): string {
   if (lexicalScore >= 0.3) return 'Strong';
   if (lexicalScore >= 0.12) return 'Good';
@@ -77,7 +71,6 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
   const semanticPercent = citation
     ? `${(citation.semanticScore * 100).toFixed(1)}%`
     : '0.0%';
-  const semanticTier = citation ? getSemanticTier(citation.semanticScore) : 'Low';
   const keywordTier = citation ? getKeywordTier(citation.lexicalScore) : 'None';
   const overallPercent = citation
     ? `${getNormalizedRrfPercent(citation.rrfScore)}%`
@@ -122,12 +115,13 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
               </SheetDescription>
             </SheetHeader>
 
+            {citation.rrfScore > 0 ? (
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <MetricCard
                 label="Meaning Match"
                 value={semanticPercent}
-                subtext={`Semantic · ${semanticTier}`}
-                tooltip="How closely this passage matches the meaning of your question using vector embeddings (pgvector), even when exact words differ. Scores above 52% indicate a strong match."
+                subtext="Semantic similarity"
+                tooltip="How closely this passage matches the meaning of your question using vector embeddings (pgvector), even when exact words differ. Compare it between passages of one answer; the scale depends on the embedding model."
               />
               <MetricCard
                 label="Keyword Match"
@@ -142,6 +136,12 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
                 tooltip="Combined ranking score (Reciprocal Rank Fusion, k = 60) merging both Meaning and Keyword search results. 100% means this passage ranked #1 in both searches."
               />
             </div>
+            ) : (
+              <p className="font-prose text-xs leading-relaxed text-muted-foreground">
+                This passage was read as part of your full document set or as
+                surrounding context, so it has no search score.
+              </p>
+            )}
 
             <Separator />
 
@@ -152,6 +152,12 @@ export function SourceDrawer({ citation, onClose }: SourceDrawerProps) {
               </div>
 
               <div className="rounded-xl border border-border/80 bg-card p-4 sm:p-5 font-prose text-[14px] leading-[1.75] text-foreground/95">
+                {cleanedPassage.length === 0 && (
+                  <p className="text-muted-foreground">
+                    This passage is no longer available because its document or
+                    version was deleted.
+                  </p>
+                )}
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   disallowedElements={['img']}
