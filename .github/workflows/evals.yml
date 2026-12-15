@@ -1,0 +1,57 @@
+name: Answer evals
+
+# Started by hand: every run calls a real model with EVAL_GOOGLE_API_KEY.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to score
+        default: gemini-4-hydrogen
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: groundly
+          POSTGRES_PASSWORD: groundly
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U groundly"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @groundly/shared build
+      - name: Run evals
+        env:
+          DATABASE_URL: postgresql://groundly:groundly@localhost:5432/groundly
+          LOCAL_DOCKER_SANDBOX: 'true'
+          DEMO_GOOGLE_API_KEY: ${{ secrets.EVAL_GOOGLE_API_KEY }}
+          DEMO_MAX_TOKENS_PER_USER: '5000000'
+          DEMO_MAX_MESSAGES_PER_DAY: '5000'
+          CHAT_MAX_MESSAGES_PER_MINUTE: '1000'
+          EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MIN_PASS_RATE: '0.9'
+        run: |
+          pnpm --filter @groundly/api exec tsx src/index.ts &
+          timeout 60 bash -c 'until curl -sf localhost:4000/api/account/me; do sleep 1; done'
+          pnpm eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: apps/api/evals/results
