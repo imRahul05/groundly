@@ -11,10 +11,25 @@ import { Progress } from '@/components/ui/progress';
 
 interface ContextMeterProps {
   usage: TokenUsageMetrics | null;
+  chatTotalTokens?: number;
   compact?: boolean;
 }
 
-export function ContextMeter({ usage, compact = false }: ContextMeterProps) {
+function formatCompactTokens(value: number): string {
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(2).replace(/\.?0+$/, '')}M`;
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  }
+  return value.toLocaleString();
+}
+
+export function ContextMeter({
+  usage,
+  chatTotalTokens,
+  compact = false,
+}: ContextMeterProps) {
   if (!usage) {
     return null;
   }
@@ -24,6 +39,9 @@ export function ContextMeter({ usage, compact = false }: ContextMeterProps) {
     Math.round((usage.totalTokens / Math.max(usage.contextWindow, 1)) * 1000) /
       10
   );
+  const remainingWindow = Math.max(0, usage.contextWindow - usage.totalTokens);
+  const showChatTotal =
+    typeof chatTotalTokens === 'number' && chatTotalTokens > usage.totalTokens;
 
   return (
     <HoverCard>
@@ -73,7 +91,7 @@ export function ContextMeter({ usage, compact = false }: ContextMeterProps) {
       >
         <div className="flex items-center justify-between gap-2">
           <span className="font-semibold text-foreground">
-            Context Budget ({ratio}%)
+            Context Window ({ratio}%)
           </span>
           <span className="truncate font-mono text-[10px] text-muted-foreground">
             {usage.modelId}
@@ -85,15 +103,29 @@ export function ContextMeter({ usage, compact = false }: ContextMeterProps) {
           className="h-1.5"
         />
 
+        <p className="font-mono text-[10px] text-muted-foreground">
+          {formatCompactTokens(usage.totalTokens)} /{' '}
+          {formatCompactTokens(usage.contextWindow)} used ·{' '}
+          {formatCompactTokens(remainingWindow)} left
+        </p>
+
         <div className="space-y-1 font-mono text-[11px]">
           <MetricRow label="Context chunks" value={usage.contextChunkTokens} />
           <MetricRow label="Total input" value={usage.inputTokens} />
           <MetricRow label="Reasoning (CoT)" value={usage.reasoningTokens} />
           <MetricRow label="Output" value={usage.outputTokens} />
           <div className="flex items-center justify-between border-t border-border/60 pt-1 font-semibold text-foreground">
-            <span>Total</span>
+            <span>This turn</span>
             <span>{usage.totalTokens.toLocaleString()} tok</span>
           </div>
+          {showChatTotal && (
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span>Chat total (all turns)</span>
+              <span className="font-semibold text-foreground">
+                {chatTotalTokens.toLocaleString()} tok
+              </span>
+            </div>
+          )}
         </div>
       </HoverCardContent>
     </HoverCard>

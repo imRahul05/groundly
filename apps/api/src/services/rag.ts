@@ -43,8 +43,16 @@ export interface RetrievalOutput {
   rawCandidateCount: number;
 }
 
-const MAX_CONTEXT_TOKENS = 12000;
-const MAX_CHUNKS = 16;
+const SINGLE_DOC_MAX_CONTEXT_TOKENS = 6000;
+const MULTI_DOC_MAX_CONTEXT_TOKENS = 7500;
+const SINGLE_DOC_MAX_CHUNKS = 10;
+const MULTI_DOC_MAX_CHUNKS = 12;
+const MAX_CONTEXT_TOKENS = SINGLE_DOC_MAX_CONTEXT_TOKENS;
+const MAX_CHUNKS = SINGLE_DOC_MAX_CHUNKS;
+const MIN_GUARANTEED_CHUNKS = 6;
+const SEMANTIC_TAIL_MARGIN = 0.14;
+const STRONG_LEXICAL_TAIL_FLOOR = 0.12;
+const RRF_TAIL_RATIO = 0.65;
 const SEMANTIC_FLOOR = 0.28;
 const LEXICAL_FLOOR = 0.04;
 const HIGH_CONFIDENCE_FLOOR = 0.52;
@@ -190,6 +198,39 @@ function computeContentFingerprint(content: string): string {
   const basis =
     normalized.length > 0 ? normalized : content.replace(/\s+/g, ' ').trim();
   return basis.slice(0, 240).toLowerCase();
+}
+
+/**
+ * Drops weak trailing noise while preserving every genuinely relevant chunk:
+ * - Always keeps at least `minKeep` ranked candidates so broad questions never starve.
+ * - Beyond `minKeep`, retains any candidate within `SEMANTIC_TAIL_MARGIN` of the
+ *   top semantic hit, or with strong exact lexical match (`>= 0.12`), or strong RRF agreement.
+ */
+export function pruneLowRelevanceTail(
+  candidates: HybridCandidate[],
+  minKeep: number = MIN_GUARANTEED_CHUNKS
+): HybridCandidate[] {
+  if (candidates.length <= minKeep) {
+    return candidates;
+  }
+
+  let topSemantic = 0;
+  let topRrf = 0;
+  for (const c of candidates) {
+    if (c.semanticScore > topSemantic) topSemantic = c.semanticScore;
+    if (c.rrfScore > topRrf) topRrf = c.rrfScore;
+  }
+
+  const semanticCutoff = Math.max(SEMANTIC_FLOOR, topSemantic - SEMANTIC_TAIL_MARGIN);
+  const rrfCutoff = topRrf * RRF_TAIL_RATIO;
+
+  return candidates.filter(
+    (c, index) =>
+      index < minKeep ||
+      c.semanticScore >= semanticCutoff ||
+      c.lexicalScore >= STRONG_LEXICAL_TAIL_FLOOR ||
+      c.rrfScore >= rrfCutoff
+  );
 }
 
 export function selectDiverseCandidates(
@@ -778,18 +819,28 @@ export async function retrieveGroundedContext(params: {
     (c) =>
       c.semanticScore >= SEMANTIC_FLOOR - 0.04 || c.lexicalScore >= LEXICAL_FLOOR
   );
+  const pruned = pruneLowRelevanceTail(qualified);
+
+  const distinctDocCount = new Set(pruned.map((c) => c.documentId)).size;
+  const maxChunks =
+    distinctDocCount > 1 ? MULTI_DOC_MAX_CHUNKS : SINGLE_DOC_MAX_CHUNKS;
+  const maxContextTokens =
+    distinctDocCount > 1
+      ? MULTI_DOC_MAX_CONTEXT_TOKENS
+      : SINGLE_DOC_MAX_CONTEXT_TOKENS;
 
   const initialSelection = selectDiverseCandidates(
-    qualified,
-    MAX_CHUNKS,
-    MAX_CONTEXT_TOKENS
+    pruned,
+    maxChunks,
+    maxContextTokens
   );
   const selected: HybridCandidate[] = [...initialSelection.selected];
   let totalTokens = initialSelection.totalTokens;
 
-  // Neighbor chunk expansion: fetch immediate adjacent chunks (idx - 1, idx + 1) for top-2 hits
+  // Neighbor chunk expansion: fetch immediate adjacent chunks (idx - 1, idx + 1) for the top hit
+  // so split tables or clauses are never cut in half without dragging in unrelated sections.
   const topHitsForNeighbors = selected
-    .slice(0, 2)
+    .slice(0, 1)
     .filter(
       (hit): hit is HybridCandidate & { versionId: string; chunkIndex: number } =>
         typeof hit.versionId === 'string' && typeof hit.chunkIndex === 'number'
@@ -797,8 +848,8 @@ export async function retrieveGroundedContext(params: {
 
   if (
     topHitsForNeighbors.length > 0 &&
-    selected.length < MAX_CHUNKS &&
-    totalTokens < MAX_CONTEXT_TOKENS
+    selected.length < maxChunks &&
+    totalTokens < maxContextTokens
   ) {
     const neighborClauses = topHitsForNeighbors.map(
       (hit) =>
@@ -840,7 +891,7 @@ export async function retrieveGroundedContext(params: {
     );
 
     for (const row of neighborRows) {
-      if (selected.length >= MAX_CHUNKS) {
+      if (selected.length >= maxChunks) {
         break;
       }
       if (selectedChunkIds.has(row.chunk_id)) {
@@ -851,7 +902,7 @@ export async function retrieveGroundedContext(params: {
         continue;
       }
       const tokens = Number(row.token_count) || estimateTokenCount(row.content);
-      if (totalTokens + tokens > MAX_CONTEXT_TOKENS) {
+      if (totalTokens + tokens > maxContextTokens) {
         continue;
       }
 

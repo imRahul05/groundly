@@ -285,14 +285,21 @@ export function WorkspaceShell({
     onError: (message) => toast.error(message),
   });
 
-  const latestUsage = useMemo<TokenUsageMetrics | null>(() => {
-    for (let i = chat.messages.length - 1; i >= 0; i--) {
-      const msg = chat.messages[i];
+  const { latestUsage, chatTotalTokens } = useMemo<{
+    latestUsage: TokenUsageMetrics | null;
+    chatTotalTokens: number;
+  }>(() => {
+    let latest: TokenUsageMetrics | null = null;
+    let total = 0;
+    for (const msg of chat.messages) {
       if (!msg) continue;
       const view = extractMessageView(msg);
-      if (view.usage) return view.usage;
+      if (view.usage) {
+        latest = view.usage;
+        total += view.usage.totalTokens;
+      }
     }
-    return null;
+    return { latestUsage: latest, chatTotalTokens: total };
   }, [chat.messages]);
 
   const starterSuggestions = useMemo(() => {
@@ -954,6 +961,7 @@ export function WorkspaceShell({
                 hasDeepgramKey={hasDeepgramKey}
                 onToggleVoice={() => void voice.toggleRecording()}
                 contextUsage={latestUsage}
+                chatTotalTokens={chatTotalTokens}
               />
             </div>
           </div>

@@ -49,6 +49,7 @@ interface PromptInputProps {
   hasDeepgramKey: boolean;
   onToggleVoice: () => void;
   contextUsage?: TokenUsageMetrics | null;
+  chatTotalTokens?: number;
 }
 
 function formatTimer(seconds: number): string {
@@ -79,6 +80,7 @@ export function PromptInput({
   hasDeepgramKey,
   onToggleVoice,
   contextUsage = null,
+  chatTotalTokens,
 }: PromptInputProps) {
   const activeModel = getModelById(modelId);
 
@@ -233,7 +235,11 @@ export function PromptInput({
             </span>
           )}
 
-          <ContextMeter usage={contextUsage} compact />
+          <ContextMeter
+            usage={contextUsage}
+            chatTotalTokens={chatTotalTokens}
+            compact
+          />
 
           <Tooltip>
             <TooltipTrigger

@@ -10,10 +10,12 @@ import {
   buildSafeUntrustedBlock,
   buildSandboxedContext,
   evaluateAbstention,
+  pruneLowRelevanceTail,
   selectDiverseCandidates,
   verifyGroundedAnswer,
   type HybridCandidate,
 } from '../services/rag.js';
+import { buildRetrievalQuery } from '../services/chat-history.js';
 
 function makeCandidate(overrides: Partial<HybridCandidate> = {}): HybridCandidate {
   return {
@@ -375,6 +377,65 @@ describe('Advanced RAG: table deduplication, lexical query, abstention, diversit
       expect(result.citedIndices).toEqual([]);
       expect(result.wasSelfAbstained).toBe(false);
       expect(result.hasUncitedFactualClaims).toBe(true);
+    });
+  });
+
+  describe('Follow-up query isolation and relevance tail pruning', () => {
+    it('does not pollute standalone policy questions with previous turn keywords', () => {
+      const priorTurns = [
+        { role: 'user' as const, text: 'for what age, this policy is actually good?' },
+        { role: 'assistant' as const, text: 'Adults 18+ with no maximum entry age.' },
+      ];
+
+      const standalone =
+        'What are the policy exclusions and pre-existing disease waiting periods in this policy?';
+      expect(buildRetrievalQuery(priorTurns, standalone)).toBe(standalone);
+
+      const anaphoric = 'Does it also apply to diabetes?';
+      const expanded = buildRetrievalQuery(priorTurns, anaphoric);
+      expect(expanded.startsWith(anaphoric)).toBe(true);
+      expect(expanded).toContain('for what age');
+
+      const elliptical = 'What about maternity?';
+      const expandedShort = buildRetrievalQuery(priorTurns, elliptical);
+      expect(expandedShort.startsWith(elliptical)).toBe(true);
+    });
+
+    it('drops weak trailing noise beyond top 6 while keeping strong semantic or lexical hits', () => {
+      const topStrong: HybridCandidate[] = Array.from({ length: 6 }, (_, idx) =>
+        makeCandidate({
+          chunkId: `00000000-0000-4000-8000-0000000001${String(idx).padStart(2, '0')}`,
+          semanticScore: 0.72 - idx * 0.02,
+          lexicalScore: 0.15,
+          rrfScore: 0.03 - idx * 0.001,
+        })
+      );
+      const strongLexicalHit = makeCandidate({
+        chunkId: '00000000-0000-4000-8000-000000000198',
+        semanticScore: 0.35,
+        lexicalScore: 0.18,
+        rrfScore: 0.012,
+      });
+      const weakTrailingNoise: HybridCandidate[] = Array.from({ length: 5 }, (_, idx) =>
+        makeCandidate({
+          chunkId: `00000000-0000-4000-8000-0000000002${String(idx).padStart(2, '0')}`,
+          semanticScore: 0.31,
+          lexicalScore: 0.02,
+          rrfScore: 0.008,
+        })
+      );
+
+      const pruned = pruneLowRelevanceTail([
+        ...topStrong,
+        strongLexicalHit,
+        ...weakTrailingNoise,
+      ]);
+
+      expect(pruned).toHaveLength(7);
+      expect(pruned.map((c) => c.chunkId)).toContain(strongLexicalHit.chunkId);
+      for (const noise of weakTrailingNoise) {
+        expect(pruned.map((c) => c.chunkId)).not.toContain(noise.chunkId);
+      }
     });
   });
 });

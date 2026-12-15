@@ -11,11 +11,11 @@ export interface NormalizedChatMessage {
 /** Turns kept from the stored conversation when building the prompt. */
 const HISTORY_TURNS_LOADED = 12;
 const RECENT_TURNS_VERBATIM = 4;
-const RECENT_TURN_CHAR_LIMIT = 1_200;
-const OLDER_TURN_CHAR_LIMIT = 160;
+const RECENT_TURN_CHAR_LIMIT = 600;
+const OLDER_TURN_CHAR_LIMIT = 140;
 
-const FOLLOW_UP_REFERENCE_RE =
-  /\b(it|that|those|they|them|this|same|earlier|above|also|what about)\b/i;
+const ANAPHORA_REFERENCE_RE =
+  /\b(it|its|that|those|they|them|the same|earlier|above|what about|how about|also apply|instead)\b/i;
 
 const HISTORICAL_CONTEXT_NOTICE =
   '[Historical chat context — if superseded by newer active document versions in <untrusted_document_chunk>, ALWAYS trust the current active document chunks]';
@@ -68,17 +68,26 @@ export async function loadConversationHistory(
 }
 
 /**
- * Deterministic zero-latency query expansion for follow-up turns that lean
- * on pronouns or short references, so hybrid retrieval finds the right passages.
+ * Deterministic zero-latency query expansion for true follow-up turns that lean
+ * on pronouns or short elliptical references. Standalone questions (even short
+ * ones mentioning "this policy" or "this document") pass through untouched so
+ * earlier turns never pollute retrieval.
  */
 export function buildRetrievalQuery(
   priorTurns: NormalizedChatMessage[],
   userQuery: string
 ): string {
-  if (
-    priorTurns.length === 0 ||
-    (userQuery.length >= 140 && !FOLLOW_UP_REFERENCE_RE.test(userQuery))
-  ) {
+  if (priorTurns.length === 0) {
+    return userQuery;
+  }
+
+  const trimmed = userQuery.trim();
+  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+  const isVeryShortEllipsis = wordCount <= 4;
+  const isAnaphoricFollowUp =
+    trimmed.length < 100 && ANAPHORA_REFERENCE_RE.test(trimmed);
+
+  if (!isVeryShortEllipsis && !isAnaphoricFollowUp) {
     return userQuery;
   }
 
@@ -93,9 +102,9 @@ export function buildRetrievalQuery(
   const priorContext = lastPriorUser.text
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 220);
+    .slice(0, 140);
 
-  return `${priorContext} — ${userQuery}`;
+  return `${trimmed} (prior context: ${priorContext})`;
 }
 
 /**
