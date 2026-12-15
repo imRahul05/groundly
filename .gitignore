@@ -13,3 +13,4 @@ tsconfig.tsbuildinfo
 .vercel/
 .vercel
 .env*
+evals/results/
