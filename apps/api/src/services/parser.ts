@@ -10,6 +10,7 @@ import {
   type SessionKeyOverrides,
 } from './vault.js';
 import { withTempFile } from './storage.js';
+import { UserFacingError } from '../lib/errors.js';
 
 export interface ParsedPage {
   pageNumber: number;
@@ -38,7 +39,7 @@ export async function validateUploadedFile(
 
   if (ext === '.pdf') {
     if (!detected || detected.mime !== 'application/pdf') {
-      throw new Error(
+      throw new UserFacingError(
         'File signature mismatch: uploaded file does not have valid PDF magic bytes.'
       );
     }
@@ -47,7 +48,7 @@ export async function validateUploadedFile(
 
   if (ext === '.docx') {
     if (!detected || !ALLOWED_BINARY_MIMES.has(detected.mime)) {
-      throw new Error(
+      throw new UserFacingError(
         'File signature mismatch: uploaded file is not a valid DOCX archive.'
       );
     }
@@ -61,12 +62,12 @@ export async function validateUploadedFile(
   if (ext === '.md' || ext === '.txt' || ext === '.csv') {
     // Reject binary payloads masquerading as plain text
     if (detected && !detected.mime.startsWith('text/')) {
-      throw new Error(
+      throw new UserFacingError(
         `Rejected binary content (${detected.mime}) disguised as ${ext}.`
       );
     }
     if (buffer.toString('utf8').trim().length === 0) {
-      throw new Error(
+      throw new UserFacingError(
         'Uploaded file is empty or contains only whitespace.'
       );
     }
@@ -78,7 +79,7 @@ export async function validateUploadedFile(
     return { ext, mimeType: mimeMap[ext] ?? 'text/plain' };
   }
 
-  throw new Error(
+  throw new UserFacingError(
     `Unsupported file format "${ext || 'unknown'}". Allowed formats: PDF, DOCX, MD, TXT, CSV.`
   );
 }
@@ -554,9 +555,7 @@ export async function countPdfPagesLocally(
   try {
     const pdf = await getDocumentProxy(new Uint8Array(buffer));
     const pageCount = typeof pdf.numPages === 'number' ? pdf.numPages : null;
-    if (typeof pdf.destroy === 'function') {
-      await pdf.destroy().catch(() => undefined);
-    }
+    await pdf.loadingTask.destroy().catch(() => undefined);
     return pageCount && pageCount > 0 ? pageCount : null;
   } catch {
     return null;
@@ -582,11 +581,11 @@ async function parsePdfLocally(buffer: Buffer): Promise<LocalPdfResult> {
     };
   } catch (error) {
     if (error instanceof Error && isPasswordProtectedPdfError(error)) {
-      throw new Error(
+      throw new UserFacingError(
         'This PDF is password-protected or encrypted. Remove the password and re-upload.'
       );
     }
-    throw new Error(
+    throw new UserFacingError(
       'This PDF file appears corrupted or unreadable and could not be parsed.'
     );
   }

@@ -6,6 +6,7 @@ import {
   boolean,
   timestamp,
   jsonb,
+  primaryKey,
   uniqueIndex,
   index,
   vector,
@@ -35,6 +36,25 @@ export const users = pgTable('users', {
     .default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Shared-key usage that must outlive the account, so deleting it and signing
+ * in again does not hand out a fresh allowance. Holds only a keyed hash of the
+ * email and counters: no tenant data, hence no RLS.
+ */
+export const demoUsageLedger = pgTable(
+  'demo_usage_ledger',
+  {
+    subjectHash: text('subject_hash').notNull(),
+    metric: text('metric').notNull(),
+    /** `total`, or a UTC day such as `2026-12-15` for daily caps. */
+    period: text('period').notNull(),
+    used: integer('used').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.subjectHash, table.metric, table.period] }),
+  ]
+);
 
 export const userApiKeys = pgTable(
   'user_api_keys',

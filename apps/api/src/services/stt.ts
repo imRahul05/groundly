@@ -4,6 +4,11 @@ import {
   STT_MODEL_IDS,
   type SttTokenResponse,
 } from '@groundly/shared';
+import { UserFacingError } from '../lib/errors.js';
+import {
+  DEMO_DAILY_METRICS,
+  consumeDemoDailyAllowance,
+} from './demo-quota.js';
 import {
   resolveProviderKey,
   type SessionKeyOverrides,
@@ -55,13 +60,16 @@ export async function transcribeWithDeepgram(
   );
 
   if (!resolved) {
-    throw new Error(
+    throw new UserFacingError(
       'No Deepgram API key configured. Add a Deepgram key in the API Key Vault or use browser voice dictation.'
     );
   }
 
   if (audioBuffer.length < 1000) {
     return { transcript: '' };
+  }
+  if (resolved.source === 'demo') {
+    await consumeDemoDailyAllowance(userId, DEMO_DAILY_METRICS.VOICE);
   }
 
   const baseMimeType = mimeType.split(';')[0]?.trim() || 'audio/webm';
@@ -78,7 +86,15 @@ export async function transcribeWithDeepgram(
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw new Error(`Deepgram STT failed (${response.status}): ${errorBody.slice(0, 200)}`);
+    console.warn(
+      `[stt] Deepgram returned ${response.status}: ${errorBody.slice(0, 200)}`
+    );
+    throw new UserFacingError(
+      response.status === 401 || response.status === 403
+        ? 'Deepgram rejected the API key. Check it in API Keys.'
+        : 'Speech transcription failed. Please try again.',
+      502
+    );
   }
 
   const parsed = deepgramResponseSchema.parse(await response.json());
@@ -108,9 +124,13 @@ export async function mintDeepgramStreamingToken(
   );
 
   if (!resolved) {
-    throw new Error(
+    throw new UserFacingError(
       'No Deepgram API key configured. Add a Deepgram key in the API Key Vault or use browser voice dictation.'
     );
+  }
+
+  if (resolved.source === 'demo') {
+    await consumeDemoDailyAllowance(userId, DEMO_DAILY_METRICS.VOICE);
   }
 
   try {

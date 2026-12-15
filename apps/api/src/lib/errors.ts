@@ -1,4 +1,5 @@
-import { APICallError } from 'ai';
+import { APICallError, RetryError } from 'ai';
+import type { Response } from 'express';
 
 /**
  * An error whose message is written for the end user and is safe to show
@@ -22,7 +23,14 @@ const GENERIC_GENERATION_ERROR =
  * a short explanation; anything else is replaced with a generic message so
  * internal details never reach the client. Callers log the original error.
  */
-export function toClientErrorMessage(error: unknown): string {
+export function toClientErrorMessage(
+  error: unknown,
+  fallback: string = GENERIC_GENERATION_ERROR
+): string {
+  if (RetryError.isInstance(error)) {
+    return toClientErrorMessage(error.lastError, fallback);
+  }
+
   if (error instanceof UserFacingError) {
     return error.message;
   }
@@ -40,5 +48,23 @@ export function toClientErrorMessage(error: unknown): string {
     }
   }
 
-  return GENERIC_GENERATION_ERROR;
+  return fallback;
+}
+
+/**
+ * Sends a failed request's response. Anything we did not write for users is
+ * logged and replaced with `fallback`.
+ */
+export function sendRouteError(
+  res: Response,
+  error: unknown,
+  fallback: string
+): void {
+  const isExpected = error instanceof UserFacingError;
+  if (!isExpected) {
+    console.error(`[api] ${fallback}:`, error);
+  }
+  res
+    .status(isExpected ? error.status : 500)
+    .json({ error: toClientErrorMessage(error, fallback) });
 }

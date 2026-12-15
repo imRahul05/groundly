@@ -7,6 +7,7 @@ import { LLM_PROVIDERS, type LlmProvider } from './constants.js';
  */
 export const MODEL_IDS = {
   // Google Gemini (2026)
+  GOOGLE_CARBON: 'gemini-4-carbon',
   GOOGLE_NEON: 'gemini-4-neon',
   GOOGLE_HYDROGEN: 'gemini-4-hydrogen',
   GOOGLE_GEMINI_3_5_LITE: 'gemini-3.5-flash-lite',
@@ -131,20 +132,20 @@ export interface ProviderGroup {
   models: readonly ModelOption[];
 }
 
-export const DEFAULT_CHAT_MODEL_ID: ModelId = MODEL_IDS.GOOGLE_NEON;
+export const DEFAULT_CHAT_MODEL_ID: ModelId = MODEL_IDS.GOOGLE_HYDROGEN;
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = REASONING_EFFORTS.LOW;
 
 export const MODEL_CATALOG: readonly ModelOption[] = [
   // --- Google ---
   {
-    id: MODEL_IDS.GOOGLE_NEON,
-    label: 'Gemini 4 Neon',
-    shortLabel: 'Gemini 4 Neon',
+    id: MODEL_IDS.GOOGLE_HYDROGEN,
+    label: 'Gemini 4 Hydrogen',
+    shortLabel: 'Gemini 4 Hydrogen',
     provider: LLM_PROVIDERS.GOOGLE,
     tier: MODEL_TIERS.BALANCED,
     supportsReasoning: true,
+    // Gemini 4 cannot switch thinking off; "low" is the lowest level it accepts.
     supportedReasoningLevels: [
-      REASONING_EFFORTS.OFF,
       REASONING_EFFORTS.LOW,
       REASONING_EFFORTS.MEDIUM,
       REASONING_EFFORTS.HIGH,
@@ -153,17 +154,36 @@ export const MODEL_CATALOG: readonly ModelOption[] = [
     defaultReasoning: REASONING_EFFORTS.LOW,
     temperatureSupport: TEMPERATURE_SUPPORT.ALWAYS,
     contextWindow: 1_048_576,
-    description: 'Fast next-gen Gemini 4 with configurable thinking levels',
+    description: 'Fast everyday Gemini 4 — works on free Google AI keys',
   },
   {
-    id: MODEL_IDS.GOOGLE_HYDROGEN,
-    label: 'Gemini 4 Hydrogen',
-    shortLabel: 'Gemini 4 Hydrogen',
+    id: MODEL_IDS.GOOGLE_NEON,
+    label: 'Gemini 4 Neon',
+    shortLabel: 'Gemini 4 Neon',
     provider: LLM_PROVIDERS.GOOGLE,
     tier: MODEL_TIERS.FLAGSHIP,
     supportsReasoning: true,
+    // Gemini 4 cannot switch thinking off; "low" is the lowest level it accepts.
     supportedReasoningLevels: [
-      REASONING_EFFORTS.OFF,
+      REASONING_EFFORTS.LOW,
+      REASONING_EFFORTS.MEDIUM,
+      REASONING_EFFORTS.HIGH,
+      REASONING_EFFORTS.MAX,
+    ],
+    defaultReasoning: REASONING_EFFORTS.LOW,
+    temperatureSupport: TEMPERATURE_SUPPORT.ALWAYS,
+    contextWindow: 1_048_576,
+    description: 'Stronger Gemini 4 for dense tables and contracts (paid key)',
+  },
+  {
+    id: MODEL_IDS.GOOGLE_CARBON,
+    label: 'Gemini 4 Carbon',
+    shortLabel: 'Gemini 4 Carbon',
+    provider: LLM_PROVIDERS.GOOGLE,
+    tier: MODEL_TIERS.FLAGSHIP,
+    supportsReasoning: true,
+    // Gemini 4 cannot switch thinking off; "low" is the lowest level it accepts.
+    supportedReasoningLevels: [
       REASONING_EFFORTS.LOW,
       REASONING_EFFORTS.MEDIUM,
       REASONING_EFFORTS.HIGH,
@@ -172,7 +192,7 @@ export const MODEL_CATALOG: readonly ModelOption[] = [
     defaultReasoning: REASONING_EFFORTS.MEDIUM,
     temperatureSupport: TEMPERATURE_SUPPORT.ALWAYS,
     contextWindow: 1_048_576,
-    description: 'Flagship Gemini 4 for dense multi-table & legal synthesis',
+    description: 'Most capable Gemini 4 for the hardest audits (paid key)',
   },
   {
     id: MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
@@ -209,7 +229,7 @@ export const MODEL_CATALOG: readonly ModelOption[] = [
     ],
     defaultReasoning: REASONING_EFFORTS.LOW,
     temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
-    contextWindow: 200_000,
+    contextWindow: 1_000_000,
     description: 'Fast, crisp citation adherence with adaptive thinking',
   },
   {
@@ -227,7 +247,7 @@ export const MODEL_CATALOG: readonly ModelOption[] = [
     ],
     defaultReasoning: REASONING_EFFORTS.MEDIUM,
     temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
-    contextWindow: 200_000,
+    contextWindow: 1_000_000,
     description: 'Precision document reasoning and structured analysis',
   },
   {
@@ -245,7 +265,7 @@ export const MODEL_CATALOG: readonly ModelOption[] = [
     ],
     defaultReasoning: REASONING_EFFORTS.HIGH,
     temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
-    contextWindow: 200_000,
+    contextWindow: 1_000_000,
     description: 'Deepest Claude reasoning for high-stakes contract audits',
   },
 
@@ -265,8 +285,8 @@ export const MODEL_CATALOG: readonly ModelOption[] = [
       REASONING_EFFORTS.MAX,
     ],
     defaultReasoning: REASONING_EFFORTS.LOW,
-    temperatureSupport: TEMPERATURE_SUPPORT.WHEN_NO_REASONING,
-    contextWindow: 400_000,
+    temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
+    contextWindow: 1_050_000,
     description: 'Nimble GPT-6 model with full reasoning effort control',
   },
   {
@@ -284,8 +304,8 @@ export const MODEL_CATALOG: readonly ModelOption[] = [
       REASONING_EFFORTS.MAX,
     ],
     defaultReasoning: REASONING_EFFORTS.MEDIUM,
-    temperatureSupport: TEMPERATURE_SUPPORT.WHEN_NO_REASONING,
-    contextWindow: 400_000,
+    temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
+    contextWindow: 1_050_000,
     description: 'Balanced GPT-6.1 generalist for tables and nuanced QA',
   },
   {
@@ -303,14 +323,13 @@ export const MODEL_CATALOG: readonly ModelOption[] = [
     ],
     defaultReasoning: REASONING_EFFORTS.HIGH,
     temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
-    contextWindow: 400_000,
+    contextWindow: 1_050_000,
     description: 'Flagship GPT-6.2 deep reasoner for complex numerical tables',
   },
 ] as const;
 
 export const FAST_ORIENTATION_MODEL_IDS: readonly ModelId[] = [
   MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
-  MODEL_IDS.GOOGLE_NEON,
   MODEL_IDS.ANTHROPIC_HAIKU,
   MODEL_IDS.OPENAI_LUNA,
 ] as const;
@@ -347,7 +366,7 @@ export function getModelById(modelId: string): ModelOption {
   if (found) {
     return found;
   }
-  return MODEL_CATALOG[0]!;
+  return MODEL_CATALOG.find((item) => item.id === DEFAULT_CHAT_MODEL_ID)!;
 }
 
 export function resolveSupportedReasoningEffort(
@@ -364,6 +383,22 @@ export function resolveSupportedReasoningEffort(
     model.supportedReasoningLevels[model.supportedReasoningLevels.length - 1] ??
     model.defaultReasoning
   );
+}
+
+/**
+ * Upper bound on generated tokens per answer. Thinking tokens count towards
+ * the provider's output limit, so the cap grows with the reasoning level.
+ */
+const MAX_OUTPUT_TOKENS_BY_REASONING: Record<ReasoningEffort, number> = {
+  [REASONING_EFFORTS.OFF]: 4_000,
+  [REASONING_EFFORTS.LOW]: 8_000,
+  [REASONING_EFFORTS.MEDIUM]: 16_000,
+  [REASONING_EFFORTS.HIGH]: 32_000,
+  [REASONING_EFFORTS.MAX]: 60_000,
+};
+
+export function getMaxOutputTokens(reasoning: ReasoningEffort): number {
+  return MAX_OUTPUT_TOKENS_BY_REASONING[reasoning];
 }
 
 export function getReasoningEffortMeta(

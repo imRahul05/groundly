@@ -190,6 +190,8 @@ export const traceStepSchema = z.object({
   detail: z.string(),
   status: z.enum(['running', 'done', 'abstained', 'error']),
   durationMs: z.number().int().nonnegative().optional(),
+  /** Answer sentences the claim check could not support from the cited passages. */
+  flaggedClaims: z.array(z.string()).optional(),
 });
 
 export const tokenUsageSchema = z.object({
@@ -201,6 +203,15 @@ export const tokenUsageSchema = z.object({
   contextWindow: z.number().int().positive(),
   wasAbstained: z.boolean(),
   modelId: z.string(),
+  /** Part of `inputTokens` served from the provider's prompt cache. */
+  cachedInputTokens: z.number().int().nonnegative().optional(),
+  /** Router and claim-check tokens, already included in `totalTokens`. */
+  overheadTokens: z.number().int().nonnegative().optional(),
+  /** What the user had selected, so a reopened chat restores it. */
+  requestedModelId: z.string().optional(),
+  requestedReasoning: reasoningEffortSchema.optional(),
+  /** Documents the user limited the question to; empty means all. */
+  scopeDocumentIds: z.array(z.string()).optional(),
 });
 
 export const citationVerificationSchema = z.object({
@@ -275,6 +286,7 @@ export const persistedMessageSchema = z.object({
   trace: z.array(traceStepSchema),
   usage: tokenUsageSchema.nullable(),
   confidence: confidenceLevelSchema.nullable(),
+  verification: citationVerificationSchema.nullable().optional(),
   createdAt: z.string(),
 });
 
@@ -299,7 +311,8 @@ export const chatRequestSchema = z.object({
 });
 
 export const checkpointRequestSchema = z.object({
-  keepUntilMessageId: z.string().uuid(),
+  /** Null clears the chat, e.g. to regenerate its first answer. */
+  keepUntilMessageId: z.string().uuid().nullable(),
 });
 
 export const sttResponseSchema = z.object({

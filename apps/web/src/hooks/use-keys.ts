@@ -77,6 +77,19 @@ export function useKeys(isAuthenticated: boolean) {
     return Boolean(status?.hasUserKey || status?.hasServerDemoKey);
   }
 
+  /** Like `isProviderReady`, but waits for the first key lookup to finish. */
+  async function waitForProviderReady(provider: KeyProvider): Promise<boolean> {
+    if (getSessionKeyFlags()[provider]) {
+      return true;
+    }
+    const data = await queryClient.ensureQueryData({
+      queryKey: KEYS_QUERY_KEY,
+      queryFn: fetchKeyStatuses,
+    });
+    const status = data.keys.find((k) => k.provider === provider);
+    return Boolean(status?.hasUserKey || status?.hasServerDemoKey);
+  }
+
   return {
     keys: keysQuery.data?.keys ?? [],
     activeEmbeddingProvider: keysQuery.data?.activeEmbeddingProvider ?? null,
@@ -85,6 +98,7 @@ export function useKeys(isAuthenticated: boolean) {
     sessionKeyFlags,
     isLoading: keysQuery.isLoading,
     isProviderReady,
+    waitForProviderReady,
     saveSessionKey: setSessionKey,
     removeSessionKey: deleteSessionKey,
     saveKeyMutation,

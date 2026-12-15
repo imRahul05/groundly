@@ -11,6 +11,7 @@ import {
   verifySessionToken,
   type SessionPayload,
 } from '../services/auth.js';
+import { loadPriorDemoUsage } from '../services/demo-quota.js';
 import {
   extractSessionOverrides,
   type SessionKeyOverrides,
@@ -48,6 +49,14 @@ function rememberCanonicalId(subject: string, canonicalId: string): void {
     }
   }
   syncedNeonUserMap.set(subject, canonicalId);
+}
+
+export function forgetSyncedUser(canonicalId: string): void {
+  for (const [subject, id] of syncedNeonUserMap) {
+    if (id === canonicalId) {
+      syncedNeonUserMap.delete(subject);
+    }
+  }
 }
 
 /**
@@ -102,6 +111,7 @@ async function ensureNeonUserRecord(session: SessionPayload): Promise<string> {
     return byEmail.id;
   }
 
+  const priorUsage = await loadPriorDemoUsage(session.email);
   await db
     .insert(users)
     .values({
@@ -109,6 +119,7 @@ async function ensureNeonUserRecord(session: SessionPayload): Promise<string> {
       email: session.email,
       name: session.name,
       passwordHash: NEON_MANAGED_PASSWORD_MARKER,
+      ...priorUsage,
     })
     .onConflictDoUpdate({
       target: users.id,

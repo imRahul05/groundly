@@ -46,6 +46,15 @@ const envSchema = z.object({
   DEMO_ANTHROPIC_API_KEY: z.string().optional().default(''),
   DEMO_LLAMA_CLOUD_API_KEY: z.string().optional().default(''),
   DEMO_DEEPGRAM_API_KEY: z.string().optional().default(''),
+  // Optional second-stage ranking. When set, questions and candidate passages
+  // are sent to Cohere; leave empty to keep everything on the chat provider.
+  RERANK_COHERE_API_KEY: z.string().optional().default(''),
+  RERANK_MODEL: z.string().optional().default('rerank-v5.0-fast'),
+  // Burst limit per user, on shared and personal keys alike.
+  CHAT_MAX_MESSAGES_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  // Per-user daily caps on the shared keys, for work not counted in tokens.
+  DEMO_MAX_UPLOADS_PER_DAY: z.coerce.number().int().positive().default(50),
+  DEMO_MAX_VOICE_REQUESTS_PER_DAY: z.coerce.number().int().positive().default(100),
   DEMO_MAX_DOCS_PER_USER: z.coerce.number().int().positive().default(50),
   DEMO_MAX_MESSAGES_PER_DAY: z.coerce.number().int().positive().default(250),
   DEMO_MAX_TOKENS_PER_USER: z.coerce.number().int().positive().default(30_000),

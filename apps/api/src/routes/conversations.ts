@@ -4,6 +4,8 @@ import { z } from 'zod';
 import {
   CONFIDENCE_LEVELS,
   checkpointRequestSchema,
+  type CitationItem,
+  type CitationVerification,
   type PersistedMessage,
 } from '@groundly/shared';
 import { withTenantDb } from '../db/client.js';
@@ -13,10 +15,33 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
 
+import { hydrateCitations } from '../services/citations.js';
+import { verifyGroundedAnswer } from '../services/rag.js';
+
 export const conversationsRouter = Router();
 conversationsRouter.use(requireAuth);
 
 const uuidSchema = z.string().uuid();
+
+/**
+ * Verification is a pure function of the answer and its passages, so it is
+ * recomputed instead of stored. It is skipped once a cited document is gone:
+ * the numbers can no longer be checked and would all look wrong.
+ */
+function restoreVerification(
+  role: string,
+  content: string,
+  citations: CitationItem[]
+): CitationVerification | null {
+  if (
+    role !== 'assistant' ||
+    citations.length === 0 ||
+    citations.some((c) => c.content.length === 0)
+  ) {
+    return null;
+  }
+  return verifyGroundedAnswer(content, citations);
+}
 
 conversationsRouter.get('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
@@ -74,13 +99,19 @@ conversationsRouter.get('/:id/messages', async (req: Request, res: Response) => 
       )
       .orderBy(asc(messages.createdAt));
 
-    const serialized: PersistedMessage[] = rows.map((m) => ({
+    const citationLists = await hydrateCitations(
+      tx,
+      authReq.user.userId,
+      rows.map((m) => m.citations ?? [])
+    );
+
+    const serialized: PersistedMessage[] = rows.map((m, i) => ({
       id: m.id,
       conversationId: m.conversationId,
       role: m.role === 'user' ? 'user' : 'assistant',
       content: m.content,
       reasoning: m.reasoning,
-      citations: m.citations ?? [],
+      citations: citationLists[i] ?? [],
       trace: m.trace ?? [],
       usage: m.usage ?? null,
       confidence:
@@ -89,6 +120,7 @@ conversationsRouter.get('/:id/messages', async (req: Request, res: Response) => 
         m.confidence === CONFIDENCE_LEVELS.ABSTAINED
           ? m.confidence
           : null,
+      verification: restoreVerification(m.role, m.content, citationLists[i] ?? []),
       createdAt: m.createdAt.toISOString(),
     }));
 
@@ -119,13 +151,39 @@ conversationsRouter.post(
       return;
     }
 
+    const { keepUntilMessageId } = body.data;
     const rewound = await withTenantDb(authReq.user.userId, async (tx) => {
+      if (keepUntilMessageId === null) {
+        const [conversation] = await tx
+          .update(conversations)
+          .set({ updatedAt: new Date() })
+          .where(
+            and(
+              eq(conversations.id, parsedId.data),
+              eq(conversations.userId, authReq.user.userId)
+            )
+          )
+          .returning({ id: conversations.id });
+        if (!conversation) {
+          return false;
+        }
+        await tx
+          .delete(messages)
+          .where(
+            and(
+              eq(messages.conversationId, conversation.id),
+              eq(messages.userId, authReq.user.userId)
+            )
+          );
+        return true;
+      }
+
       const [anchor] = await tx
         .select()
         .from(messages)
         .where(
           and(
-            eq(messages.id, body.data.keepUntilMessageId),
+            eq(messages.id, keepUntilMessageId),
             eq(messages.conversationId, parsedId.data),
             eq(messages.userId, authReq.user.userId)
           )
@@ -159,7 +217,7 @@ conversationsRouter.post(
       return;
     }
 
-    res.json({ rewound: true, keepUntilMessageId: body.data.keepUntilMessageId });
+    res.json({ rewound: true, keepUntilMessageId });
   }
 );
 

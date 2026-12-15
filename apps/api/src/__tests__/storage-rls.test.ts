@@ -96,11 +96,12 @@ describe('PostgreSQL Row-Level Security (RLS) live enforcement', () => {
 
   it(
     'verifies NOBYPASSRLS role, FORCE RLS on all 6 tenant tables, and cross-tenant isolation without WHERE user_id',
-    async () => {
+    async (ctx) => {
     const reachable = await isDatabaseReachable();
     if (!reachable) {
       // Guarded cleanly for offline CI environments without a live PostgreSQL instance
-      console.warn('[storage-rls.test] Skipping live PostgreSQL RLS check: database unreachable.');
+      // Reported as skipped, so a run without a database never looks verified.
+      ctx.skip('PostgreSQL is unreachable');
       return;
     }
 

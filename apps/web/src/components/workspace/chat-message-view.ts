@@ -1,11 +1,14 @@
 import type { UIMessage } from 'ai';
 import {
   CONFIDENCE_LEVELS,
+  MODEL_CATALOG,
   type CitationItem,
   type CitationVerification,
   type ConfidenceLevel,
   type MessageIdsPayload,
+  type ModelId,
   type PersistedMessage,
+  type ReasoningEffort,
   type TokenUsageMetrics,
   type TraceStep,
 } from '@groundly/shared';
@@ -55,12 +58,47 @@ export function formatCompactQuota(value: number): string {
   return value.toLocaleString();
 }
 
+/** Model the user picked for an answer, even if a helper model replied. */
+export function getAnswerModelId(view: ExtractedMessageView): string | null {
+  return view.usage?.requestedModelId ?? view.usage?.modelId ?? null;
+}
+
+/** Label for a stored model id; null once a model has left the catalog. */
+export function findModelLabel(modelId: string | null): string | null {
+  return MODEL_CATALOG.find((m) => m.id === modelId)?.label ?? null;
+}
+
+export interface ConversationSettings {
+  modelId: ModelId;
+  reasoning: ReasoningEffort;
+  scopeDocumentIds: string[];
+}
+
+/** What was selected when the chat was last used; null for older chats. */
+export function extractConversationSettings(
+  persisted: PersistedMessage[]
+): ConversationSettings | null {
+  for (const { usage } of [...persisted].reverse()) {
+    const model = MODEL_CATALOG.find((m) => m.id === usage?.requestedModelId);
+    if (usage && model) {
+      return {
+        modelId: model.id,
+        reasoning: usage.requestedReasoning ?? model.defaultReasoning,
+        scopeDocumentIds: usage.scopeDocumentIds ?? [],
+      };
+    }
+  }
+  return null;
+}
+
 export function getVerificationNotice(
-  verification: CitationVerification | null
+  verification: CitationVerification | null,
+  trace: TraceStep[]
 ): VerificationNotice | null {
   if (!verification || verification.wasSelfAbstained) {
     return null;
   }
+  const flaggedClaims = trace.flatMap((step) => step.flaggedClaims ?? []);
 
   const details: string[] = [];
   if (verification.invalidIndices.length > 0) {
@@ -75,6 +113,9 @@ export function getVerificationNotice(
   if (verification.hasUncitedFactualClaims) {
     details.push('Contains factual statement(s) without inline citations');
   }
+  if (flaggedClaims.length > 0) {
+    details.push(`Not clearly supported by its source: “${flaggedClaims[0]}”`);
+  }
 
   if (details.length === 0) {
     return null;
@@ -85,7 +126,9 @@ export function getVerificationNotice(
       ? 'Invalid citation'
       : verification.unverifiedNumbers.length > 0
         ? 'Verify figures'
-        : 'Uncited claim detected';
+        : flaggedClaims.length > 0
+          ? 'Check source'
+          : 'Uncited claim detected';
 
   return {
     label,
@@ -169,6 +212,9 @@ export function mapPersistedToUiMessages(
       parts.push({ type: 'reasoning', text: m.reasoning });
     }
     parts.push({ type: 'text', text: m.content });
+    if (m.verification) {
+      parts.push({ type: 'data-verification', data: m.verification });
+    }
     if (m.usage) {
       parts.push({ type: 'data-usage', data: m.usage });
     }

@@ -4,6 +4,7 @@ import {
   requireAuth,
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
+import { sendRouteError } from '../lib/errors.js';
 import {
   mintDeepgramStreamingToken,
   transcribeWithDeepgram,
@@ -25,9 +26,7 @@ sttRouter.post('/token', requireAuth, async (req: Request, res: Response) => {
     );
     res.json(tokenResponse);
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Unable to initialize voice stream';
-    res.status(400).json({ error: message });
+    sendRouteError(res, err, 'Unable to initialize voice stream');
   }
 });
 
@@ -58,9 +57,7 @@ sttRouter.post(
         durationSeconds: result.durationSeconds,
       });
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Speech transcription failed';
-      res.status(400).json({ error: message });
+      sendRouteError(res, err, 'Speech transcription failed');
     }
   }
 );

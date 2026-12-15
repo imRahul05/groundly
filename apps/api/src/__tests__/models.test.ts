@@ -11,8 +11,8 @@ import {
 } from '@groundly/shared';
 
 describe('Centralized Model Registry', () => {
-  it('registers all 9 configured models grouped across Google, Anthropic, and OpenAI', () => {
-    expect(MODEL_CATALOG).toHaveLength(9);
+  it('registers all 10 configured models grouped across Google, Anthropic, and OpenAI', () => {
+    expect(MODEL_CATALOG).toHaveLength(10);
     expect(PROVIDER_GROUPS.map((g) => g.provider)).toEqual([
       LLM_PROVIDERS.GOOGLE,
       LLM_PROVIDERS.ANTHROPIC,

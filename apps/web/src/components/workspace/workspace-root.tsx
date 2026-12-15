@@ -2,10 +2,12 @@
 
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
+import { setChatUrl } from '@/lib/chat-url';
 import { AuthScreen } from '@/components/auth/auth-screen';
 import { WorkspaceShell } from '@/components/workspace/workspace-shell';
 
-export default function HomePage() {
+/** Signed-in workspace, or the sign-in screen, for every workspace URL. */
+export function WorkspaceRoot() {
   const {
     user,
     isLoading,
@@ -37,8 +39,15 @@ export default function HomePage() {
   return (
     <WorkspaceShell
       user={user}
-      onLogout={() => logoutMutation.mutateAsync()}
-      onDeleteAccount={() => deleteAccountMutation.mutateAsync()}
+      onLogout={async () => {
+        await logoutMutation.mutateAsync();
+        // The next person to sign in here should not land on this chat.
+        setChatUrl(null, 'replace');
+      }}
+      onDeleteAccount={async () => {
+        await deleteAccountMutation.mutateAsync();
+        setChatUrl(null, 'replace');
+      }}
     />
   );
 }

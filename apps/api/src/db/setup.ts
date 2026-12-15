@@ -67,6 +67,16 @@ export async function initializeDatabase(): Promise<void> {
   `);
 
   await adminDb.execute(sql`
+    CREATE TABLE IF NOT EXISTS demo_usage_ledger (
+      subject_hash text NOT NULL,
+      metric text NOT NULL,
+      period text NOT NULL,
+      used integer NOT NULL DEFAULT 0,
+      PRIMARY KEY (subject_hash, metric, period)
+    )
+  `);
+
+  await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS user_api_keys (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

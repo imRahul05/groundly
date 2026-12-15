@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { authUserSchema, type AuthUser } from '@groundly/shared';
 import { authClient, clearCachedAuthToken } from '../auth/client';
+import { buildChatPath, readChatIdFromUrl } from '../chat-url';
 import { httpRequest } from './http';
 
 const userEnvelopeSchema = z.object({
@@ -36,7 +37,8 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
 export async function signInWithGoogle(): Promise<void> {
   const result = await authClient.signIn.social({
     provider: 'google',
-    callbackURL: '/',
+    // Come back to the chat link that was opened while signed out.
+    callbackURL: buildChatPath(readChatIdFromUrl()),
   });
 
   if (result.error) {

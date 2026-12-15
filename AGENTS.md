@@ -32,4 +32,5 @@ pnpm db:push # Apply Drizzle schema, pgvector HNSW/GIN indexes, and RLS policies
 pnpm lint    # Typecheck @groundly/shared + @groundly/api, ESLint @groundly/web
 pnpm test    # Run Vitest unit + live Neon RLS integration suite
 pnpm build   # Full production build of shared, API, and web
+pnpm eval    # Score answers end to end; uses a real model key (docs/evals.md)
 ```

@@ -17,6 +17,12 @@ function createApiError(status: number, message: string): Error & ApiRequestErro
   return err;
 }
 
+/** HTTP status of a failed API request, or null for network and other errors. */
+export function getErrorStatus(error: unknown): number | null {
+  const parsed = z.object({ status: z.number() }).safeParse(error);
+  return parsed.success ? parsed.data.status : null;
+}
+
 async function parseErrorResponse(res: Response): Promise<string> {
   try {
     const raw = await res.json();

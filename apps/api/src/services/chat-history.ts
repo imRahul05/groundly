@@ -1,5 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
-import type { ModelMessage } from 'ai';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { TenantDb } from '../db/client.js';
 import { messages } from '../db/schema.js';
 
@@ -8,11 +7,25 @@ export interface NormalizedChatMessage {
   text: string;
 }
 
-/** Turns kept from the stored conversation when building the prompt. */
-const HISTORY_TURNS_LOADED = 12;
-const RECENT_TURNS_VERBATIM = 4;
-const RECENT_TURN_CHAR_LIMIT = 600;
-const OLDER_TURN_CHAR_LIMIT = 140;
+export interface ConversationHistory {
+  /** Newest stored messages, oldest first. */
+  turns: NormalizedChatMessage[];
+  /** Messages in the conversation that are older than `turns`. */
+  skippedCount: number;
+}
+
+const MIN_VERBATIM_MESSAGES = 4;
+/**
+ * Older messages are folded into a note this many at a time. Between folds the
+ * history only grows at the end, so the provider can keep reusing its cache.
+ */
+const FOLD_STEP = 8;
+const MAX_FOLDED_MESSAGES = 16;
+/** Enough rows for the longest verbatim tail plus the folded note. */
+const HISTORY_MESSAGES_LOADED =
+  MIN_VERBATIM_MESSAGES + FOLD_STEP + MAX_FOLDED_MESSAGES;
+const VERBATIM_CHAR_LIMIT = 1_200;
+const FOLDED_CHAR_LIMIT = 160;
 
 const ANAPHORA_REFERENCE_RE =
   /\b(it|its|that|those|they|them|the same|earlier|above|what about|how about|also apply|instead)\b/i;
@@ -47,24 +60,30 @@ export async function loadConversationHistory(
   tx: TenantDb,
   conversationId: string,
   userId: string
-): Promise<NormalizedChatMessage[]> {
+): Promise<ConversationHistory> {
   const rows = await tx
-    .select({ role: messages.role, content: messages.content })
+    .select({
+      role: messages.role,
+      content: messages.content,
+      total: sql<number>`count(*) over ()`.mapWith(Number),
+    })
     .from(messages)
     .where(
       and(eq(messages.conversationId, conversationId), eq(messages.userId, userId))
     )
     .orderBy(desc(messages.createdAt))
-    .limit(HISTORY_TURNS_LOADED);
+    .limit(HISTORY_MESSAGES_LOADED);
 
-  return rows
+  const turns = rows
     .reverse()
     .filter(
-      (row): row is { role: 'user' | 'assistant'; content: string } =>
+      (row): row is typeof row & { role: 'user' | 'assistant' } =>
         (row.role === 'user' || row.role === 'assistant') &&
         row.content.trim().length > 0
     )
     .map((row) => ({ role: row.role, text: row.content }));
+
+  return { turns, skippedCount: (rows[0]?.total ?? 0) - rows.length };
 }
 
 /**
@@ -108,42 +127,75 @@ export function buildRetrievalQuery(
 }
 
 /**
- * Token-efficient history compaction: keeps the most recent turns verbatim
- * and folds older ones into a single short reference note.
+ * Passage numbers restart with every request, so an old "[3]" would point at
+ * the wrong passage in the new one.
  */
-export function compactConversationHistory(
-  priorTurns: NormalizedChatMessage[]
-): ModelMessage[] {
-  if (priorTurns.length === 0) {
+function stripCitationMarkers(text: string): string {
+  return text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\](?!\()/g, '');
+}
+
+function clip(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
+}
+
+/**
+ * Turns stored messages into prompt history: the latest ones nearly verbatim,
+ * older ones folded into one short note.
+ *
+ * The result is plain text built only from the database, so it is the same
+ * whichever model answered earlier turns and whichever model answers next.
+ */
+export function buildPromptHistory(
+  history: ConversationHistory
+): NormalizedChatMessage[] {
+  const { turns, skippedCount } = history;
+  if (turns.length === 0) {
     return [];
   }
 
-  const toModelMessage = (m: NormalizedChatMessage): ModelMessage => ({
-    role: m.role,
-    content: m.text.slice(0, RECENT_TURN_CHAR_LIMIT),
-  });
+  const total = skippedCount + turns.length;
+  const foldEnd =
+    Math.floor(Math.max(0, total - MIN_VERBATIM_MESSAGES) / FOLD_STEP) *
+    FOLD_STEP;
+  const splitAt = Math.max(0, foldEnd - skippedCount);
+  const folded = turns.slice(
+    Math.max(0, splitAt - MAX_FOLDED_MESSAGES),
+    splitAt
+  );
+  const recent = turns.slice(splitAt);
 
-  if (priorTurns.length <= RECENT_TURNS_VERBATIM) {
-    const mapped = priorTurns.map(toModelMessage);
-    const firstMsg = mapped[0];
-    if (firstMsg && firstMsg.role === 'user' && typeof firstMsg.content === 'string') {
-      mapped[0] = {
-        role: 'user',
-        content: `${HISTORICAL_CONTEXT_NOTICE}\n${firstMsg.content}`,
-      };
-      return mapped;
+  const note = [
+    HISTORICAL_CONTEXT_NOTICE,
+    ...folded.map(
+      (m) =>
+        `${m.role === 'user' ? 'Q' : 'A'}: ${clip(stripCitationMarkers(m.text).replace(/\s+/g, ' '), FOLDED_CHAR_LIMIT)}`
+    ),
+  ].join('\n');
+
+  return mergeSameRole([
+    { role: 'user', text: note },
+    ...recent.map((m) => ({
+      role: m.role,
+      text: clip(
+        m.role === 'assistant' ? stripCitationMarkers(m.text) : m.text,
+        VERBATIM_CHAR_LIMIT
+      ),
+    })),
+  ]);
+}
+
+/** Providers expect alternating roles; a failed turn can leave two in a row. */
+function mergeSameRole(
+  turns: NormalizedChatMessage[]
+): NormalizedChatMessage[] {
+  const merged: NormalizedChatMessage[] = [];
+  for (const turn of turns) {
+    const previous = merged.at(-1);
+    if (previous?.role === turn.role) {
+      previous.text = `${previous.text}\n\n${turn.text}`;
+    } else {
+      merged.push({ ...turn });
     }
-    return [{ role: 'user', content: HISTORICAL_CONTEXT_NOTICE }, ...mapped];
   }
-
-  const older = priorTurns.slice(0, -RECENT_TURNS_VERBATIM);
-  const recent = priorTurns.slice(-RECENT_TURNS_VERBATIM);
-  const condensedOlder = older
-    .map((m) => `${m.role === 'user' ? 'Q' : 'A'}: ${m.text.slice(0, OLDER_TURN_CHAR_LIMIT)}`)
-    .join('\n');
-
-  return [
-    { role: 'user', content: `${HISTORICAL_CONTEXT_NOTICE}\n${condensedOlder}` },
-    ...recent.map(toModelMessage),
-  ];
+  return merged;
 }
