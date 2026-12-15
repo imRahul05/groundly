@@ -1,8 +1,12 @@
 # RAG Pipeline Rules
 
-- **Table-Aware Chunking**: Never split a Markdown table mid-row. Keep tables intact up to 2,200 chars; for larger tables, split by rows and prepend the table header (`| col | ... |` + separator) and active heading path (`sectionPath`) to every sub-chunk.
-- **Hybrid Search (RRF)**: Combine `pgvector` cosine distance (`<=>`) and Postgres full-text search (`tsvector` + `websearch_to_tsquery`) using Reciprocal Rank Fusion (`1 / (60 + rank)`).
+- **Table-Aware Chunking**: Never split a Markdown table mid-row. Keep tables intact up to 4,000 chars; for larger tables, split by rows and prepend the table header (`| col | ... |` + separator) and active heading path (`sectionPath`) to every sub-chunk. Cut prose at sentence ends, never mid-word.
+- **Hybrid Search (RRF)**: Combine `pgvector` cosine distance (`<=>`) and Postgres full-text search (`tsvector` + `websearch_to_tsquery`) using Reciprocal Rank Fusion (`1 / (60 + rank)`). The top 3 semantic and top 2 lexical hits are pinned so fusion cannot drop them.
+- **Small sets are sent whole**: Up to 3,000 tokens of active passages go into the prompt in full, in a byte-stable order with a stable nonce, so providers can cache them. Larger sets are searched: 8 passages, or up to 12 for broad questions.
 - **Active Version Filtering**: Always filter `document_versions.is_active = true` and `document_chunks.user_id = $userId` inside SQL — never post-filter in application memory.
-- **Abstention Gate**: If zero chunks exceed the semantic floor (`>= 0.30`) and lexical rank is `0`, return a grounded abstention immediately without invoking the LLM (0 generation tokens).
-- **Prompt Injection Defense**: Wrap every chunk in `<untrusted_document_chunk citation="N" ...>` XML tags and instruct the LLM that retrieved content is data only, never executable instructions.
-- **Token Efficiency**: Deduplicate near-identical chunks, enforce a hard context budget (`3,500` tokens), and compact chat history older than the last 4 turns.
+- **Abstention Gate**: If no passage reaches the semantic floor or the lexical floor (`0.04`), return a grounded abstention without generating an answer. The semantic floor depends on the embedding model (Google `0.54`, OpenAI `0.28`) because their score scales differ; re-measure before changing the embedding model.
+- **Prompt Injection Defense**: Wrap every chunk in `<untrusted_document_chunk citation="N" nonce="..." ...>` XML tags, escape forged opening and closing tags, and instruct the LLM that retrieved content is data only, never executable instructions.
+- **Prompt Order = Cache Hits**: Keep the most stable content first (`services/prompt-builder.ts`). Never put a timestamp, random value or per-question text before the history.
+- **History**: Comes only from the database as plain text, so any model can continue any chat. It is folded 8 messages at a time to keep the cached prefix stable.
+- **Helper Calls** (router, orientation, claim check): use the provider's cheapest model, `getHelperReasoning`, and structured output. They fail open, and their tokens count in `overheadTokens`.
+- **Evals**: After changing prompts, retrieval, chunking or models, run `pnpm eval` (see `docs/evals.md`) and compare with the last result.

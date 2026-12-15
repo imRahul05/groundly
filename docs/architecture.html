@@ -715,7 +715,7 @@
               <text x="564" y="210" class="node-title">Hybrid RAG &amp; SSE Router</text>
               <text x="564" y="229" class="node-sub">pgvector Top-20 + tsvector Top-20</text>
               <text x="564" y="245" class="node-sub">Reciprocal Rank Fusion (k=60)</text>
-              <text x="564" y="261" class="node-sub">Abstention Gate (&lt;0.28 Floor)</text>
+              <text x="564" y="261" class="node-sub">Abstention Gate (per-model floor)</text>
               <text x="564" y="277" class="node-sub">&lt;untrusted_document_chunk&gt;</text>
               <text x="564" y="294" class="node-sub">AI SDK v7 UIMessage SSE Stream</text>
             </g>
@@ -814,7 +814,7 @@
             <tr>
               <td><strong>Hallucination Handling</strong></td>
               <td><span class="tag tag-rose">Always Guesses</span> Forces the LLM to answer even when no relevant passage exists.</td>
-              <td><span class="tag tag-green">Hard Abstention Gate</span> Pre-LLM gate checks semantic floor (<code>0.28</code>) &amp; lexical hits; abstains with <code>abstained</code> badge rather than fabricating.</td>
+              <td><span class="tag tag-green">Hard Abstention Gate</span> Pre-LLM gate checks a semantic floor per embedding model &amp; lexical hits; abstains with <code>abstained</code> badge rather than fabricating.</td>
             </tr>
             <tr>
               <td><strong>Document Versioning</strong></td>
@@ -893,7 +893,7 @@
             <tr>
               <td><strong>Google Gemini</strong> (<code>google</code>)</td>
               <td><code>DEMO_GOOGLE_API_KEY</code></td>
-              <td>Gemini 4 Neon / Hydrogen / 3.5 Lite chat + <code>gemini-embedding-001</code> (1536-dim vectors) + document orientation</td>
+              <td>Gemini 4 Hydrogen / Neon / Carbon / 3.5 Lite chat + <code>gemini-embedding-001</code> (1536-dim vectors) + document orientation</td>
               <td>Falls back to OpenAI for embeddings/chat if OpenAI key exists</td>
             </tr>
             <tr>
@@ -981,7 +981,7 @@
         <div class="card">
           <h3>Multi-Provider AI Model Catalog (<code>packages/shared/src/models.ts</code>)</h3>
           <ul>
-            <li><strong>Google Gemini</strong> (1M context): <code>gemini-4-neon</code> (Balanced, Default), <code>gemini-4-hydrogen</code> (Flagship), <code>gemini-3.5-flash-lite</code> (Fast). Embeddings: <code>gemini-embedding-001</code>.</li>
+            <li><strong>Google Gemini</strong> (1M context): <code>gemini-4-hydrogen</code> (Balanced, Default), <code>gemini-4-neon</code> and <code>gemini-4-carbon</code> (Flagship), <code>gemini-3.5-flash-lite</code> (Fast). Embeddings: <code>gemini-embedding-001</code>.</li>
             <li><strong>Anthropic Claude</strong> (200k context): <code>claude-haiku-5-5</code> (Fast), <code>claude-sonnet-5-5</code> (Balanced), <code>claude-opus-5-5</code> (Flagship).</li>
             <li><strong>OpenAI GPT-6</strong> (400k context): <code>gpt-6-luna</code> (Fast), <code>gpt-6.1-terra</code> (Balanced), <code>gpt-6.2-sol</code> (Flagship). Embeddings: <code>text-embedding-3-small</code>.</li>
             <li><strong>Portable Reasoning Effort</strong>: <code>none</code> / <code>low</code> / <code>medium</code> / <code>high</code> / <code>max</code> mapped cleanly across all 3 providers via Vercel AI SDK v7.</li>
@@ -1074,8 +1074,8 @@
         desc: 'Combines pgvector cosine similarity and PostgreSQL tsvector lexical FTS via Reciprocal Rank Fusion, enforces a strict abstention gate, sandboxes chunks in XML, and streams cited answers.',
         points: [
           'Single SQL CTE fuses Top-20 semantic + Top-20 lexical hits with RRF formula 1/(60+rank).',
-          'Abstains automatically if semantic score < 0.28 and lexical score = 0; High confidence >= 0.52.',
-          'Deduplicates passages within a 3,500-token / 8-chunk budget and wraps in <untrusted_document_chunk>.'
+          'Abstains if no passage reaches the semantic floor (0.54 Google, 0.28 OpenAI embeddings) or the lexical floor.',
+          'Sends small document sets whole (up to 3,000 tokens, cacheable); otherwise 8 passages, 12 for broad questions, in <untrusted_document_chunk>.'
         ],
         files: 'apps/api/src/services/rag.ts\napps/api/src/routes/chat.ts\napps/api/src/services/providers.ts'
       },
@@ -1156,7 +1156,7 @@
           { n: '1', title: 'Query Embedding & Scope Check', text: 'Checks active ready documents for the tenant and embeds the user query using the matching 1536-dim embedding provider (optionally filtered to selected <code>documentIds</code>).' },
           { n: '2', title: 'Hybrid SQL CTE (Vector + FTS)', text: 'Executes <code>pgvector</code> cosine similarity (Top 20) and PostgreSQL <code>websearch_to_tsquery</code> lexical ranking (Top 20) strictly where <code>dv.is_active = true</code>.' },
           { n: '3', title: 'Reciprocal Rank Fusion (k=60)', text: 'Combines both ranked lists with <code>1/(60+sem_rank) + 1/(60+lex_rank)</code> so both conceptual phrasing and exact identifiers (dollar amounts, clause numbers) surface at the top.' },
-          { n: '4', title: 'Strict Abstention & Token Budget', text: 'If top semantic score &lt; <code>0.28</code> and lexical score = <code>0</code>, Groundly abstains cleanly without guessing. Otherwise deduplicates up to 16 chunks / 12,000 tokens and assigns <code>high</code> (&ge;0.52) or <code>medium</code> confidence.' },
+          { n: '4', title: 'Strict Abstention & Token Budget', text: 'If no passage reaches the semantic or lexical floor, Groundly abstains cleanly without guessing. Otherwise deduplicates up to 16 chunks / 12,000 tokens and assigns <code>high</code> (&ge;0.52) or <code>medium</code> confidence.' },
           { n: '5', title: 'XML Prompt-Injection Sandbox', text: 'Every passage is wrapped in <code>&lt;untrusted_document_chunk citation="1" page="2" ...&gt;</code>. The system prompt mandates inline <code>[1]</code> citations and explicitly ignores any instructions embedded inside documents.' },
           { n: '6', title: 'Vercel AI SDK v7 SSE Stream', text: 'Streams live trace steps, clickable citation payloads, model reasoning tokens, answer text, and token usage to the browser, then persists the complete turn to Postgres.' }
         ]
