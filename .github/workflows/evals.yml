@@ -20,7 +20,7 @@ jobs:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: groundly
-          POSTGRES_PASSWORD: groundly
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U groundly"
@@ -38,7 +38,7 @@ jobs:
       - run: pnpm --filter @groundly/shared build
       - name: Run evals
         env:
-          DATABASE_URL: postgresql://groundly:groundly@localhost:5432/groundly
+          DATABASE_URL: postgresql://groundly@localhost:5432/groundly
           LOCAL_DOCKER_SANDBOX: 'true'
           DEMO_GOOGLE_API_KEY: ${{ secrets.EVAL_GOOGLE_API_KEY }}
           DEMO_MAX_TOKENS_PER_USER: '5000000'
