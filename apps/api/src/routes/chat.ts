@@ -284,9 +284,9 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         if (instantGarbageReply) {
           pushTrace({
             id: 'route',
-            label: 'Prompt guard',
+            label: 'Checked request',
             detail:
-              'Blocked low-signal spam/garbage before retrieval (0 tokens spent).',
+              'Not related to your uploaded documents — answered directly (0 tokens spent).',
             status: 'abstained',
             durationMs: 0,
           });
@@ -362,8 +362,10 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             const isRefusal = route.action === ROUTER_ACTIONS.REFUSE;
             pushTrace({
               id: 'route',
-              label: isRefusal ? 'Prompt guard' : 'Direct reply',
-              detail: `Handled directly via ${routerModel.modelOption.label} (0 document chunks retrieved).`,
+              label: isRefusal ? 'Checked request' : 'Quick chat',
+              detail: isRefusal
+                ? `Not related to your uploaded documents — answered directly via ${routerModel.modelOption.label}.`
+                : `No document search needed — replied directly via ${routerModel.modelOption.label}.`,
               status: isRefusal ? 'abstained' : 'done',
               durationMs: route.durationMs,
             });
@@ -466,9 +468,9 @@ chatRouter.post('/', async (req: Request, res: Response) => {
 
           pushTrace({
             id: 'abstain',
-            label: 'Abstention gate',
+            label: 'Checked your documents',
             detail:
-              'Short-circuited before LLM call (0 generation tokens spent).',
+              'No matching passages found — skipped answer generation to avoid guessing.',
             status: 'abstained',
             durationMs: 0,
           });

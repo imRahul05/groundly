@@ -135,7 +135,11 @@ export function ChatMessageItem({
                         className="gap-1 border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-400"
                       >
                         <ShieldAlert className="h-3 w-3" />
-                        Abstained — insufficient source evidence
+                        {view.trace.length === 1 &&
+                        view.trace[0]?.id === 'route' &&
+                        view.trace[0]?.status === 'abstained'
+                          ? 'Outside document scope'
+                          : 'Not mentioned in your documents'}
                       </Badge>
                     ) : (
                       (citedSources.length > 0 ||

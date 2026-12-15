@@ -32,6 +32,17 @@ export function TracePanel({ steps, isStreaming }: TracePanelProps) {
 
   const latestStep = steps[steps.length - 1];
   const hasAbstained = steps.some((s) => s.status === 'abstained');
+  const isRouteOnly = steps.length === 1 && steps[0]?.id === 'route';
+  const headerLabel =
+    isStreaming && latestStep
+      ? latestStep.label
+      : isRouteOnly && hasAbstained
+        ? 'Skipped document search'
+        : isRouteOnly
+          ? 'Replied directly'
+          : hasAbstained
+            ? 'No matching info found'
+            : 'Answered from your documents';
   const totalMs = steps.reduce((acc, s) => acc + (s.durationMs ?? 0), 0);
   const expanded = isOpen || isStreaming;
 
@@ -48,11 +59,7 @@ export function TracePanel({ steps, isStreaming }: TracePanelProps) {
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
             )}
             <span className="font-medium text-foreground/90 truncate">
-              {isStreaming && latestStep
-                ? latestStep.label
-                : hasAbstained
-                  ? 'Abstention gate triggered'
-                  : `Verified across ${steps.length} RAG steps`}
+              {headerLabel}
             </span>
             {totalMs > 0 && !isStreaming && (
               <span className="rounded-full border border-border/70 bg-background/70 px-1.5 py-px font-mono text-[10px] tabular-nums text-muted-foreground">
