@@ -1,6 +1,6 @@
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
-import type { CitationItem } from '@groundly/shared';
+import { stripChartHints, type CitationItem } from '@groundly/shared';
 import { getHelperReasoning, type ResolvedLanguageModel } from './providers.js';
 import { escapeUntrustedContent, splitSentences } from './rag.js';
 
@@ -87,7 +87,7 @@ export async function checkClaims(params: {
   abortSignal?: AbortSignal;
 }): Promise<ClaimCheckResult> {
   const { answer, citations, model, abortSignal } = params;
-  const claims = findWeaklySupportedClaims(answer, citations);
+  const claims = findWeaklySupportedClaims(stripChartHints(answer), citations);
   if (claims.length === 0) {
     return { flaggedClaims: [], checkedCount: 0, tokens: 0 };
   }

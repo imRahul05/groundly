@@ -9,7 +9,11 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { CONFIDENCE_LEVELS, type CitationItem } from '@groundly/shared';
+import {
+  CONFIDENCE_LEVELS,
+  stripChartHints,
+  type CitationItem,
+} from '@groundly/shared';
 import { Badge } from '@/components/ui/badge';
 import { Activity } from '@/components/ai-elements/activity';
 import { CitedMarkdown } from '@/components/ai-elements/inline-citation';
@@ -127,6 +131,7 @@ export function ChatMessageItem({
             <CitedMarkdown
               content={view.text}
               citations={view.citations}
+              isStreaming={isLive}
               onSelectCitation={onSelectCitation}
             />
 
@@ -266,7 +271,7 @@ export function ChatMessageItem({
             view.text.trim().length > 0 && (
               <MessageActions className="px-1">
                 <CopyActionButton
-                  text={view.text}
+                  text={stripChartHints(view.text)}
                   tooltip="Copy answer"
                   showLabel
                 />

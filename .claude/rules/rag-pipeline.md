@@ -9,4 +9,5 @@
 - **Prompt Order = Cache Hits**: Keep the most stable content first (`services/prompt-builder.ts`). Never put a timestamp, random value or per-question text before the history.
 - **History**: Comes only from the database as plain text, so any model can continue any chat. It is folded 8 messages at a time to keep the cached prefix stable.
 - **Helper Calls** (router, orientation, claim check): use the provider's cheapest model, `getHelperReasoning`, and structured output. They fail open, and their tokens count in `overheadTokens`.
+- **Charts**: The model may add a one-line ```` ```chart ```` hint under a table it wrote. It names columns only; values always come from the table (`packages/shared/src/charts.ts`). Never let the model send chart data, and run `stripChartHints` before checking or copying answer text.
 - **Evals**: After changing prompts, retrieval, chunking or models, run `pnpm eval` (see `docs/evals.md`) and compare with the last result.

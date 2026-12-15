@@ -1,6 +1,6 @@
 # Answer evals
 
-`apps/api/evals/cases.json` holds 29 questions over the sample documents and a
+`apps/api/evals/cases.json` holds 34 questions over the sample documents and a
 generated 20,000-token manual. They cover facts, tables, versions, false
 premises, missing information, prompt injection, follow-ups, a model switch in
 the middle of a chat, and routing.
