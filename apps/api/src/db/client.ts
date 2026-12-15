@@ -6,8 +6,34 @@ import * as schema from './schema.js';
 
 const { Pool } = pg;
 
+const DEPRECATED_SSL_MODES = new Set(['prefer', 'require', 'verify-ca']);
+
+/**
+ * Promotes legacy `sslmode=prefer|require|verify-ca` params to `verify-full`
+ * (which pg-connection-string already aliases them to) so pg v8 does not emit
+ * deprecation warnings on Neon URLs, while leaving local non-SSL URLs and
+ * explicit `uselibpqcompat=true` URLs untouched.
+ */
+export function normalizePgConnectionString(connectionString: string): string {
+  try {
+    const parsed = new URL(connectionString);
+    const sslMode = parsed.searchParams.get('sslmode');
+    if (
+      sslMode &&
+      DEPRECATED_SSL_MODES.has(sslMode) &&
+      parsed.searchParams.get('uselibpqcompat') !== 'true'
+    ) {
+      parsed.searchParams.set('sslmode', 'verify-full');
+      return parsed.toString();
+    }
+    return connectionString;
+  } catch {
+    return connectionString;
+  }
+}
+
 export const pool = new Pool({
-  connectionString: env.DATABASE_URL,
+  connectionString: normalizePgConnectionString(env.DATABASE_URL),
   max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,

@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { z } from 'zod';
 import { env } from '../config/env.js';
-import { db, pool } from './client.js';
+import { db, normalizePgConnectionString, pool } from './client.js';
 
 const roleCheckRowSchema = z.object({
   rolsuper: z.boolean().optional(),
@@ -13,7 +13,10 @@ const roleCheckRowSchema = z.object({
 
 export async function initializeDatabase(): Promise<void> {
   const migrationPool = env.MIGRATION_DATABASE_URL
-    ? new pg.Pool({ connectionString: env.MIGRATION_DATABASE_URL, max: 2 })
+    ? new pg.Pool({
+        connectionString: normalizePgConnectionString(env.MIGRATION_DATABASE_URL),
+        max: 2,
+      })
     : null;
   const adminDb = migrationPool ? drizzle(migrationPool) : db;
 
