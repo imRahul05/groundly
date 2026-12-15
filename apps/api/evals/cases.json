@@ -6,9 +6,15 @@
     { "key": "policy", "path": "../../../test-documents/v2/aurora_security_policy.md" },
     { "key": "vendor", "path": "../../../test-documents/04_vendor_onboarding_notes.txt" },
     { "key": "hr", "path": "../../../test-documents/06_hr_remote_work_handbook.docx" },
+    { "key": "tickets", "path": "./fixtures/support_tickets_2026.csv" },
     { "key": "manual", "path": "./fixtures/long_operations_manual.md" }
   ],
   "cases": [
+    { "id": "chart-regions", "tags": ["chart"], "turns": ["Compare ARR across all regions in Q3 2026."], "include": ["APAC", "LATAM"], "evidence": ["LATAM"], "chart": ["bar"] },
+    { "id": "chart-trend", "tags": ["chart"], "scope": ["tickets"], "turns": ["How did the number of support tickets opened change month by month in 2026?"], "include": ["530"], "evidence": ["June 2026"], "chart": ["line", "bar"] },
+    { "id": "chart-split", "tags": ["chart"], "scope": ["tickets"], "turns": ["Break down the 2026 tickets per month by category: billing, technical and onboarding."], "include": ["312"], "evidence": ["June 2026"], "chart": ["stacked", "bar", "line"] },
+    { "id": "chart-none-fact", "tags": ["chart"], "scope": ["tickets"], "turns": ["How many tickets were opened in March 2026?"], "include": ["455"], "evidence": ["March 2026"], "chart": [] },
+    { "id": "chart-none-terms", "tags": ["chart"], "scope": ["msa"], "turns": ["List the key terms of the Aurora MSA in a table: fee, notice period, uptime and liability cap."], "include": ["144,?000"], "evidence": ["144,000"], "chart": [] },
     { "id": "msa-fee", "tags": ["fact"], "turns": ["What is the annual subscription fee and the non-renewal notice window in the Aurora MSA?"], "include": ["144,?000", "60"], "evidence": ["144,000"] },
     { "id": "msa-credit", "tags": ["table"], "turns": ["If monthly uptime drops to 99.40% on the Enterprise Core plan, what service credit percentage does Northstar Logistics receive?"], "include": ["25\\s?%"], "evidence": ["99.90%"] },
     { "id": "msa-supercap", "tags": ["fact"], "turns": ["What is the super-cap on liability in the Aurora MSA in dollars?"], "include": ["432,?000"], "evidence": ["432,000"] },

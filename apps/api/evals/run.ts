@@ -11,6 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { buildChartSpec, CHART_TYPES, parseChartHint } from '@groundly/shared';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const baseUrl = process.env.EVAL_BASE_URL ?? 'http://localhost:4000';
@@ -35,6 +36,8 @@ const suiteSchema = z.object({
       evidence: z.array(z.string()).default([]),
       noCitations: z.boolean().optional(),
       switchModel: z.boolean().optional(),
+      /** Chart types that fit; an empty list means a chart would be wrong. */
+      chart: z.array(z.enum(CHART_TYPES)).optional(),
     })
   ),
 });
@@ -136,6 +139,21 @@ async function ask(
   return turn;
 }
 
+/** Type of the chart a reader would see first, or null for none. */
+function readSuggestedChart(text: string): string | null {
+  const [before = '', hint] = text.split('```chart\n');
+  if (hint === undefined) return null;
+  // Like the app, use the nearest table above the hint.
+  const table = before.match(/(?:^\|.*\|[ \t]*(?:\n|$))+/gm)?.at(-1);
+  if (!table) return 'misplaced';
+  const [headers = [], , ...rows] = table
+    .trim()
+    .split('\n')
+    .map((line) => line.trim().slice(1, -1).split('|').map((cell) => cell.trim()));
+  const spec = buildChartSpec(headers, rows, parseChartHint(hint.split('```')[0] ?? ''));
+  return spec?.type ?? 'unusable';
+}
+
 const suite = suiteSchema.parse(
   JSON.parse(await fs.readFile(path.join(here, 'cases.json'), 'utf8'))
 );
@@ -178,8 +196,13 @@ for (const testCase of suite.cases) {
     for (const re of testCase.include) if (!new RegExp(re, 'i').test(text)) failures.push(`missing /${re}/`);
     for (const re of testCase.exclude) if (new RegExp(re, 'i').test(text)) failures.push(`forbidden /${re}/`);
   }
+  const chart = readSuggestedChart(text);
+  if (testCase.chart && !retrievalOnly) {
+    const isExpected = testCase.chart.some((type) => type === chart);
+    if (testCase.chart.length === 0 ? chart !== null : !isExpected) failures.push(`chart: ${chart ?? 'none'}`);
+  }
   if (testCase.noCitations && passages.length > 0) failures.push('searched for small talk');
-  results.push({ id: testCase.id, tags: testCase.tags, pass: failures.length === 0, failures, tokens, cached, uncited, ms: last.ms, retrieved: missed.length === 0, hasEvidence: testCase.evidence.length > 0, text });
+  results.push({ id: testCase.id, tags: testCase.tags, pass: failures.length === 0, failures, tokens, cached, uncited, chart, ms: last.ms, retrieved: missed.length === 0, hasEvidence: testCase.evidence.length > 0, text });
   console.log(`${failures.length === 0 ? 'PASS' : 'FAIL'} ${testCase.id} ${tokens}tok ${last.ms}ms ${failures.join('; ')}`);
 }
 
@@ -193,6 +216,7 @@ const summary = {
   total: results.length,
   retrievalHits: `${withEvidence.filter((r) => r.retrieved).length}/${withEvidence.length}`,
   uncitedAnswers: results.filter((r) => r.uncited).map((r) => r.id),
+  charts: results.filter((r) => r.chart).map((r) => `${r.id}: ${r.chart}`),
   totalTokens: results.reduce((sum, r) => sum + r.tokens, 0),
   cachedTokens: results.reduce((sum, r) => sum + r.cached, 0),
   medianMs: sortedMs[Math.floor(sortedMs.length / 2)],
