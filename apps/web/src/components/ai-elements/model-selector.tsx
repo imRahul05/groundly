@@ -24,6 +24,14 @@ import {
 } from '@groundly/shared';
 import { ProviderLogo } from './provider-logo';
 
+/**
+ * Name for narrow screens, where the logo beside it already says who makes
+ * the model: "Gemini 4 Hydrogen" becomes "Hydrogen".
+ */
+function getCompactModelName(shortLabel: string): string {
+  return shortLabel.replace(/^(?:Gemini [\d.]+|Claude|GPT-[\d.]+) /, '');
+}
+
 interface ModelSelectorProps {
   modelId: ModelId;
   onModelChange: (modelId: ModelId) => void;
@@ -77,17 +85,24 @@ export function ModelSelector({
     <Popover.Root open={isOpen} onOpenChange={handleOpenChange}>
       <Popover.Trigger
         type="button"
-        className="inline-flex h-8 items-center gap-2 rounded-full border border-border/80 bg-muted/45 px-3 text-xs font-medium text-foreground transition-colors hover:border-foreground/30 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-        aria-label="Select AI model"
+        className="inline-flex h-9 min-w-0 items-center gap-1.5 rounded-full border border-transparent px-2 text-xs font-medium sm:h-8 sm:gap-2 sm:border-border/80 sm:bg-muted/45 sm:px-3 text-foreground transition-colors hover:border-foreground/30 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        aria-label={`Select AI model, ${activeModel.label} selected`}
       >
         <ProviderLogo
           provider={activeModel.provider}
           className="h-3.5 w-3.5 shrink-0"
         />
-        <span className="max-w-36 truncate">{activeModel.shortLabel}</span>
+        <span className="truncate sm:hidden">
+          {getCompactModelName(activeModel.shortLabel)}
+        </span>
+        <span className="hidden max-w-36 truncate sm:inline">
+          {activeModel.shortLabel}
+        </span>
         <span
           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-            isActiveProviderReady ? 'bg-emerald-500' : 'bg-amber-500/70'
+            isActiveProviderReady
+              ? 'hidden bg-emerald-500 sm:block'
+              : 'bg-amber-500/70'
           }`}
           title={
             isActiveProviderReady
@@ -269,20 +284,23 @@ export function ReasoningSelector({
     <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
       <Popover.Trigger
         type="button"
-        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-2 text-xs transition-colors max-sm:border-transparent max-sm:bg-transparent sm:h-8 sm:px-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
           isReasoningActive
             ? 'border-foreground/25 bg-foreground/[0.06] font-medium text-foreground hover:bg-foreground/[0.1]'
             : 'border-border/80 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
         }`}
-        aria-label="Select reasoning level"
+        aria-label={`Select reasoning level, ${currentMeta.label} selected`}
       >
         <Brain
           className={`h-3.5 w-3.5 shrink-0 ${
             isReasoningActive ? 'text-foreground' : 'text-muted-foreground'
           }`}
         />
-        <span>{currentMeta.label}</span>
-        <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+        <span className="max-[359px]:hidden sm:hidden">
+          {currentMeta.shortLabel}
+        </span>
+        <span className="hidden sm:inline">{currentMeta.label}</span>
+        <ChevronDown className="hidden h-3 w-3 shrink-0 text-muted-foreground sm:block" />
       </Popover.Trigger>
 
       <Popover.Portal>

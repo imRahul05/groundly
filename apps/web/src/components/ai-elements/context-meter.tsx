@@ -53,7 +53,7 @@ export function ContextMeter({
             <button
               type="button"
               aria-label={`Context usage: ${usage.totalTokens.toLocaleString()} tokens (${ratio}%)`}
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="inline-flex size-9 shrink-0 cursor-pointer sm:size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             />
           ) : (
             <button
