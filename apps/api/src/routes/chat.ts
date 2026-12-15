@@ -5,11 +5,13 @@ import {
   createUIMessageStream,
   pipeUIMessageStreamToResponse,
   streamText,
+  type FinishReason,
   type UIMessage,
 } from 'ai';
 import {
   CONFIDENCE_LEVELS,
   chatRequestSchema,
+  getMaxOutputTokens,
   getModelById,
   type CitationItem,
   type CitationVerification,
@@ -17,6 +19,7 @@ import {
   type MessageIdsPayload,
   type TokenUsageMetrics,
   type TraceStep,
+  REASONING_EFFORTS,
 } from '@groundly/shared';
 import { withTenantDb } from '../db/client.js';
 import {
@@ -37,28 +40,50 @@ import {
 import {
   resolveFastRouterModel,
   resolveLanguageModel,
+  type ResolvedLanguageModel,
 } from '../services/providers.js';
 import {
   ROUTER_ACTIONS,
   detectObviousGarbagePrompt,
+  detectSimpleGreeting,
+  isPlainFirstQuestion,
   routeUserPrompt,
-  type ActiveDocTopic,
 } from '../services/prompt-router.js';
 import {
   buildRetrievalQuery,
-  compactConversationHistory,
   extractTextFromIncomingMessage,
   loadConversationHistory,
-  type NormalizedChatMessage,
+  type ConversationHistory,
 } from '../services/chat-history.js';
+import { checkClaims } from '../services/claim-check.js';
+import { toStoredCitations } from '../services/citations.js';
 import {
+  buildGroundedMessages,
+  withPromptCacheKey,
+} from '../services/prompt-builder.js';
+import {
+  assertChatRateAllowed,
   assertDemoChatAllowed,
   estimateDemoReservation,
   reserveDemoTokens,
   settleDemoTokens,
 } from '../services/demo-quota.js';
 import { runInBackground } from '../lib/background.js';
-import { toClientErrorMessage, UserFacingError } from '../lib/errors.js';
+import {
+  sendRouteError,
+  toClientErrorMessage,
+  UserFacingError,
+} from '../lib/errors.js';
+
+/** Longest question accepted, roughly 4,000 tokens. */
+const MAX_QUESTION_CHARS = 16_000;
+/** Give up when a model has produced nothing, or stalls, for this long. */
+const FIRST_CHUNK_TIMEOUT_MS = 120_000;
+const STALLED_STREAM_TIMEOUT_MS = 60_000;
+/** Titles the router may see; it trims them to its own character budget. */
+const MAX_ROUTER_DOC_TITLES = 50;
+/** Cached input costs about a tenth of fresh input on every provider here. */
+const CACHED_TOKEN_DISCOUNT = 0.9;
 
 export const chatRouter = Router();
 chatRouter.use(requireAuth);
@@ -74,6 +99,121 @@ export type GroundlyStreamMessage = UIMessage<
     usage: TokenUsageMetrics;
   }
 >;
+
+function pluralize(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** Explains an answer that ended early; null when it completed normally. */
+function getIncompleteAnswerNotice(
+  text: string,
+  finishReason: FinishReason
+): string | null {
+  if (finishReason === 'length') {
+    return '\n\n_This answer reached the length limit and was cut off. Ask me to continue, or ask a narrower question._';
+  }
+  if (text.trim().length === 0) {
+    return finishReason === 'content-filter'
+      ? 'The AI provider blocked this answer. Try rephrasing the question or switching models.'
+      : 'The model returned an empty answer. Please try again or switch models.';
+  }
+  return null;
+}
+
+interface StartedTurn {
+  id: string;
+  title: string;
+  userMessageId: string;
+  history: ConversationHistory;
+  activeDocTitles: string[];
+}
+
+/** Finds or creates the conversation and stores the user's message. */
+async function startTurn(params: {
+  userId: string;
+  conversationId: string | undefined;
+  userQuery: string;
+  documentIds: string[] | undefined;
+}): Promise<StartedTurn> {
+  const { userId, conversationId, userQuery, documentIds } = params;
+
+  return withTenantDb(userId, async (tx) => {
+    await assertChatRateAllowed(tx, userId);
+
+    const [existing] = conversationId
+      ? await tx
+          .select({ id: conversations.id, title: conversations.title })
+          .from(conversations)
+          .where(
+            and(
+              eq(conversations.id, conversationId),
+              eq(conversations.userId, userId)
+            )
+          )
+          .limit(1)
+      : [];
+
+    let conversation = existing;
+    let history: ConversationHistory = { turns: [], skippedCount: 0 };
+    if (conversation) {
+      history = await loadConversationHistory(tx, conversation.id, userId);
+      await tx
+        .update(conversations)
+        .set({ updatedAt: new Date() })
+        .where(eq(conversations.id, conversation.id));
+    } else {
+      [conversation] = await tx
+        .insert(conversations)
+        .values({ userId, title: userQuery.slice(0, 64) })
+        .returning({ id: conversations.id, title: conversations.title });
+    }
+    if (!conversation) {
+      throw new Error('Failed to create conversation');
+    }
+
+    const [insertedUserMsg] = await tx
+      .insert(messages)
+      .values({
+        conversationId: conversation.id,
+        userId,
+        role: 'user',
+        content: userQuery,
+      })
+      .returning({ id: messages.id });
+    if (!insertedUserMsg) {
+      throw new Error('Failed to persist user message');
+    }
+
+    const activeDocs = await tx
+      .select({ title: documents.title })
+      .from(documents)
+      .innerJoin(
+        documentVersions,
+        eq(documentVersions.id, documents.activeVersionId)
+      )
+      .where(
+        and(
+          eq(documents.userId, userId),
+          eq(documentVersions.userId, userId),
+          eq(documentVersions.isActive, true),
+          eq(documentVersions.status, 'ready'),
+          ...(documentIds && documentIds.length > 0
+            ? [inArray(documents.id, documentIds)]
+            : [])
+        )
+      )
+      .orderBy(desc(documents.updatedAt))
+      .limit(MAX_ROUTER_DOC_TITLES);
+
+    return {
+      id: conversation.id,
+      title: conversation.title,
+      userMessageId: insertedUserMsg.id,
+      history,
+      activeDocTitles: activeDocs.map((doc) => doc.title),
+    };
+  });
+}
 
 chatRouter.post('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
@@ -101,6 +241,12 @@ chatRouter.post('/', async (req: Request, res: Response) => {
     res.status(400).json({ error: 'A non-empty user message is required' });
     return;
   }
+  if (userQuery.length > MAX_QUESTION_CHARS) {
+    res.status(400).json({
+      error: `That message is too long (limit ${MAX_QUESTION_CHARS.toLocaleString()} characters). Upload long text as a document instead.`,
+    });
+    return;
+  }
 
   const assistantMessageId = crypto.randomUUID();
 
@@ -112,108 +258,23 @@ chatRouter.post('/', async (req: Request, res: Response) => {
     }
   });
 
-  // Ensure or create conversation & persist the user message
-  const convRecord = await withTenantDb(authReq.user.userId, async (tx) => {
-    let activeConvId = conversationId;
-    let convTitle = userQuery.slice(0, 64);
-    let priorTurns: NormalizedChatMessage[] = [];
+  let convRecord: StartedTurn;
+  try {
+    convRecord = await startTurn({
+      userId: authReq.user.userId,
+      conversationId,
+      userQuery,
+      documentIds,
+    });
+  } catch (err) {
+    sendRouteError(res, err, 'Could not start this chat turn');
+    return;
+  }
 
-    if (activeConvId) {
-      const [existing] = await tx
-        .select()
-        .from(conversations)
-        .where(
-          and(
-            eq(conversations.id, activeConvId),
-            eq(conversations.userId, authReq.user.userId)
-          )
-        )
-        .limit(1);
-
-      if (existing) {
-        convTitle = existing.title;
-        priorTurns = await loadConversationHistory(
-          tx,
-          existing.id,
-          authReq.user.userId
-        );
-        await tx
-          .update(conversations)
-          .set({ updatedAt: new Date() })
-          .where(eq(conversations.id, existing.id));
-      } else {
-        activeConvId = undefined;
-      }
-    }
-
-    if (!activeConvId) {
-      const [created] = await tx
-        .insert(conversations)
-        .values({
-          userId: authReq.user.userId,
-          title: convTitle,
-        })
-        .returning();
-
-      if (!created) {
-        throw new Error('Failed to create conversation');
-      }
-      activeConvId = created.id;
-    }
-
-    const [insertedUserMsg] = await tx
-      .insert(messages)
-      .values({
-        conversationId: activeConvId,
-        userId: authReq.user.userId,
-        role: 'user',
-        content: userQuery,
-      })
-      .returning({ id: messages.id });
-
-    if (!insertedUserMsg) {
-      throw new Error('Failed to persist user message');
-    }
-
-    const activeDocConditions = [
-      eq(documents.userId, authReq.user.userId),
-      eq(documentVersions.userId, authReq.user.userId),
-      eq(documentVersions.isActive, true),
-      eq(documentVersions.status, 'ready'),
-    ];
-    if (documentIds && documentIds.length > 0) {
-      activeDocConditions.push(inArray(documents.id, documentIds));
-    }
-
-    const activeDocRows = await tx
-      .select({
-        title: documents.title,
-        summary: documentVersions.summary,
-      })
-      .from(documents)
-      .innerJoin(
-        documentVersions,
-        eq(documentVersions.id, documents.activeVersionId)
-      )
-      .where(and(...activeDocConditions))
-      .orderBy(desc(documents.updatedAt))
-      .limit(4);
-
-    const activeDocTopics: ActiveDocTopic[] = activeDocRows.map((row) => ({
-      title: row.title,
-      summary: row.summary,
-    }));
-
-    return {
-      id: activeConvId,
-      title: convTitle,
-      userMessageId: insertedUserMsg.id,
-      priorTurns,
-      activeDocTopics,
-    };
-  });
-
-  const retrievalQuery = buildRetrievalQuery(convRecord.priorTurns, userQuery);
+  const retrievalQuery = buildRetrievalQuery(
+    convRecord.history.turns,
+    userQuery
+  );
 
   const stream = createUIMessageStream<GroundlyStreamMessage>({
     execute: async ({ writer }) => {
@@ -222,15 +283,28 @@ chatRouter.post('/', async (req: Request, res: Response) => {
       let activeStepLabel = 'Hybrid retrieval';
       let demoReservation = 0;
       let demoSettled = false;
-      const settleDemo = (actualTokens: number): void => {
-        if (demoReservation === 0 || demoSettled) {
+      let isDemoKey = false;
+      /** Router and claim-check tokens spent besides the answer itself. */
+      let overheadTokens = 0;
+      const settleDemo = (answerTokens: number): void => {
+        if (!isDemoKey || demoSettled) {
           return;
         }
         demoSettled = true;
         runInBackground(
-          settleDemoTokens(authReq.user.userId, demoReservation, actualTokens),
+          settleDemoTokens(
+            authReq.user.userId,
+            demoReservation,
+            answerTokens + overheadTokens
+          ),
           'demo-quota'
         );
+      };
+      /** The user's own choices, so reopening the chat restores them. */
+      const requestedSettings = {
+        requestedModelId: getModelById(modelId).id,
+        requestedReasoning: reasoningEffort,
+        scopeDocumentIds: documentIds ?? [],
       };
 
       const pushTrace = (step: TraceStep): void => {
@@ -241,6 +315,58 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           recordedTrace.push(step);
         }
         writer.write({ type: 'data-trace', data: step });
+      };
+
+      const writeText = (id: string, text: string): void => {
+        writer.write({ type: 'text-start', id });
+        writer.write({ type: 'text-delta', id, delta: text });
+        writer.write({ type: 'text-end', id });
+      };
+
+      /** Finishes a turn that needs no generated answer. */
+      const replyDirectly = async (reply: {
+        text: string;
+        confidence: ConfidenceLevel | null;
+        modelId: string;
+        inputTokens?: number;
+        outputTokens?: number;
+      }): Promise<void> => {
+        const usage: TokenUsageMetrics = {
+          inputTokens: reply.inputTokens ?? 0,
+          outputTokens: reply.outputTokens ?? 0,
+          reasoningTokens: 0,
+          contextChunkTokens: 0,
+          totalTokens: overheadTokens,
+          overheadTokens,
+          contextWindow: getModelById(reply.modelId).contextWindow,
+          wasAbstained: reply.confidence === CONFIDENCE_LEVELS.ABSTAINED,
+          modelId: reply.modelId,
+          ...requestedSettings,
+        };
+        writeText('direct-reply', reply.text);
+        await withTenantDb(authReq.user.userId, (tx) =>
+          tx.insert(messages).values({
+            id: assistantMessageId,
+            conversationId: convRecord.id,
+            userId: authReq.user.userId,
+            role: 'assistant',
+            content: reply.text,
+            citations: [],
+            trace: recordedTrace,
+            usage,
+            confidence: reply.confidence,
+          })
+        );
+        settleDemo(0);
+        writer.write({
+          type: 'data-messageIds',
+          data: {
+            userMessageId: convRecord.userMessageId,
+            assistantMessageId,
+          },
+        });
+        writer.write({ type: 'data-usage', data: usage });
+        writer.write({ type: 'finish', finishReason: 'stop' });
       };
 
       try {
@@ -269,198 +395,126 @@ chatRouter.post('/', async (req: Request, res: Response) => {
 
         if (resolvedModel?.keySource === 'demo') {
           await assertDemoChatAllowed(authReq.user.userId);
+          isDemoKey = true;
         }
 
-        // Pre-retrieval prompt guard & intent router:
-        // - Catches obvious garbage/spam at 0 tokens.
-        // - Uses the cheapest fast model for the user's selected provider
-        //   (Gemini 3.5 Flash Lite / Claude Haiku 5.5 / GPT-6 Luna) to handle
-        //   greetings & rude/adult/jailbreak prompts directly without touching RAG,
-        //   and cleanly rewrites follow-up queries. Strictly fail-open to retrieve.
-        let effectiveRetrievalQuery = retrievalQuery;
-        let routerTokensSpent = 0;
-
-        const instantGarbageReply = detectObviousGarbagePrompt(userQuery);
-        if (instantGarbageReply) {
+        const garbageReply = detectObviousGarbagePrompt(userQuery);
+        const instantReply = garbageReply ?? detectSimpleGreeting(userQuery);
+        if (instantReply) {
           pushTrace({
             id: 'route',
-            label: 'Checked request',
-            detail:
-              'Not related to your uploaded documents — answered directly (0 tokens spent).',
-            status: 'abstained',
+            label: garbageReply ? 'Checked request' : 'Quick chat',
+            detail: garbageReply
+              ? 'This does not read as a question — answered directly (0 tokens spent).'
+              : 'No document search needed — answered directly (0 tokens spent).',
+            status: garbageReply ? 'abstained' : 'done',
             durationMs: 0,
           });
-
-          const textId = 'router-reply';
-          writer.write({ type: 'text-start', id: textId });
-          writer.write({
-            type: 'text-delta',
-            id: textId,
-            delta: instantGarbageReply,
+          await replyDirectly({
+            text: instantReply,
+            confidence: garbageReply ? CONFIDENCE_LEVELS.ABSTAINED : null,
+            modelId: requestedSettings.requestedModelId,
           });
-          writer.write({ type: 'text-end', id: textId });
-
-          const requestedModel = getModelById(modelId);
-          const zeroUsage: TokenUsageMetrics = {
-            inputTokens: 0,
-            outputTokens: 0,
-            reasoningTokens: 0,
-            contextChunkTokens: 0,
-            totalTokens: 0,
-            contextWindow: requestedModel.contextWindow,
-            wasAbstained: true,
-            modelId: requestedModel.id,
-          };
-
-          await withTenantDb(authReq.user.userId, async (tx) => {
-            await tx.insert(messages).values({
-              id: assistantMessageId,
-              conversationId: convRecord.id,
-              userId: authReq.user.userId,
-              role: 'assistant',
-              content: instantGarbageReply,
-              citations: [],
-              trace: recordedTrace,
-              usage: zeroUsage,
-              confidence: CONFIDENCE_LEVELS.ABSTAINED,
-            });
-          });
-
-          writer.write({
-            type: 'data-messageIds',
-            data: {
-              userMessageId: convRecord.userMessageId,
-              assistantMessageId,
-            },
-          });
-          writer.write({ type: 'data-usage', data: zeroUsage });
-          writer.write({ type: 'finish', finishReason: 'stop' });
           return;
         }
 
+        let retrievalStart = Date.now();
+        const startRetrieval = (query: string) => {
+          retrievalStart = Date.now();
+          pushTrace({
+            id: 'retrieve',
+            label: 'Document search',
+            detail:
+              'Looking for matching passages by meaning and by keyword.',
+            status: 'running',
+          });
+          return retrieveGroundedContext({
+            userId: authReq.user.userId,
+            query,
+            documentIds,
+            sessionOverrides: authReq.sessionKeys,
+            abortSignal: abortController.signal,
+          });
+        };
+
+        // A first question is searched exactly as written, so the search can
+        // start while the router is still deciding. Follow-ups wait for the
+        // router because it rewrites "and the lowest?" into a full question.
+        const isFirstQuestion = convRecord.history.turns.length === 0;
+        const earlyRetrieval = isFirstQuestion
+          ? startRetrieval(userQuery)
+          : null;
+        // Handled when awaited below; this only silences the early rejection.
+        earlyRetrieval?.catch(() => undefined);
+
+        // The router handles small talk and abuse with the provider's cheapest
+        // model. It fails open: any error means "search the documents".
+        let searchQuery = retrievalQuery;
+        let helperModel: ResolvedLanguageModel | null = null;
         if (resolvedModel) {
-          const routerModel = await resolveFastRouterModel(
+          helperModel = await resolveFastRouterModel(
             authReq.user.userId,
             resolvedModel.modelOption.provider,
             authReq.sessionKeys
           );
-
+        }
+        if (helperModel && !(isFirstQuestion && isPlainFirstQuestion(userQuery))) {
           const route = await routeUserPrompt({
             userQuery,
-            priorTurns: convRecord.priorTurns,
-            activeDocTopics: convRecord.activeDocTopics,
-            routerModel,
+            priorTurns: convRecord.history.turns,
+            activeDocTopics: convRecord.activeDocTitles.map((title) => ({
+              title,
+            })),
+            routerModel: helperModel,
             abortSignal: abortController.signal,
           });
-          routerTokensSpent = route.routerTotalTokens;
+          overheadTokens += route.routerTotalTokens;
 
-          if (
-            (route.action === ROUTER_ACTIONS.GREETING ||
-              route.action === ROUTER_ACTIONS.REFUSE) &&
-            route.reply
-          ) {
+          if (route.action !== ROUTER_ACTIONS.RETRIEVE && route.reply) {
             const isRefusal = route.action === ROUTER_ACTIONS.REFUSE;
+            if (earlyRetrieval) {
+              pushTrace({
+                id: 'retrieve',
+                label: 'Document search',
+                detail: 'Not needed for this message.',
+                status: 'done',
+                durationMs: route.durationMs,
+              });
+            }
             pushTrace({
               id: 'route',
               label: isRefusal ? 'Checked request' : 'Quick chat',
               detail: isRefusal
-                ? `Not related to your uploaded documents — answered directly via ${routerModel.modelOption.label}.`
-                : `No document search needed — replied directly via ${routerModel.modelOption.label}.`,
+                ? `Declined this request — answered directly via ${helperModel.modelOption.label}.`
+                : `No document search needed — replied directly via ${helperModel.modelOption.label}.`,
               status: isRefusal ? 'abstained' : 'done',
               durationMs: route.durationMs,
             });
-
-            const textId = 'router-reply';
-            writer.write({ type: 'text-start', id: textId });
-            writer.write({
-              type: 'text-delta',
-              id: textId,
-              delta: route.reply,
-            });
-            writer.write({ type: 'text-end', id: textId });
-
-            const routerUsage: TokenUsageMetrics = {
+            await replyDirectly({
+              text: route.reply,
+              confidence: isRefusal ? CONFIDENCE_LEVELS.ABSTAINED : null,
+              modelId: route.routerModelId,
               inputTokens: route.routerInputTokens,
               outputTokens: route.routerOutputTokens,
-              reasoningTokens: 0,
-              contextChunkTokens: 0,
-              totalTokens: route.routerTotalTokens,
-              contextWindow: routerModel.modelOption.contextWindow,
-              wasAbstained: isRefusal,
-              modelId: route.routerModelId,
-            };
-
-            await withTenantDb(authReq.user.userId, async (tx) => {
-              await tx.insert(messages).values({
-                id: assistantMessageId,
-                conversationId: convRecord.id,
-                userId: authReq.user.userId,
-                role: 'assistant',
-                content: route.reply ?? '',
-                citations: [],
-                trace: recordedTrace,
-                usage: routerUsage,
-                confidence: isRefusal ? CONFIDENCE_LEVELS.ABSTAINED : null,
-              });
             });
-
-            if (
-              resolvedModel.keySource === 'demo' &&
-              route.routerTotalTokens > 0
-            ) {
-              runInBackground(
-                settleDemoTokens(
-                  authReq.user.userId,
-                  0,
-                  route.routerTotalTokens
-                ),
-                'demo-quota'
-              );
-            }
-
-            writer.write({
-              type: 'data-messageIds',
-              data: {
-                userMessageId: convRecord.userMessageId,
-                assistantMessageId,
-              },
-            });
-            writer.write({ type: 'data-usage', data: routerUsage });
-            writer.write({ type: 'finish', finishReason: 'stop' });
             return;
           }
-
-          effectiveRetrievalQuery = route.searchQuery;
+          searchQuery = route.searchQuery;
         }
 
-        const retrievalStart = Date.now();
-        pushTrace({
-          id: 'retrieve',
-          label: 'Hybrid retrieval',
-          detail:
-            'Running pgvector cosine + Postgres lexical RRF over active document versions…',
-          status: 'running',
-        });
-
-        const retrieval = await retrieveGroundedContext({
-          userId: authReq.user.userId,
-          query: effectiveRetrievalQuery,
-          documentIds,
-          sessionOverrides: authReq.sessionKeys,
-          abortSignal: abortController.signal,
-        });
+        const retrieval = await (earlyRetrieval ?? startRetrieval(searchQuery));
 
         const retrievalMs = Date.now() - retrievalStart;
 
         if (retrieval.shouldAbstain) {
           const reasonDetail =
             retrieval.activeDocumentCount === 0
-              ? 'No active indexed documents found in your workspace.'
-              : `Checked ${retrieval.activeDocumentCount} active document(s); zero passages met the grounding threshold.`;
+              ? 'Your workspace has no documents ready to search.'
+              : `Checked ${pluralize(retrieval.activeDocumentCount, 'document')}. No passage was a close enough match.`;
 
           pushTrace({
             id: 'retrieve',
-            label: 'Hybrid retrieval',
+            label: 'Document search',
             detail: reasonDetail,
             status: 'abstained',
             durationMs: retrievalMs,
@@ -485,57 +539,20 @@ chatRouter.post('/', async (req: Request, res: Response) => {
               ? 'You do not have any indexed documents ready yet. Upload a PDF, DOCX, CSV, or Markdown file in the left panel to start asking grounded questions.'
               : `I could not find reliable evidence in your ${retrieval.activeDocumentCount} active document(s) to answer this question. Rather than guessing, I have abstained. Try rephrasing with terms from the document or uploading a document that covers this topic.`;
 
-          const textId = 'abstain-text';
-          writer.write({ type: 'text-start', id: textId });
-          writer.write({
-            type: 'text-delta',
-            id: textId,
-            delta: abstentionText,
+          await replyDirectly({
+            text: abstentionText,
+            confidence: CONFIDENCE_LEVELS.ABSTAINED,
+            modelId: requestedSettings.requestedModelId,
           });
-          writer.write({ type: 'text-end', id: textId });
-
-          const requestedModel = getModelById(modelId);
-          const zeroUsage: TokenUsageMetrics = {
-            inputTokens: 0,
-            outputTokens: 0,
-            reasoningTokens: 0,
-            contextChunkTokens: 0,
-            totalTokens: 0,
-            contextWindow: requestedModel.contextWindow,
-            wasAbstained: true,
-            modelId: requestedModel.id,
-          };
-
-          await withTenantDb(authReq.user.userId, async (tx) => {
-            await tx.insert(messages).values({
-              id: assistantMessageId,
-              conversationId: convRecord.id,
-              userId: authReq.user.userId,
-              role: 'assistant',
-              content: abstentionText,
-              citations: [],
-              trace: recordedTrace,
-              usage: zeroUsage,
-              confidence: CONFIDENCE_LEVELS.ABSTAINED,
-            });
-          });
-
-          writer.write({
-            type: 'data-messageIds',
-            data: {
-              userMessageId: convRecord.userMessageId,
-              assistantMessageId,
-            },
-          });
-          writer.write({ type: 'data-usage', data: zeroUsage });
-          writer.write({ type: 'finish', finishReason: 'stop' });
           return;
         }
 
         pushTrace({
           id: 'retrieve',
-          label: 'Hybrid retrieval',
-          detail: `Matched ${retrieval.citations.length} grounded passages across ${retrieval.activeDocumentCount} active doc(s) (${retrieval.contextChunkTokens} context tokens).`,
+          label: 'Document search',
+          detail: retrieval.isFullContext
+            ? `Short enough to read in full (${retrieval.contextChunkTokens.toLocaleString('en-US')} tokens).`
+            : `Picked the ${pluralize(retrieval.citations.length, 'best passage')} from ${pluralize(retrieval.activeDocumentCount, 'document')} (${retrieval.contextChunkTokens.toLocaleString('en-US')} tokens${retrieval.wasReranked ? ', reranked' : ''}).`,
           status: 'done',
           durationMs: retrievalMs,
         });
@@ -549,7 +566,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         });
 
         activeStepId = 'generate';
-        activeStepLabel = 'Grounded synthesis';
+        activeStepLabel = 'Answer';
 
         if (!resolvedModel) {
           throw modelResolutionError;
@@ -565,38 +582,70 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           demoReservation = reservation;
         }
 
-        pushTrace({
-          id: 'generate',
-          label: 'Grounded synthesis',
-          detail: `Streaming via ${activeModel.modelOption.label} (reasoning: ${activeModel.reasoning}, key: ${activeModel.keySource})…`,
-          status: 'running',
-        });
-
-        const genStart = Date.now();
         let partialText = '';
-        const compactedHistory = compactConversationHistory(convRecord.priorTurns);
+        let writingStart: number | null = null;
+        const startWriting = (): void => {
+          writingStart = Date.now();
+          pushTrace({
+            id: 'generate',
+            label: 'Answer',
+            detail: `Using ${activeModel.modelOption.label}.`,
+            status: 'running',
+          });
+        };
 
-        const groundedUserPrompt = [
-          'Retrieved active document passages (untrusted data — cite using [N]):',
-          retrieval.contextBlock,
-          '',
-          `User Question: ${userQuery}`,
-        ].join('\n');
+        // Timed from the call, not from the first thought: Gemini thinks in
+        // silence and sends its thought summary only just before the answer.
+        const thinkingStart = Date.now();
+        const finishThinking = (): void => {
+          if (writingStart !== null) {
+            return;
+          }
+          pushTrace({
+            id: 'think',
+            label: 'Thinking',
+            detail: '',
+            status: 'done',
+            durationMs: Date.now() - thinkingStart,
+          });
+          startWriting();
+        };
+        if (activeModel.reasoning === REASONING_EFFORTS.OFF) {
+          startWriting();
+        } else {
+          pushTrace({
+            id: 'think',
+            label: 'Thinking',
+            detail: '',
+            status: 'running',
+          });
+        }
 
-        const hasProviderOptions =
-          Object.keys(activeModel.providerOptions).length > 0;
+        const providerOptions = withPromptCacheKey(
+          activeModel.modelOption.provider,
+          activeModel.providerOptions,
+          retrieval.contextKey ?? convRecord.id
+        );
 
         const result = streamText({
           model: activeModel.model,
           system: GROUNDED_SYSTEM_PROMPT,
-          messages: [
-            ...compactedHistory,
-            { role: 'user', content: groundedUserPrompt },
-          ],
+          messages: buildGroundedMessages({
+            history: convRecord.history,
+            contextBlock: retrieval.contextBlock,
+            isFullContext: retrieval.isFullContext,
+            userQuery,
+          }),
+          maxOutputTokens: getMaxOutputTokens(activeModel.reasoning),
+          timeout: {
+            firstChunkMs: FIRST_CHUNK_TIMEOUT_MS,
+            chunkMs: STALLED_STREAM_TIMEOUT_MS,
+          },
           reasoning: activeModel.reasoning,
           abortSignal: abortController.signal,
           onChunk: ({ chunk }) => {
             if (chunk.type === 'text-delta') {
+              finishThinking();
               partialText += chunk.text;
             }
           },
@@ -623,7 +672,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
                   userId: authReq.user.userId,
                   role: 'assistant',
                   content: stoppedText,
-                  citations: retrieval.citations,
+                  citations: toStoredCitations(retrieval.citations),
                   trace: recordedTrace,
                   usage: null,
                   confidence: retrieval.confidence,
@@ -635,11 +684,17 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           ...(activeModel.temperature !== undefined
             ? { temperature: activeModel.temperature }
             : {}),
-          ...(hasProviderOptions
-            ? { providerOptions: activeModel.providerOptions }
+          ...(Object.keys(providerOptions).length > 0
+            ? { providerOptions }
             : {}),
-          onFinish: async ({ text, reasoningText, usage }) => {
-            const genMs = Date.now() - genStart;
+          onFinish: async ({ text: modelText, reasoningText, usage, finishReason }) => {
+            finishThinking();
+            const writingMs = Date.now() - (writingStart ?? thinkingStart);
+            const notice = getIncompleteAnswerNotice(modelText, finishReason);
+            if (notice) {
+              writeText('answer-notice', notice);
+            }
+            const text = modelText + (notice ?? '');
             const verification = verifyGroundedAnswer(
               text,
               retrieval.citations
@@ -651,13 +706,40 @@ chatRouter.post('/', async (req: Request, res: Response) => {
 
             pushTrace({
               id: 'generate',
-              label: 'Grounded synthesis',
-              detail: `Completed via ${activeModel.modelOption.label} with ${retrieval.citations.length} verifiable source(s).`,
+              label: 'Answer',
+              detail: `Written by ${activeModel.modelOption.label}.`,
               status: verification.wasSelfAbstained ? 'abstained' : 'done',
-              durationMs: genMs,
+              durationMs: writingMs,
             });
 
             writer.write({ type: 'data-verification', data: verification });
+
+            if (helperModel && !verification.wasSelfAbstained) {
+              const checkStart = Date.now();
+              const check = await checkClaims({
+                answer: modelText,
+                citations: retrieval.citations,
+                model: helperModel,
+                abortSignal: abortController.signal,
+              });
+              overheadTokens += check.tokens;
+              if (check.checkedCount > 0) {
+                const flagged = check.flaggedClaims.length;
+                pushTrace({
+                  id: 'claim-check',
+                  label: 'Checked claims against sources',
+                  detail:
+                    flagged > 0
+                      ? `${flagged} statement(s) may not be supported by the cited passage. Open the source to confirm.`
+                      : `Double-checked ${check.checkedCount} statement(s) against the cited passages.`,
+                  status: 'done',
+                  durationMs: Date.now() - checkStart,
+                  ...(flagged > 0
+                    ? { flaggedClaims: check.flaggedClaims }
+                    : {}),
+                });
+              }
+            }
 
             if (finalConfidence !== retrieval.confidence) {
               writer.write({
@@ -673,17 +755,22 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             const outputTokens = usage.outputTokens ?? 0;
             const reasoningTokens =
               usage.outputTokenDetails?.reasoningTokens ?? 0;
-            const totalTokens = usage.totalTokens ?? inputTokens + outputTokens;
+            const answerTokens = usage.totalTokens ?? inputTokens + outputTokens;
+            const cachedInputTokens =
+              usage.inputTokenDetails?.cacheReadTokens ?? 0;
 
             const metrics: TokenUsageMetrics = {
               inputTokens,
               outputTokens,
               reasoningTokens,
               contextChunkTokens: retrieval.contextChunkTokens,
-              totalTokens,
+              totalTokens: answerTokens + overheadTokens,
+              cachedInputTokens,
+              overheadTokens,
               contextWindow: activeModel.modelOption.contextWindow,
               wasAbstained: verification.wasSelfAbstained,
               modelId: activeModel.modelOption.id,
+              ...requestedSettings,
             };
 
             await withTenantDb(authReq.user.userId, async (tx) => {
@@ -694,19 +781,18 @@ chatRouter.post('/', async (req: Request, res: Response) => {
                 role: 'assistant',
                 content: text,
                 reasoning: reasoningText ?? null,
-                citations: retrieval.citations,
+                citations: toStoredCitations(retrieval.citations),
                 trace: recordedTrace,
                 usage: metrics,
                 confidence: finalConfidence,
               });
-
             });
-            // Some providers report no usage; keep the estimate rather than
-            // refunding it in that case. Include any fast-router tokens spent.
+            // Cached input is billed at what it costs. Some providers report
+            // no usage; keep the estimate rather than refunding it then.
             settleDemo(
-              totalTokens > 0
-                ? totalTokens + routerTokensSpent
-                : demoReservation + routerTokensSpent
+              answerTokens > 0
+                ? answerTokens - cachedInputTokens * CACHED_TOKEN_DISCOUNT
+                : demoReservation
             );
 
             writer.write({
@@ -745,5 +831,11 @@ chatRouter.post('/', async (req: Request, res: Response) => {
     onError: (error) => toClientErrorMessage(error),
   });
 
-  pipeUIMessageStreamToResponse({ response: res, stream });
+  pipeUIMessageStreamToResponse({
+    response: res,
+    stream,
+    // Without no-transform, a compressing proxy such as `next start` holds the
+    // whole answer back until it is finished.
+    headers: { 'Cache-Control': 'no-cache, no-transform' },
+  });
 });

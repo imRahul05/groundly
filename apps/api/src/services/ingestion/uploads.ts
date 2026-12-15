@@ -19,11 +19,17 @@ import { env } from '../../config/env.js';
 import { withTenantDb } from '../../db/client.js';
 import {
   deleteStoredDocument,
+  getStoredObjectSize,
   isOwnedStoragePath,
   readStoredDocument,
   storeRawDocument,
 } from '../storage.js';
 import { documents, documentVersions } from '../../db/schema.js';
+import { UserFacingError } from '../../lib/errors.js';
+import {
+  DEMO_DAILY_METRICS,
+  consumeDemoDailyAllowance,
+} from '../demo-quota.js';
 import { validateUploadedFile } from '../parser.js';
 import { type SessionKeyOverrides } from '../vault.js';
 import {
@@ -40,6 +46,8 @@ import {
   resolveEmbeddingKeySources,
   scheduleBackgroundJob,
 } from './shared.js';
+
+const OVERSIZED_UPLOAD_MESSAGE = `Uploaded file exceeds the maximum allowed size of ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.`;
 
 async function registerAndDispatchIngestion(params: {
   userId: string;
@@ -106,7 +114,7 @@ async function registerAndDispatchIngestion(params: {
           .limit(1);
         docRow = rows[0] ?? null;
         if (!docRow) {
-          throw new Error('Target document not found');
+          throw new UserFacingError('Target document not found', 404);
         }
       } else {
         const rows = await tx
@@ -175,7 +183,7 @@ async function registerAndDispatchIngestion(params: {
             .where(eq(documents.userId, userId));
 
           if (existingDocs.length >= env.DEMO_MAX_DOCS_PER_USER) {
-            throw new Error(
+            throw new UserFacingError(
               `Demo workspace limit reached (${env.DEMO_MAX_DOCS_PER_USER} documents). Add your own Google Gemini or OpenAI key in the API Key Vault for unlimited uploads, or delete an existing document.`
             );
           }
@@ -278,6 +286,18 @@ async function registerAndDispatchIngestion(params: {
     };
   }
 
+  // New versions cost as much to index as new documents, so every indexing
+  // run on a shared key counts towards the daily cap.
+  if (isUsingDemoEmbeddingKey(keySources, init.preferredEmbeddingProvider)) {
+    try {
+      await consumeDemoDailyAllowance(userId, DEMO_DAILY_METRICS.UPLOADS);
+    } catch (err) {
+      await discardRegisteredVersion(userId, init);
+      await deleteStoredDocument(storagePath);
+      throw err;
+    }
+  }
+
   const ingestionJob = processDocumentVersion({
     userId,
     documentId: init.documentId,
@@ -299,6 +319,29 @@ async function registerAndDispatchIngestion(params: {
     versionNumber: init.versionNumber,
     isNewVersion: init.isNewVersion,
   };
+}
+
+async function discardRegisteredVersion(
+  userId: string,
+  init: RegisteredVersionResult
+): Promise<void> {
+  await withTenantDb(userId, async (tx) => {
+    await tx
+      .delete(documentVersions)
+      .where(
+        and(
+          eq(documentVersions.id, init.versionId),
+          eq(documentVersions.userId, userId)
+        )
+      );
+    if (!init.isNewVersion) {
+      await tx
+        .delete(documents)
+        .where(
+          and(eq(documents.id, init.documentId), eq(documents.userId, userId))
+        );
+    }
+  });
 }
 
 export async function initiateDocumentUpload(params: {
@@ -358,19 +401,25 @@ export async function initiateCommittedS3Upload(params: {
   } = params;
 
   if (!isOwnedStoragePath(storagePath, userId)) {
-    throw new Error('Unauthorized or invalid storage path for this account.');
+    throw new UserFacingError('Unauthorized or invalid storage path for this account.', 403);
+  }
+
+  // Check the size first: a presigned URL cannot enforce it, and an oversized
+  // object must not be pulled into memory.
+  const storedSize = await getStoredObjectSize(storagePath);
+  if (storedSize !== null && storedSize > MAX_UPLOAD_BYTES) {
+    await deleteStoredDocument(storagePath);
+    throw new UserFacingError(OVERSIZED_UPLOAD_MESSAGE, 413);
   }
 
   const buffer = await readStoredDocument(storagePath);
   if (buffer.length === 0) {
     await deleteStoredDocument(storagePath);
-    throw new Error('Uploaded file is empty.');
+    throw new UserFacingError('Uploaded file is empty.', 400);
   }
   if (buffer.length > MAX_UPLOAD_BYTES) {
     await deleteStoredDocument(storagePath);
-    throw new Error(
-      `Uploaded file exceeds the maximum allowed size of ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.`
-    );
+    throw new UserFacingError(OVERSIZED_UPLOAD_MESSAGE, 413);
   }
 
   let validated: { ext: string; mimeType: string };
@@ -474,11 +523,11 @@ export async function retryDocumentVersion(params: {
   });
 
   if (!target) {
-    throw new Error('Document version not found');
+    throw new UserFacingError('Document version not found', 404);
   }
 
   if (target.status === DOCUMENT_STATUSES.READY) {
-    throw new Error('This document version is already indexed.');
+    throw new UserFacingError('This document version is already indexed.', 409);
   }
 
   if (
@@ -487,7 +536,12 @@ export async function retryDocumentVersion(params: {
     target.status === DOCUMENT_STATUSES.CHUNKING ||
     target.status === DOCUMENT_STATUSES.EMBEDDING
   ) {
-    throw new Error('This document version is already being processed.');
+    throw new UserFacingError('This document version is already being processed.', 409);
+  }
+
+  const keySources = await resolveEmbeddingKeySources(userId, sessionOverrides);
+  if (isUsingDemoEmbeddingKey(keySources, target.preferredEmbeddingProvider)) {
+    await consumeDemoDailyAllowance(userId, DEMO_DAILY_METRICS.UPLOADS);
   }
 
   const buffer = await readStoredDocument(target.storagePath);
@@ -551,7 +605,7 @@ export async function activateDocumentVersion(params: {
       .limit(1);
 
     if (!parentDoc) {
-      throw new Error('Document not found');
+      throw new UserFacingError('Document not found', 404);
     }
 
     const [targetVersion] = await tx
@@ -571,11 +625,11 @@ export async function activateDocumentVersion(params: {
       .limit(1);
 
     if (!targetVersion) {
-      throw new Error('Document version not found');
+      throw new UserFacingError('Document version not found', 404);
     }
 
     if (targetVersion.status !== DOCUMENT_STATUSES.READY) {
-      throw new Error('Only ready document versions can be activated.');
+      throw new UserFacingError('Only ready document versions can be activated.', 409);
     }
 
     await tx

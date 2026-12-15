@@ -223,6 +223,60 @@ function splitLargeTable(
   return chunks;
 }
 
+const SENTENCE_END_RE = /[.!?;:。！？]["')\]”’]*\s+|\n+/g;
+
+/**
+ * Best place to cut at or before `limit`: the end of a sentence, else a space,
+ * else exactly `limit`. Never cuts in the first half, so pieces stay useful.
+ */
+function findCutPoint(text: string, limit: number): number {
+  if (text.length <= limit) {
+    return text.length;
+  }
+  const window = text.slice(0, limit);
+  let cut = 0;
+  for (const match of window.matchAll(SENTENCE_END_RE)) {
+    cut = match.index + match[0].length;
+  }
+  if (cut >= limit / 2) {
+    return cut;
+  }
+  const space = window.lastIndexOf(' ');
+  return space >= limit / 2 ? space + 1 : limit;
+}
+
+/** Tail of `text` to repeat in the next passage, starting on a clean break. */
+function takeOverlap(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= OVERLAP_TEXT_CHARS) {
+    return trimmed;
+  }
+  const tail = trimmed.slice(-OVERLAP_TEXT_CHARS);
+  const [sentenceEnd] = tail.matchAll(SENTENCE_END_RE);
+  const start = sentenceEnd
+    ? sentenceEnd.index + sentenceEnd[0].length
+    : tail.indexOf(' ') + 1;
+  return tail.slice(start).trim();
+}
+
+function splitLongText(text: string): string[] {
+  const pieces: string[] = [];
+  let rest = text;
+  while (rest.length > 0) {
+    const cut = findCutPoint(rest, TARGET_TEXT_CHARS);
+    const piece = rest.slice(0, cut).trim();
+    if (piece.length > 0) {
+      pieces.push(piece);
+    }
+    if (cut >= rest.length) {
+      break;
+    }
+    const overlap = takeOverlap(piece);
+    rest = `${overlap}${overlap ? ' ' : ''}${rest.slice(cut).trimStart()}`;
+  }
+  return pieces;
+}
+
 function splitProseBlock(text: string, sectionPath: string): string[] {
   const normalized = text.replace(/\n{3,}/g, '\n\n').trim();
   if (normalized.length === 0) {
@@ -251,7 +305,7 @@ function splitProseBlock(text: string, sectionPath: string): string[] {
       current = `${current}\n\n${trimmed}`;
     } else {
       rawChunks.push(current);
-      const overlap = current.slice(-OVERLAP_TEXT_CHARS).trim();
+      const overlap = takeOverlap(current);
       current = overlap.length > 0 ? `${overlap}\n\n${trimmed}` : trimmed;
     }
   }
@@ -266,16 +320,9 @@ function splitProseBlock(text: string, sectionPath: string): string[] {
     if (piece.length <= TARGET_TEXT_CHARS * 1.6) {
       finalChunks.push(`${prefix}${piece}`);
     } else {
-      let start = 0;
-      while (start < piece.length) {
-        const end = Math.min(start + TARGET_TEXT_CHARS, piece.length);
-        const slice = piece.slice(start, end).trim();
-        if (slice.length > 0) {
-          finalChunks.push(`${prefix}${slice}`);
-        }
-        if (end >= piece.length) break;
-        start = Math.max(0, end - OVERLAP_TEXT_CHARS);
-      }
+      finalChunks.push(
+        ...splitLongText(piece).map((part) => `${prefix}${part}`)
+      );
     }
   }
 
@@ -374,7 +421,7 @@ export function chunkParsedPages(
         });
       }
 
-      const nextOverlap = block.text.trim().slice(-OVERLAP_TEXT_CHARS).trim();
+      const nextOverlap = takeOverlap(block.text);
       trailingProse =
         nextOverlap.length > 0 ? { text: nextOverlap, sectionPath } : null;
     }

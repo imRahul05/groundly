@@ -369,6 +369,33 @@ describe('Advanced RAG: table deduplication, lexical query, abstention, diversit
       expect(result.numericVerified).toBeLessThan(result.numericTotal);
     });
 
+    it('accepts a difference of two sourced figures shown together', () => {
+      const tiers = [
+        makeCitation({
+          index: 1,
+          chunkId: '00000000-0000-4000-8000-000000000023',
+          content: 'General cap: $144,000. Super-cap: $432,000.',
+        }),
+      ];
+      const shown = verifyGroundedAnswer(
+        'The super-cap of $432,000 is $288,000 higher than the $144,000 general cap [1].',
+        tiers
+      );
+      expect(shown.unverifiedNumbers).toEqual([]);
+
+      const wrong = verifyGroundedAnswer(
+        'The super-cap of $432,000 is $298,000 higher than the $144,000 general cap [1].',
+        tiers
+      );
+      expect(wrong.unverifiedNumbers).toEqual(['$298,000']);
+
+      const inputsHidden = verifyGroundedAnswer(
+        'The super-cap is $288,000 higher than the general cap [1].',
+        tiers
+      );
+      expect(inputsHidden.unverifiedNumbers).toEqual(['$288,000']);
+    });
+
     it('flags long uncited factual answers without inline citations', () => {
       const longUncitedAnswer =
         'Under the standard enterprise agreement, the customer must provide ninety days written notice before termination and liability is capped at twelve months of fees paid.';

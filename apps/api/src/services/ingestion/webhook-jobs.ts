@@ -27,7 +27,9 @@ import { resolveProviderKey } from '../vault.js';
 import {
   finalizeParsedDocumentVersion,
 } from './pipeline.js';
+import { UserFacingError, toClientErrorMessage } from '../../lib/errors.js';
 import {
+  INGESTION_FAILED_MESSAGE,
   WEBHOOK_RECONCILE_DELAY_MS,
   scheduleBackgroundJob,
   updateVersionStatus,
@@ -103,8 +105,10 @@ async function completeLlamaParseWebhookJob(params: {
       usedDemoLlamaParse,
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Document ingestion failed';
+    if (!(err instanceof UserFacingError)) {
+      console.error(`[ingestion] version=${token.versionId} failed:`, err);
+    }
+    const message = toClientErrorMessage(err, INGESTION_FAILED_MESSAGE);
     await updateVersionStatus(
       token.userId,
       token.versionId,

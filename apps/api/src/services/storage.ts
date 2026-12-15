@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -108,6 +109,21 @@ export async function storeRawDocument(params: {
   return localPath;
 }
 
+/** Object size without downloading it; null for local files. */
+export async function getStoredObjectSize(
+  storagePath: string
+): Promise<number | null> {
+  const parsed = parseS3Path(storagePath);
+  const s3 = getNeonS3Client();
+  if (!parsed || !s3) {
+    return null;
+  }
+  const head = await s3.send(
+    new HeadObjectCommand({ Bucket: parsed.bucket, Key: parsed.key })
+  );
+  return head.ContentLength ?? null;
+}
+
 export async function readStoredDocument(storagePath: string): Promise<Buffer> {
   if (storagePath.startsWith('s3://')) {
     const s3 = getNeonS3Client();
@@ -175,20 +191,46 @@ export function isOwnedStoragePath(
   return (ALLOWED_EXTENSIONS as readonly string[]).includes(ext);
 }
 
-export async function deleteStoredDocument(storagePath: string): Promise<void> {
-  const parsed = parseS3Path(storagePath);
-  if (parsed) {
-    const s3 = getNeonS3Client();
-    if (!s3) {
-      return;
+const DELETE_ATTEMPTS = 3;
+
+/**
+ * Removes the original file. Returns false, and logs the path, when the file
+ * may still exist, so a failed cleanup is never reported as a full delete.
+ */
+export async function deleteStoredDocument(
+  storagePath: string
+): Promise<boolean> {
+  for (let attempt = 1; attempt <= DELETE_ATTEMPTS; attempt++) {
+    try {
+      await removeStoredFile(storagePath);
+      return true;
+    } catch (err) {
+      if (attempt === DELETE_ATTEMPTS) {
+        console.error(
+          `[storage] could not delete ${storagePath}:`,
+          err instanceof Error ? err.message : 'unknown error'
+        );
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 200));
+      }
     }
-    await s3
-      .send(new DeleteObjectCommand({ Bucket: parsed.bucket, Key: parsed.key }))
-      .catch(() => undefined);
+  }
+  return false;
+}
+
+async function removeStoredFile(storagePath: string): Promise<void> {
+  const parsed = parseS3Path(storagePath);
+  if (!parsed) {
+    await fs.rm(storagePath, { force: true });
     return;
   }
-
-  await fs.unlink(storagePath).catch(() => undefined);
+  const s3 = getNeonS3Client();
+  if (!s3) {
+    throw new Error('Object storage is not configured on this server.');
+  }
+  await s3.send(
+    new DeleteObjectCommand({ Bucket: parsed.bucket, Key: parsed.key })
+  );
 }
 
 /**

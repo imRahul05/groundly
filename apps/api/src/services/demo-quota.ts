@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import { and, count, eq, gte, lt, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { env } from '../config/env.js';
-import { withTenantDb } from '../db/client.js';
-import { messages, users } from '../db/schema.js';
+import { db, withTenantDb, type TenantDb } from '../db/client.js';
+import { demoUsageLedger, messages, users } from '../db/schema.js';
 import { UserFacingError } from '../lib/errors.js';
 
 /**
@@ -122,4 +124,207 @@ export async function settleDemoTokens(
       })
       .where(eq(users.id, userId))
   );
+}
+
+const TOTAL_PERIOD = 'total';
+
+export const DEMO_DAILY_METRICS = {
+  UPLOADS: 'uploads',
+  VOICE: 'voice',
+} as const;
+
+type DemoDailyMetric =
+  (typeof DEMO_DAILY_METRICS)[keyof typeof DEMO_DAILY_METRICS];
+
+const DAILY_LIMITS: Record<
+  DemoDailyMetric,
+  { limit: () => number; noun: string; provider: string }
+> = {
+  [DEMO_DAILY_METRICS.UPLOADS]: {
+    limit: () => env.DEMO_MAX_UPLOADS_PER_DAY,
+    noun: 'uploads',
+    provider: 'Google Gemini or OpenAI',
+  },
+  [DEMO_DAILY_METRICS.VOICE]: {
+    limit: () => env.DEMO_MAX_VOICE_REQUESTS_PER_DAY,
+    noun: 'voice requests',
+    provider: 'Deepgram',
+  },
+};
+
+/**
+ * True when `demo_usage_ledger` is missing or not yet granted to this role,
+ * i.e. the code was deployed before `pnpm db:push`. Sign-in and uploads must
+ * keep working then; only these extra caps are off.
+ */
+function isLedgerUnavailable(error: unknown): boolean {
+  const cause = error instanceof Error ? (error.cause ?? error) : error;
+  const parsed = z.object({ code: z.string() }).safeParse(cause);
+  const unavailable =
+    parsed.success && ['42P01', '42501'].includes(parsed.data.code);
+  if (unavailable) {
+    console.error(
+      '[demo-quota] demo_usage_ledger is not available. Run `pnpm db:push` to enable daily demo caps.'
+    );
+  }
+  return unavailable;
+}
+
+/** Keyed hash, so the ledger cannot be matched to an email without the secret. */
+export function demoSubjectHash(email: string): string {
+  return crypto
+    .createHmac('sha256', env.KEY_ENCRYPTION_SECRET)
+    .update(`demo-subject:${email.trim().toLowerCase()}`)
+    .digest('hex');
+}
+
+/**
+ * Counts one use of a shared key against today's cap, atomically. Only call it
+ * when the request will actually run on a demo key.
+ */
+export async function consumeDemoDailyAllowance(
+  userId: string,
+  metric: DemoDailyMetric
+): Promise<void> {
+  const { limit, noun, provider } = DAILY_LIMITS[metric];
+  const [user] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) {
+    throw new UserFacingError('Account not found. Please sign in again.', 401);
+  }
+
+  const counted = await db
+    .insert(demoUsageLedger)
+    .values({
+      subjectHash: demoSubjectHash(user.email),
+      metric,
+      period: new Date().toISOString().slice(0, 10),
+      used: 1,
+    })
+    .onConflictDoUpdate({
+      target: [
+        demoUsageLedger.subjectHash,
+        demoUsageLedger.metric,
+        demoUsageLedger.period,
+      ],
+      set: { used: sql`${demoUsageLedger.used} + 1` },
+      setWhere: lt(demoUsageLedger.used, limit()),
+    })
+    .returning({ used: demoUsageLedger.used })
+    .catch((err: unknown) => {
+      if (isLedgerUnavailable(err)) {
+        return [{ used: 0 }];
+      }
+      throw err;
+    });
+
+  if (counted.length === 0) {
+    throw new UserFacingError(
+      `Daily limit for the shared key reached (${limit()} ${noun}/day). Add your own ${provider} key in API Keys to continue.`,
+      429
+    );
+  }
+}
+
+/** Remembers spent allowance just before an account row is deleted. */
+export async function saveDemoUsageForDeletedAccount(
+  tx: TenantDb,
+  userId: string
+): Promise<void> {
+  const [user] = await tx
+    .select({
+      email: users.email,
+      tokens: users.demoTokensUsed,
+      credits: users.demoLlamaparseCreditsUsed,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) {
+    return;
+  }
+  const subjectHash = demoSubjectHash(user.email);
+  const rows = [
+    { metric: 'tokens', used: user.tokens },
+    { metric: 'llamaparse', used: user.credits },
+  ].filter((row) => row.used > 0);
+  if (rows.length === 0) {
+    return;
+  }
+  try {
+    // A savepoint, so a missing ledger cannot block deleting the account.
+    await tx.transaction((savepoint) =>
+      savepoint
+        .insert(demoUsageLedger)
+        .values(rows.map((row) => ({ subjectHash, period: TOTAL_PERIOD, ...row })))
+        .onConflictDoUpdate({
+          target: [
+            demoUsageLedger.subjectHash,
+            demoUsageLedger.metric,
+            demoUsageLedger.period,
+          ],
+          set: { used: sql`GREATEST(${demoUsageLedger.used}, excluded.used)` },
+        })
+    );
+  } catch (err) {
+    if (!isLedgerUnavailable(err)) {
+      throw err;
+    }
+  }
+}
+
+/** Allowance already spent by an earlier, deleted account with this email. */
+export async function loadPriorDemoUsage(
+  email: string
+): Promise<{ demoTokensUsed: number; demoLlamaparseCreditsUsed: number }> {
+  const rows = await db
+    .select({ metric: demoUsageLedger.metric, used: demoUsageLedger.used })
+    .from(demoUsageLedger)
+    .where(
+      and(
+        eq(demoUsageLedger.subjectHash, demoSubjectHash(email)),
+        eq(demoUsageLedger.period, TOTAL_PERIOD)
+      )
+    )
+    .catch((err: unknown) => {
+      if (isLedgerUnavailable(err)) {
+        return [];
+      }
+      throw err;
+    });
+  const usedFor = (metric: string): number =>
+    rows.find((row) => row.metric === metric)?.used ?? 0;
+  return {
+    demoTokensUsed: usedFor('tokens'),
+    demoLlamaparseCreditsUsed: usedFor('llamaparse'),
+  };
+}
+
+/**
+ * Burst limit for chat. Counted in Postgres rather than in memory so it holds
+ * across serverless instances, and it applies to personal keys too.
+ */
+export async function assertChatRateAllowed(
+  tx: TenantDb,
+  userId: string
+): Promise<void> {
+  const [row] = await tx
+    .select({ value: count() })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.role, 'user'),
+        gte(messages.createdAt, new Date(Date.now() - 60_000))
+      )
+    );
+  if (Number(row?.value ?? 0) >= env.CHAT_MAX_MESSAGES_PER_MINUTE) {
+    throw new UserFacingError(
+      'You are sending messages very quickly. Wait a moment and try again.',
+      429
+    );
+  }
 }

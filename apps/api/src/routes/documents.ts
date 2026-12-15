@@ -32,6 +32,8 @@ import {
   retryDocumentVersion,
   scheduleIngestionMaintenance,
 } from '../services/ingestion.js';
+import { scrubOrphanedCitations } from '../services/citations.js';
+import { sendRouteError } from '../lib/errors.js';
 import {
   createPresignedUploadUrl,
   deleteStoredDocument,
@@ -346,10 +348,7 @@ documentsRouter.post('/commit', async (req: Request, res: Response) => {
 
     res.status(202).json(result);
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Document commit failed';
-    const status = message.toLowerCase().includes('unauthorized') ? 403 : 400;
-    res.status(status).json({ error: message });
+    sendRouteError(res, err, 'Document commit failed');
   }
 });
 
@@ -390,9 +389,7 @@ documentsRouter.post(
 
       res.status(202).json(result);
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Document upload failed';
-      res.status(400).json({ error: message });
+      sendRouteError(res, err, 'Document upload failed');
     }
   }
 );
@@ -419,10 +416,7 @@ documentsRouter.post(
 
       res.status(202).json(result);
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Failed to retry document version';
-      const status = message.toLowerCase().includes('not found') ? 404 : 400;
-      res.status(status).json({ error: message });
+      sendRouteError(res, err, 'Failed to retry document version');
     }
   }
 );
@@ -452,10 +446,7 @@ documentsRouter.post(
         versionNumber: result.versionNumber,
       });
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Failed to activate version';
-      const status = message.toLowerCase().includes('not found') ? 404 : 400;
-      res.status(status).json({ error: message });
+      sendRouteError(res, err, 'Failed to activate version');
     }
   }
 );
@@ -496,6 +487,7 @@ documentsRouter.delete('/:id', async (req: Request, res: Response) => {
     if (deletedDocs.length === 0) {
       return null;
     }
+    await scrubOrphanedCitations(tx, authReq.user.userId);
 
     return versionPaths.map((v) => v.storagePath);
   });
@@ -505,11 +497,15 @@ documentsRouter.delete('/:id', async (req: Request, res: Response) => {
     return;
   }
 
-  await Promise.all(
+  const removed = await Promise.all(
     deletedResult.map((filePath) => deleteStoredDocument(filePath))
   );
 
-  res.json({ deleted: true, documentId: parsedId.data });
+  res.json({
+    deleted: true,
+    documentId: parsedId.data,
+    filesRemoved: removed.every(Boolean),
+  });
 });
 
 /**
@@ -553,6 +549,8 @@ documentsRouter.delete(
           )
         );
 
+      await scrubOrphanedCitations(tx, authReq.user.userId);
+
       // If the deleted version was active, promote the most recent ready version or clear activeVersionId
       if (ver.isActive) {
         const [fallback] = await tx
@@ -593,7 +591,7 @@ documentsRouter.delete(
       return;
     }
 
-    await deleteStoredDocument(storagePath);
-    res.json({ deleted: true, versionId: versionId.data });
+    const filesRemoved = await deleteStoredDocument(storagePath);
+    res.json({ deleted: true, versionId: versionId.data, filesRemoved });
   }
 );

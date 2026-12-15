@@ -15,6 +15,8 @@ import { resolveProviderKey, type SessionKeyOverrides } from '../vault.js';
 
 export const STALE_INGESTION_TIMEOUT_MS = 6 * 60 * 1000;
 export const WEBHOOK_RECONCILE_DELAY_MS = 15_000;
+export const INGESTION_FAILED_MESSAGE =
+  'This document could not be processed. Click Retry, or upload it again.';
 export const ORIENTATION_TIMEOUT_MS = 8_000;
 
 export const IN_PROGRESS_STATUSES = [
@@ -82,17 +84,9 @@ export function isUsingDemoEmbeddingKey(
     return sources.openai === 'demo';
   }
 
-  const hasPersonalKey =
-    sources.google === 'session' ||
-    sources.google === 'vault' ||
-    sources.openai === 'session' ||
-    sources.openai === 'vault';
-
-  if (hasPersonalKey) {
-    return false;
-  }
-
-  return sources.google === 'demo' || sources.openai === 'demo';
+  // Same order as `resolveEmbeddingProvider`: Google whenever any Google key
+  // exists. A personal OpenAI key does not matter if Google demo is used.
+  return (sources.google ?? sources.openai) === 'demo';
 }
 
 export function scheduleBackgroundJob(job: Promise<void>): void {

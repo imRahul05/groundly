@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -76,6 +77,18 @@ function resolveTemperature(
     return 0.1;
   }
   return undefined;
+}
+
+/** `minimal` is not offered to users, but helper calls need it on Gemini. */
+export type HelperReasoning = ReasoningEffort | 'minimal';
+
+/**
+ * Cheapest reasoning setting for short helper calls (routing, summaries,
+ * claim checks). Gemini cannot turn thinking off, and any thinking eats into
+ * a small output budget, so it gets `minimal`; the others accept `none`.
+ */
+export function getHelperReasoning(provider: LlmProvider): HelperReasoning {
+  return provider === LLM_PROVIDERS.GOOGLE ? 'minimal' : REASONING_EFFORTS.OFF;
 }
 
 function buildReasoningSummaryOptions(
@@ -535,19 +548,72 @@ export async function generateEmbeddingsBatch(
   };
 }
 
+interface QueryEmbedding {
+  embedding: number[];
+  provider: LlmProvider;
+  modelName: string;
+}
+
+const QUERY_EMBEDDING_CACHE_SIZE = 500;
+const queryEmbeddingCache = new Map<string, number[]>();
+
+function queryEmbeddingCacheKey(
+  userId: string,
+  modelName: string,
+  query: string
+): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${userId}\n${modelName}\n${query}`)
+    .digest('hex');
+}
+
+/**
+ * Embeds a search query. The vector depends only on the text and the
+ * embedding model, so regenerating an answer or asking again with another
+ * chat model reuses it. Entries are hashed and scoped to one user.
+ */
 export async function generateQueryEmbedding(
   userId: string,
   query: string,
   preferredProvider?: LlmProvider | null,
   sessionOverrides?: SessionKeyOverrides,
   abortSignal?: AbortSignal
-): Promise<{ embedding: number[]; provider: LlmProvider; modelName: string }> {
+): Promise<QueryEmbedding> {
   const resolved = await resolveEmbeddingProvider(
     userId,
     preferredProvider,
     sessionOverrides,
     { strictPreferred: Boolean(preferredProvider) }
   );
+  const cacheKey = queryEmbeddingCacheKey(userId, resolved.modelName, query);
+  const cached = queryEmbeddingCache.get(cacheKey);
+  if (cached) {
+    queryEmbeddingCache.delete(cacheKey);
+    queryEmbeddingCache.set(cacheKey, cached);
+    return {
+      embedding: cached,
+      provider: resolved.provider,
+      modelName: resolved.modelName,
+    };
+  }
+
+  const fresh = await requestQueryEmbedding(resolved, query, abortSignal);
+  if (queryEmbeddingCache.size >= QUERY_EMBEDDING_CACHE_SIZE) {
+    const oldest = queryEmbeddingCache.keys().next().value;
+    if (oldest !== undefined) {
+      queryEmbeddingCache.delete(oldest);
+    }
+  }
+  queryEmbeddingCache.set(cacheKey, fresh.embedding);
+  return fresh;
+}
+
+async function requestQueryEmbedding(
+  resolved: { provider: LlmProvider; apiKey: string; modelName: string },
+  query: string,
+  abortSignal?: AbortSignal
+): Promise<QueryEmbedding> {
 
   if (resolved.provider === LLM_PROVIDERS.GOOGLE) {
     const google = createGoogleGenerativeAI({ apiKey: resolved.apiKey });
@@ -603,7 +669,8 @@ export async function testProviderCredential(
   try {
     if (provider === KEY_PROVIDERS.GOOGLE) {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+        'https://generativelanguage.googleapis.com/v1beta/models',
+        { headers: { 'x-goog-api-key': apiKey } }
       );
       if (!res.ok) {
         return { isValid: false, message: `Google API returned ${res.status}` };
@@ -656,7 +723,13 @@ export async function testProviderCredential(
 
     return { isValid: false, message: 'Unsupported provider.' };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Network error';
-    return { isValid: false, message: `Verification failed: ${message}` };
+    console.warn(
+      `[keys] ${provider} verification request failed:`,
+      err instanceof Error ? err.message : 'unknown error'
+    );
+    return {
+      isValid: false,
+      message: 'Could not reach the provider to verify this key. Try again.',
+    };
   }
 }

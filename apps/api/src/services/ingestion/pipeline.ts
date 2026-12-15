@@ -31,16 +31,22 @@ import {
 } from '../parser.js';
 import { shouldUseLlamaParseWebhook, signLlamaWebhookToken } from '../webhook-auth.js';
 import { chunkParsedPages } from '../chunker.js';
-import { generateEmbeddingsBatch, resolveEmbeddingProvider } from '../providers.js';
+import { resolveEmbeddingProvider } from '../providers.js';
+import { embedChunksReusingUnchanged } from './embed-chunks.js';
+import { UserFacingError, toClientErrorMessage } from '../../lib/errors.js';
 import { resolveProviderKey, type SessionKeyOverrides } from '../vault.js';
 import {
   generateDocumentOrientation,
 } from './orientation.js';
 import {
+  INGESTION_FAILED_MESSAGE,
   canUseDemoLlamaParse,
   hasAnySessionOverrides,
   updateVersionStatus,
 } from './shared.js';
+
+/** Bounds embedding cost and database size for one uploaded file. */
+const MAX_CHUNKS_PER_VERSION = 5_000;
 
 export async function finalizeParsedDocumentVersion(params: {
   userId: string;
@@ -70,7 +76,7 @@ export async function finalizeParsedDocumentVersion(params: {
   } = params;
 
   if (parsed.pages.length === 0) {
-    throw new Error(
+    throw new UserFacingError(
       'No readable text could be extracted from this file. If it is a scanned PDF, add a free LlamaParse key in the API Key Vault.'
     );
   }
@@ -79,7 +85,14 @@ export async function finalizeParsedDocumentVersion(params: {
   const { chunks, tableCount } = chunkParsedPages(parsed.pages, title);
 
   if (chunks.length === 0) {
-    throw new Error('Document produced zero indexable text chunks.');
+    throw new UserFacingError(
+      'Document produced zero indexable text chunks.'
+    );
+  }
+  if (chunks.length > MAX_CHUNKS_PER_VERSION) {
+    throw new UserFacingError(
+      `This document is too long to index (${chunks.length.toLocaleString()} passages, limit ${MAX_CHUNKS_PER_VERSION.toLocaleString()}). Split it into smaller files.`
+    );
   }
 
   await updateVersionStatus(userId, versionId, DOCUMENT_STATUSES.EMBEDDING);
@@ -95,12 +108,14 @@ export async function finalizeParsedDocumentVersion(params: {
   // Run parallel embedding batches concurrently with time-bounded orientation generation
   const embedStart = Date.now();
   const [embedResult, orientation] = await Promise.all([
-    generateEmbeddingsBatch(
+    embedChunksReusingUnchanged({
       userId,
-      chunks.map((c) => c.content),
-      strictProvider.provider,
-      sessionOverrides
-    ),
+      documentId,
+      contents: chunks.map((c) => c.content),
+      provider: strictProvider.provider,
+      modelName: strictProvider.modelName,
+      sessionOverrides,
+    }),
     generateDocumentOrientation({
       userId,
       title,
@@ -255,7 +270,7 @@ export async function finalizeParsedDocumentVersion(params: {
   });
 
   console.info(
-    `[ingestion] indexed mode=${mode} version=${versionId} parser=${parsed.parserUsed} pages=${parsed.pageCount} chunks=${chunks.length} parseMs=${parseMs} embedAndOrientMs=${embedMs} totalMs=${Date.now() - startedAt}`
+    `[ingestion] indexed mode=${mode} version=${versionId} parser=${parsed.parserUsed} pages=${parsed.pageCount} chunks=${chunks.length} reusedEmbeddings=${embedResult.reusedCount} parseMs=${parseMs} embedAndOrientMs=${embedMs} totalMs=${Date.now() - startedAt}`
   );
 }
 
@@ -480,8 +495,10 @@ export async function processDocumentVersion(params: {
       usedDemoLlamaParse: allowLlamaParse && llamaKey?.source === 'demo',
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Document ingestion failed';
+    if (!(err instanceof UserFacingError)) {
+      console.error(`[ingestion] version=${versionId} failed:`, err);
+    }
+    const message = toClientErrorMessage(err, INGESTION_FAILED_MESSAGE);
     await updateVersionStatus(
       userId,
       versionId,
