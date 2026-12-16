@@ -12,6 +12,7 @@ import {
   DOCUMENT_STATUSES,
   DOCUMENT_TEXT_WINDOW,
   type DocumentItem,
+  type DocumentPage,
 } from '@groundly/shared';
 import { KEYS_QUERY_KEY } from '@/hooks/use-keys';
 import {
@@ -19,12 +20,13 @@ import {
   deleteDocument,
   deleteDocumentVersion,
   fetchDocumentDetail,
+  fetchDocumentOutline,
   fetchDocuments,
   fetchDocumentText,
   fetchOriginalFile,
   retryDocumentVersion,
   uploadDocumentFile,
-  type DocumentTextPosition,
+  type DocumentStart,
 } from '@/lib/api/documents.api';
 
 export const DOCUMENTS_QUERY_KEY = ['documents'] as const;
@@ -158,32 +160,63 @@ export function useDocumentDetail(documentId: string | null) {
   });
 }
 
-/** Text of one version, loaded in both directions from where reading starts. */
-export function useDocumentText(
-  documentId: string,
-  start: DocumentTextPosition
-) {
-  return useInfiniteQuery({
-    queryKey: ['documents', documentId, 'text', start],
-    queryFn: ({ pageParam, signal }) =>
-      fetchDocumentText(documentId, pageParam, signal),
-    initialPageParam: start,
-    getNextPageParam: (last): DocumentTextPosition | null => {
-      const end = (last.segments.at(-1)?.chunkIndex ?? last.totalSegments) + 1;
-      return end < last.totalSegments
-        ? { versionId: last.versionId, from: end }
-        : null;
-    },
-    getPreviousPageParam: (first): DocumentTextPosition | null => {
-      const begin = first.segments[0]?.chunkIndex ?? 0;
-      const from = Math.max(0, begin - DOCUMENT_TEXT_WINDOW);
-      return begin > 0
-        ? { versionId: first.versionId, from, limit: begin - from }
-        : null;
-    },
+export function useDocumentOutline(documentId: string, start: DocumentStart) {
+  return useQuery({
+    queryKey: ['documents', documentId, 'outline', start],
+    queryFn: ({ signal }) => fetchDocumentOutline(documentId, start, signal),
     // A version never changes once it is ready.
     staleTime: Infinity,
     retry: false,
+  });
+}
+
+/** Passages shown above a cited one in a page too long to load at once. */
+const PASSAGES_BEFORE_FOCUS = 8;
+
+/** Text of one page, loaded in both directions from where reading starts. */
+export function useDocumentPageText(params: {
+  documentId: string;
+  versionId: string;
+  page: DocumentPage;
+  /** Index of the cited passage, when it is on this page. */
+  focusIndex: number | null;
+}) {
+  const { documentId, versionId, page, focusIndex } = params;
+  const pageEnd = page.lastIndex + 1;
+  const from =
+    focusIndex === null || pageEnd - page.firstIndex <= DOCUMENT_TEXT_WINDOW
+      ? page.firstIndex
+      : Math.max(page.firstIndex, focusIndex - PASSAGES_BEFORE_FOCUS);
+
+  return useInfiniteQuery({
+    queryKey: ['documents', documentId, 'text', versionId, page.firstIndex, from],
+    queryFn: ({ pageParam, signal }) =>
+      fetchDocumentText(
+        {
+          documentId,
+          versionId,
+          from: pageParam.from,
+          limit: pageParam.to - pageParam.from,
+        },
+        signal
+      ),
+    initialPageParam: {
+      from,
+      to: Math.min(pageEnd, from + DOCUMENT_TEXT_WINDOW),
+    },
+    getNextPageParam: (_last, _all, { to }) =>
+      to < pageEnd
+        ? { from: to, to: Math.min(pageEnd, to + DOCUMENT_TEXT_WINDOW) }
+        : null,
+    getPreviousPageParam: (_first, _all, range) =>
+      range.from > page.firstIndex
+        ? {
+            from: Math.max(page.firstIndex, range.from - DOCUMENT_TEXT_WINDOW),
+            to: range.from,
+          }
+        : null,
+    staleTime: Infinity,
+    retry: 1,
   });
 }
 

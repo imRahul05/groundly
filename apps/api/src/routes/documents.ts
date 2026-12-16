@@ -34,7 +34,10 @@ import {
   scheduleIngestionMaintenance,
 } from '../services/ingestion.js';
 import { scrubOrphanedCitations } from '../services/citations.js';
-import { loadDocumentText } from '../services/document-text.js';
+import {
+  loadDocumentOutline,
+  loadDocumentText,
+} from '../services/document-text.js';
 import { sendRouteError } from '../lib/errors.js';
 import {
   createPresignedDownloadUrl,
@@ -284,39 +287,68 @@ documentsRouter.get(
   }
 );
 
-const documentTextQuerySchema = z
+const outlineQuerySchema = z
   .object({
     chunkId: z.string().uuid().optional(),
     versionId: z.string().uuid().optional(),
-    from: z.coerce.number().int().nonnegative().optional(),
-    limit: z.coerce.number().int().positive().max(DOCUMENT_TEXT_WINDOW).optional(),
   })
   .refine((query) => Boolean(query.chunkId) !== Boolean(query.versionId), {
     message: 'Give either chunkId or versionId',
   });
 
-/** Readable text of one version, rebuilt from its indexed passages. */
-documentsRouter.get('/:id/text', async (req: Request, res: Response) => {
+/** Pages of one version, each with a hint of its content. */
+documentsRouter.get('/:id/outline', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
   const docId = uuidSchema.safeParse(req.params.id);
-  const query = documentTextQuerySchema.safeParse(req.query);
+  const query = outlineQuerySchema.safeParse(req.query);
   if (!docId.success || !query.success) {
-    res.status(400).json({ error: 'Invalid document text request' });
+    res.status(400).json({ error: 'Invalid document outline request' });
     return;
   }
 
   const { userId } = authReq.user;
-  const text = await withTenantDb(userId, (tx) =>
-    loadDocumentText(tx, { userId, documentId: docId.data, ...query.data })
+  const outline = await withTenantDb(userId, (tx) =>
+    loadDocumentOutline(tx, { userId, documentId: docId.data, ...query.data })
   );
-  if (!text) {
+  if (!outline) {
     res
       .status(404)
       .json({ error: 'This document or version is no longer available.' });
     return;
   }
-  res.json(text);
+  res.json(outline);
 });
+
+const documentTextQuerySchema = z.object({
+  from: z.coerce.number().int().nonnegative(),
+  limit: z.coerce.number().int().positive().max(DOCUMENT_TEXT_WINDOW).optional(),
+});
+
+/** Readable text of one version, rebuilt from its indexed passages. */
+documentsRouter.get(
+  '/:id/versions/:versionId/text',
+  async (req: Request, res: Response) => {
+    const authReq = req as AuthenticatedRequest;
+    const docId = uuidSchema.safeParse(req.params.id);
+    const versionId = uuidSchema.safeParse(req.params.versionId);
+    const query = documentTextQuerySchema.safeParse(req.query);
+    if (!docId.success || !versionId.success || !query.success) {
+      res.status(400).json({ error: 'Invalid document text request' });
+      return;
+    }
+
+    const { userId } = authReq.user;
+    const segments = await withTenantDb(userId, (tx) =>
+      loadDocumentText(tx, {
+        userId,
+        documentId: docId.data,
+        versionId: versionId.data,
+        ...query.data,
+      })
+    );
+    res.json({ segments });
+  }
+);
 
 async function findStoredFile(
   req: Request

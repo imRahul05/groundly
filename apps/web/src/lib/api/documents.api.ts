@@ -6,13 +6,15 @@ import {
   documentDetailSchema,
   documentFileLinkSchema,
   documentItemSchema,
+  documentOutlineSchema,
   documentTextSchema,
   presignUploadResponseSchema,
   uploadDocumentResponseSchema,
   type ChunkDetail,
   type DocumentDetail,
   type DocumentItem,
-  type DocumentText,
+  type DocumentOutline,
+  type DocumentTextSegment,
   type UploadDocumentResponse,
 } from '@groundly/shared';
 import { httpDownload, httpRequest } from './http';
@@ -72,22 +74,35 @@ export async function fetchChunkDetail(
   return res.chunk;
 }
 
-export type DocumentTextPosition =
-  | { chunkId: string }
-  | { versionId: string; from: number; limit?: number };
+export type DocumentStart = { chunkId: string } | { versionId: string };
 
-export async function fetchDocumentText(
+export async function fetchDocumentOutline(
   documentId: string,
-  position: DocumentTextPosition,
+  start: DocumentStart,
   signal?: AbortSignal
-): Promise<DocumentText> {
-  const query = new URLSearchParams(
-    Object.entries(position).map(([key, value]) => [key, String(value)])
-  );
-  return httpRequest(`/api/documents/${documentId}/text?${query}`, {
-    schema: documentTextSchema,
+): Promise<DocumentOutline> {
+  const query = new URLSearchParams(start);
+  return httpRequest(`/api/documents/${documentId}/outline?${query}`, {
+    schema: documentOutlineSchema,
     signal,
   });
+}
+
+export async function fetchDocumentText(
+  params: {
+    documentId: string;
+    versionId: string;
+    from: number;
+    limit: number;
+  },
+  signal?: AbortSignal
+): Promise<DocumentTextSegment[]> {
+  const { documentId, versionId, from, limit } = params;
+  const res = await httpRequest(
+    `/api/documents/${documentId}/versions/${versionId}/text?from=${from}&limit=${limit}`,
+    { schema: documentTextSchema, signal }
+  );
+  return res.segments;
 }
 
 /** The file exactly as it was uploaded. */

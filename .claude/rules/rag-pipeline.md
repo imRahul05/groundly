@@ -1,6 +1,7 @@
 # RAG Pipeline Rules
 
 - **Table-Aware Chunking**: Never split a Markdown table mid-row. Keep tables intact up to 4,000 chars; for larger tables, split by rows and prepend the table header (`| col | ... |` + separator) and active heading path (`sectionPath`) to every sub-chunk. Cut prose at sentence ends, never mid-word.
+- **HTML tables**: LlamaParse returns tables with merged cells as HTML. `htmlToReadableMarkdown` converts them before chunking, so they are chunked and searched as tables. `HtmlTableStitcher` repairs passages stored before that.
 - **Hybrid Search (RRF)**: Combine `pgvector` cosine distance (`<=>`) and Postgres full-text search (`tsvector` + `websearch_to_tsquery`) using Reciprocal Rank Fusion (`1 / (60 + rank)`). The top 3 semantic and top 2 lexical hits are pinned so fusion cannot drop them.
 - **Small sets are sent whole**: Up to 3,000 tokens of active passages go into the prompt in full, in a byte-stable order with a stable nonce, so providers can cache them. Larger sets are searched: 8 passages, or up to 12 for broad questions.
 - **Active Version Filtering**: Always filter `document_versions.is_active = true` and `document_chunks.user_id = $userId` inside SQL — never post-filter in application memory.

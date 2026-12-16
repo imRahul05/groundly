@@ -406,7 +406,7 @@ export function WorkspaceShell({
       documentId: doc.id,
       title: doc.title,
       versionNumber: version.versionNumber,
-      start: { versionId: version.id, from: 0 },
+      start: { versionId: version.id },
       citation: null,
     });
   }

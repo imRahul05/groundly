@@ -46,7 +46,9 @@ const {
 const { embedChunksReusingUnchanged } = await import(
   '../services/ingestion/embed-chunks.js'
 );
-const { loadDocumentText } = await import('../services/document-text.js');
+const { loadDocumentOutline, loadDocumentText } = await import(
+  '../services/document-text.js'
+);
 const { retrieveGroundedContext } = await import('../services/rag.js');
 
 /** These tests create and delete accounts, so they only touch a local DB. */
@@ -219,29 +221,34 @@ describe.skipIf(!isReady)('data safety against a live database', () => {
     ]);
   });
 
-  it('opens document text only for its owner, around the cited passage', async () => {
+  it('opens a document only for its owner', async () => {
     const owner = await createUser();
     const stranger = await createUser();
-    const doc = await seedDocument(
+    const { documentId, versionId, chunkIds } = await seedDocument(
       owner.id,
       Array.from({ length: 60 }, (_, i) => `Passage number ${i}`)
     );
-    const open = (userId: string, query: { chunkId?: string; versionId?: string; from?: number }) =>
+    const outline = (userId: string, by: { chunkId?: string; versionId?: string }) =>
       withTenantDb(userId, (tx) =>
-        loadDocumentText(tx, { userId, documentId: doc.documentId, ...query })
+        loadDocumentOutline(tx, { userId, documentId, ...by })
+      );
+    const read = (userId: string, from: number) =>
+      withTenantDb(userId, (tx) =>
+        loadDocumentText(tx, { userId, documentId, versionId, from })
       );
 
-    const around = await open(owner.id, { chunkId: doc.chunkIds[30] });
-    expect(around?.totalSegments).toBe(60);
-    expect(around?.segments[0]?.chunkIndex).toBe(22);
-    expect(around?.segments.at(-1)?.chunkIndex).toBe(59);
-    const start = await open(owner.id, { versionId: doc.versionId });
-    expect(start?.segments.map((s) => s.chunkIndex)).toEqual(
-      Array.from({ length: 40 }, (_, i) => i)
+    const cited = await outline(owner.id, { chunkId: chunkIds[30] });
+    expect(cited?.versionId).toBe(versionId);
+    expect(cited?.focus).toEqual({ chunkIndex: 30, pageNumber: 1 });
+    expect(cited?.pages.map((p) => [p.firstIndex, p.lastIndex])).toEqual([[0, 59]]);
+    const segments = await read(owner.id, 25);
+    expect(segments.map((s) => s.chunkIndex)).toEqual(
+      Array.from({ length: 35 }, (_, i) => i + 25)
     );
 
-    expect(await open(stranger.id, { chunkId: doc.chunkIds[30] })).toBeNull();
-    expect(await open(stranger.id, { versionId: doc.versionId })).toBeNull();
+    expect(await outline(stranger.id, { chunkId: chunkIds[30] })).toBeNull();
+    expect(await outline(stranger.id, { versionId })).toBeNull();
+    expect(await read(stranger.id, 0)).toEqual([]);
   });
 
   it('does not hand out a fresh demo allowance after deleting the account', async () => {

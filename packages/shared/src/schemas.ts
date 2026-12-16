@@ -169,7 +169,10 @@ export const documentTextSegmentSchema = z.object({
   chunkId: z.string().uuid(),
   chunkIndex: z.number().int().nonnegative(),
   pageNumber: z.number().int().positive(),
-  sectionPath: z.string(),
+  /** Headings that begin at this segment, outermost first. */
+  headings: z.array(
+    z.object({ text: z.string(), depth: z.number().int().nonnegative() })
+  ),
   chunkType: chunkTypeSchema,
   content: z.string(),
   /** Leading characters that repeat the end of the segment before it. */
@@ -177,14 +180,32 @@ export const documentTextSegmentSchema = z.object({
 });
 
 export const documentTextSchema = z.object({
+  segments: z.array(documentTextSegmentSchema),
+});
+
+export const documentPageSchema = z.object({
+  pageNumber: z.number().int().positive(),
+  /** A few words on what the page holds. */
+  preview: z.string(),
+  firstIndex: z.number().int().nonnegative(),
+  lastIndex: z.number().int().nonnegative(),
+});
+
+export const documentOutlineSchema = z.object({
   documentId: z.string().uuid(),
   versionId: z.string().uuid(),
   versionNumber: z.number().int().positive(),
   title: z.string(),
   /** Lowercase, with the dot, such as ".pdf". */
   fileExtension: z.string(),
-  totalSegments: z.number().int().nonnegative(),
-  segments: z.array(documentTextSegmentSchema),
+  /** Where the cited passage is; null when none was asked for. */
+  focus: z
+    .object({
+      chunkIndex: z.number().int().nonnegative(),
+      pageNumber: z.number().int().positive(),
+    })
+    .nullable(),
+  pages: z.array(documentPageSchema),
 });
 
 export const documentFileLinkSchema = z.object({
@@ -193,7 +214,8 @@ export const documentFileLinkSchema = z.object({
 });
 
 export type DocumentTextSegment = z.infer<typeof documentTextSegmentSchema>;
-export type DocumentText = z.infer<typeof documentTextSchema>;
+export type DocumentPage = z.infer<typeof documentPageSchema>;
+export type DocumentOutline = z.infer<typeof documentOutlineSchema>;
 export type DocumentVersionItem = z.infer<typeof documentVersionSchema>;
 export type DocumentItem = z.infer<typeof documentItemSchema>;
 export type DocumentDetail = z.infer<typeof documentDetailSchema>;
