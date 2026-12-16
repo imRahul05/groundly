@@ -29,6 +29,14 @@ export function formatDuration(ms: number): string {
     : `${minutes}m ${remainingSeconds}s`;
 }
 
+/** Formats small prices with enough digits to compare: "$0.0046", "$1.20". */
+export function formatUsd(value: number): string {
+  if (value > 0 && value < 0.0001) {
+    return '<$0.0001';
+  }
+  return `$${value.toFixed(value > 0 && value < 0.1 ? 4 : 2)}`;
+}
+
 /**
  * Strips inline markdown syntax (**bold**, __bold__, *italic*, `code`, links, heading hashes)
  * for plain-text metadata displays like section breadcrumbs and compact hover excerpts.

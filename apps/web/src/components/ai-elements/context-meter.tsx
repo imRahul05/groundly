@@ -2,6 +2,7 @@
 
 import { Gauge, ShieldCheck } from 'lucide-react';
 import type { TokenUsageMetrics } from '@groundly/shared';
+import { formatUsd } from '@/lib/format';
 import {
   HoverCard,
   HoverCardContent,
@@ -12,6 +13,8 @@ import { Progress } from '@/components/ui/progress';
 interface ContextMeterProps {
   usage: TokenUsageMetrics | null;
   chatTotalTokens?: number;
+  /** Null when some answers in the chat have no recorded cost. */
+  chatTotalCostUsd?: number | null;
   compact?: boolean;
 }
 
@@ -28,6 +31,7 @@ function formatCompactTokens(value: number): string {
 export function ContextMeter({
   usage,
   chatTotalTokens,
+  chatTotalCostUsd = null,
   compact = false,
 }: ContextMeterProps) {
   if (!usage) {
@@ -139,6 +143,26 @@ export function ContextMeter({
             </div>
           )}
         </div>
+
+        {usage.costUsd !== undefined && (
+          <div className="space-y-1 border-t border-border/60 pt-2 font-mono text-[11px]">
+            <div className="flex items-center justify-between font-semibold text-foreground">
+              <span>Estimated cost</span>
+              <span>{formatUsd(usage.costUsd)}</span>
+            </div>
+            {showChatTotal && chatTotalCostUsd !== null && (
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span>Chat total</span>
+                <span className="font-semibold text-foreground">
+                  {formatUsd(chatTotalCostUsd)}
+                </span>
+              </div>
+            )}
+            <p className="font-prose text-[11px] text-muted-foreground">
+              At the provider&apos;s list price. Reading your files is not included.
+            </p>
+          </div>
+        )}
       </HoverCardContent>
     </HoverCard>
   );
