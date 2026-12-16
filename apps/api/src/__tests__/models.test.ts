@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_CHAT_MODEL_ID,
+  FAST_ORIENTATION_MODEL_IDS,
+  FREE_TIER_MODEL_IDS,
   LLM_PROVIDERS,
   MODEL_CATALOG,
   MODEL_IDS,
@@ -9,6 +11,46 @@ import {
   getModelById,
   resolveSupportedReasoningEffort,
 } from '@groundly/shared';
+
+const resolveProviderKey = vi.hoisted(() => vi.fn());
+vi.mock('../services/vault.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/vault.js')>()),
+  resolveProviderKey,
+}));
+const { resolveLanguageModel } = await import('../services/providers.js');
+
+describe('free tier models', () => {
+  const resolve = (modelId: string) =>
+    resolveLanguageModel('user', modelId, REASONING_EFFORTS.LOW);
+
+  it('allows only Hydrogen and 3.5 Flash-Lite on the shared key', async () => {
+    resolveProviderKey.mockResolvedValue({ apiKey: 'shared', source: 'demo' });
+    for (const model of MODEL_CATALOG) {
+      if (FREE_TIER_MODEL_IDS.includes(model.id)) {
+        expect((await resolve(model.id)).keySource).toBe('demo');
+      } else {
+        await expect(resolve(model.id)).rejects.toThrow(/needs your own API key/);
+      }
+    }
+    expect([...FREE_TIER_MODEL_IDS].sort()).toEqual(
+      [MODEL_IDS.GOOGLE_GEMINI_3_5_LITE, MODEL_IDS.GOOGLE_HYDROGEN].sort()
+    );
+  });
+
+  it('allows every model on a personal key', async () => {
+    for (const source of ['vault', 'session']) {
+      resolveProviderKey.mockResolvedValue({ apiKey: 'own', source });
+      for (const model of MODEL_CATALOG) {
+        expect((await resolve(model.id)).keySource).toBe(source);
+      }
+    }
+  });
+
+  it('keeps the default and the first helper model free', () => {
+    expect(FREE_TIER_MODEL_IDS).toContain(DEFAULT_CHAT_MODEL_ID);
+    expect(FREE_TIER_MODEL_IDS).toContain(FAST_ORIENTATION_MODEL_IDS[0]);
+  });
+});
 
 describe('Centralized Model Registry', () => {
   it('registers all 10 configured models grouped across Google, Anthropic, and OpenAI', () => {

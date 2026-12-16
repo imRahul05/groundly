@@ -133,6 +133,19 @@ export interface ProviderGroup {
 }
 
 export const DEFAULT_CHAT_MODEL_ID: ModelId = MODEL_IDS.GOOGLE_HYDROGEN;
+/**
+ * Models people can use on the server's shared key. Every other model needs
+ * the person's own API key for that provider.
+ */
+export const FREE_TIER_MODEL_IDS: readonly ModelId[] = [
+  MODEL_IDS.GOOGLE_HYDROGEN,
+  MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
+];
+
+export function isFreeTierModel(modelId: ModelId): boolean {
+  return FREE_TIER_MODEL_IDS.includes(modelId);
+}
+
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = REASONING_EFFORTS.LOW;
 
 export const MODEL_CATALOG: readonly ModelOption[] = [

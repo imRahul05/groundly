@@ -7,12 +7,14 @@ import { z } from 'zod';
 import {
   EMBEDDING_DIMENSION,
   EMBEDDING_MODEL_IDS,
+  FREE_TIER_MODEL_IDS,
   KEY_PROVIDERS,
   LLM_PROVIDERS,
   MODEL_IDS,
   REASONING_EFFORTS,
   TEMPERATURE_SUPPORT,
   getModelById,
+  isFreeTierModel,
   resolveSupportedReasoningEffort,
   type LlmProvider,
   type ModelId,
@@ -124,6 +126,20 @@ function buildReasoningSummaryOptions(
   return {};
 }
 
+/** The chosen model is not part of the free allowance. */
+export class FreeTierModelError extends UserFacingError {
+  constructor(model: ModelOption) {
+    const freeModels = FREE_TIER_MODEL_IDS.map(
+      (id) => getModelById(id).label
+    ).join(' or ');
+    super(
+      `${model.label} needs your own API key. Add one in the API Key Vault, or use ${freeModels} for free.`,
+      403
+    );
+    this.name = 'FreeTierModelError';
+  }
+}
+
 export async function resolveLanguageModel(
   userId: string,
   modelId: string,
@@ -141,6 +157,10 @@ export async function resolveLanguageModel(
     throw new UserFacingError(
       `No API key configured for ${modelOption.provider}. Open API Key Vault to add your key (or switch to a model with an active key).`
     );
+  }
+
+  if (resolved.source === 'demo' && !isFreeTierModel(modelOption.id)) {
+    throw new FreeTierModelError(modelOption);
   }
 
   let model: LanguageModel;

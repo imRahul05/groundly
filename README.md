@@ -15,7 +15,7 @@ Groundly is a private document Q&A workspace built from scratch in TypeScript. U
 
 Open **[https://verilens-neon.vercel.app](https://verilens-neon.vercel.app)** and sign in with Google. New accounts are created automatically.
 
-A built-in starter allowance (`30,000` chat tokens and `2,000` LlamaParse credits / `200` pages) is enabled so you can test right away. You can also add your own Google Gemini, Anthropic, OpenAI, LlamaParse, or Deepgram keys in **API Keys** (AES-256-GCM encrypted or tab-only RAM, deletable in one click).
+A built-in starter allowance (`50,000` chat tokens on Gemini 4 Hydrogen and Gemini 3.5 Flash-Lite and `2,000` LlamaParse credits / `200` pages) is enabled so you can test right away. You can also add your own Google Gemini, Anthropic, OpenAI, LlamaParse, or Deepgram keys in **API Keys** (AES-256-GCM encrypted or tab-only RAM, deletable in one click).
 
 ### Option 2: Run locally with Docker (zero credentials, no login)
 

@@ -45,7 +45,7 @@ export function WelcomeOnboardingDialog({
   demoTokenQuota = null,
   demoLlamaParseQuota = null,
 }: WelcomeOnboardingDialogProps) {
-  const tokenLimitLabel = (demoTokenQuota?.limit ?? 30_000).toLocaleString();
+  const tokenLimitLabel = (demoTokenQuota?.limit ?? 50_000).toLocaleString();
   const llamaCreditsLimit = demoLlamaParseQuota?.limit ?? 2_000;
   const llamaPagesLimit = Math.floor(
     llamaCreditsLimit / Math.max(demoLlamaParseQuota?.creditsPerPage ?? 10, 1)

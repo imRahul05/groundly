@@ -14,6 +14,7 @@ import { ALLOWED_EXTENSIONS } from '@groundly/shared';
 import { env, isNeonStorageEnabled } from '../config/env.js';
 
 const PRESIGN_EXPIRY_SECONDS = 600; // 10 minutes
+const DOWNLOAD_EXPIRY_SECONDS = 60;
 const STORED_OBJECT_FILENAME_RE =
   /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\.[a-z0-9]+)$/i;
 
@@ -78,6 +79,34 @@ export async function createPresignedUploadUrl(params: {
     uploadUrl,
     storagePath: `s3://${env.NEON_STORAGE_BUCKET}/${objectKey}`,
   };
+}
+
+/**
+ * Short-lived link to an original file; null when files are on local disk.
+ * Callers must first check that the version belongs to the user.
+ */
+export async function createPresignedDownloadUrl(
+  storagePath: string,
+  userId: string
+): Promise<string | null> {
+  const s3 = getNeonS3Client();
+  const parsed = parseS3Path(storagePath);
+  if (!s3 || !parsed) {
+    return null;
+  }
+  if (!isOwnedStoragePath(storagePath, userId)) {
+    throw new Error('Stored file path does not belong to this user.');
+  }
+  return getSignedUrl(
+    s3,
+    new GetObjectCommand({
+      Bucket: parsed.bucket,
+      Key: parsed.key,
+      // Never let a browser open an uploaded file as a page.
+      ResponseContentDisposition: 'attachment',
+    }),
+    { expiresIn: DOWNLOAD_EXPIRY_SECONDS }
+  );
 }
 
 export async function storeRawDocument(params: {

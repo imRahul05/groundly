@@ -46,6 +46,7 @@ const {
 const { embedChunksReusingUnchanged } = await import(
   '../services/ingestion/embed-chunks.js'
 );
+const { loadDocumentText } = await import('../services/document-text.js');
 const { retrieveGroundedContext } = await import('../services/rag.js');
 
 /** These tests create and delete accounts, so they only touch a local DB. */
@@ -216,6 +217,31 @@ describe.skipIf(!isReady)('data safety against a live database', () => {
       [1, 'Kept passage'],
       [2, ''],
     ]);
+  });
+
+  it('opens document text only for its owner, around the cited passage', async () => {
+    const owner = await createUser();
+    const stranger = await createUser();
+    const doc = await seedDocument(
+      owner.id,
+      Array.from({ length: 60 }, (_, i) => `Passage number ${i}`)
+    );
+    const open = (userId: string, query: { chunkId?: string; versionId?: string; from?: number }) =>
+      withTenantDb(userId, (tx) =>
+        loadDocumentText(tx, { userId, documentId: doc.documentId, ...query })
+      );
+
+    const around = await open(owner.id, { chunkId: doc.chunkIds[30] });
+    expect(around?.totalSegments).toBe(60);
+    expect(around?.segments[0]?.chunkIndex).toBe(22);
+    expect(around?.segments.at(-1)?.chunkIndex).toBe(59);
+    const start = await open(owner.id, { versionId: doc.versionId });
+    expect(start?.segments.map((s) => s.chunkIndex)).toEqual(
+      Array.from({ length: 40 }, (_, i) => i)
+    );
+
+    expect(await open(stranger.id, { chunkId: doc.chunkIds[30] })).toBeNull();
+    expect(await open(stranger.id, { versionId: doc.versionId })).toBeNull();
   });
 
   it('does not hand out a fresh demo allowance after deleting the account', async () => {

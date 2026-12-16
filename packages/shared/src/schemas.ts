@@ -162,6 +162,38 @@ export const chunkDetailSchema = z.object({
   tokenCount: z.number().int().nonnegative(),
 });
 
+/** Passages returned per request when reading a document. */
+export const DOCUMENT_TEXT_WINDOW = 40;
+
+export const documentTextSegmentSchema = z.object({
+  chunkId: z.string().uuid(),
+  chunkIndex: z.number().int().nonnegative(),
+  pageNumber: z.number().int().positive(),
+  sectionPath: z.string(),
+  chunkType: chunkTypeSchema,
+  content: z.string(),
+  /** Leading characters that repeat the end of the segment before it. */
+  repeatedChars: z.number().int().nonnegative(),
+});
+
+export const documentTextSchema = z.object({
+  documentId: z.string().uuid(),
+  versionId: z.string().uuid(),
+  versionNumber: z.number().int().positive(),
+  title: z.string(),
+  /** Lowercase, with the dot, such as ".pdf". */
+  fileExtension: z.string(),
+  totalSegments: z.number().int().nonnegative(),
+  segments: z.array(documentTextSegmentSchema),
+});
+
+export const documentFileLinkSchema = z.object({
+  /** Short-lived storage link, or null when the API serves the file itself. */
+  url: z.string().url().nullable(),
+});
+
+export type DocumentTextSegment = z.infer<typeof documentTextSegmentSchema>;
+export type DocumentText = z.infer<typeof documentTextSchema>;
 export type DocumentVersionItem = z.infer<typeof documentVersionSchema>;
 export type DocumentItem = z.infer<typeof documentItemSchema>;
 export type DocumentDetail = z.infer<typeof documentDetailSchema>;
