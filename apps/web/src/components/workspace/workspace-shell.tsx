@@ -298,21 +298,31 @@ export function WorkspaceShell({
     onError: (message) => toast.error(message),
   });
 
-  const { latestUsage, chatTotalTokens } = useMemo<{
+  const { latestUsage, chatTotalTokens, chatTotalCostUsd } = useMemo<{
     latestUsage: TokenUsageMetrics | null;
     chatTotalTokens: number;
+    chatTotalCostUsd: number | null;
   }>(() => {
     let latest: TokenUsageMetrics | null = null;
     let total = 0;
+    let cost: number | null = 0;
     for (const msg of chat.messages) {
       if (!msg) continue;
       const view = extractMessageView(msg);
       if (view.usage) {
         latest = view.usage;
         total += view.usage.totalTokens;
+        cost =
+          cost === null || view.usage.costUsd === undefined
+            ? null
+            : cost + view.usage.costUsd;
       }
     }
-    return { latestUsage: latest, chatTotalTokens: total };
+    return {
+      latestUsage: latest,
+      chatTotalTokens: total,
+      chatTotalCostUsd: cost,
+    };
   }, [chat.messages]);
 
   /** Label of the new model, by id of the first answer it gave. */
@@ -1099,6 +1109,7 @@ export function WorkspaceShell({
                 onToggleVoice={() => void voice.toggleRecording()}
                 contextUsage={latestUsage}
                 chatTotalTokens={chatTotalTokens}
+                chatTotalCostUsd={chatTotalCostUsd}
               />
             </div>
           </div>

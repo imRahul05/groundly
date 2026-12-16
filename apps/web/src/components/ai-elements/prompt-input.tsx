@@ -50,6 +50,7 @@ interface PromptInputProps {
   onToggleVoice: () => void;
   contextUsage?: TokenUsageMetrics | null;
   chatTotalTokens?: number;
+  chatTotalCostUsd?: number | null;
 }
 
 function formatTimer(seconds: number): string {
@@ -81,6 +82,7 @@ export function PromptInput({
   onToggleVoice,
   contextUsage = null,
   chatTotalTokens,
+  chatTotalCostUsd,
 }: PromptInputProps) {
   const activeModel = getModelById(modelId);
 
@@ -239,6 +241,7 @@ export function PromptInput({
           <ContextMeter
             usage={contextUsage}
             chatTotalTokens={chatTotalTokens}
+            chatTotalCostUsd={chatTotalCostUsd}
             compact
           />
 

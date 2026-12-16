@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { LEGAL_PATHS, LegalLink } from '@/components/legal/legal-page';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { VerificationShowcase } from './verification-showcase';
@@ -210,6 +211,11 @@ export function AuthScreen({ onGoogleSignIn, isSubmitting }: AuthScreenProps) {
 
             <p className="text-center text-[11px] text-muted-foreground lg:text-left">
               New here? Your private workspace is provisioned automatically.
+            </p>
+            <p className="text-center font-prose text-xs leading-relaxed text-muted-foreground lg:text-left">
+              By continuing, you agree to the{' '}
+              <LegalLink href={LEGAL_PATHS.TERMS}>Terms of Service</LegalLink> and{' '}
+              <LegalLink href={LEGAL_PATHS.PRIVACY}>Privacy Policy</LegalLink>.
             </p>
           </div>
 
