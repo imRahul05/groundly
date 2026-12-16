@@ -34,8 +34,8 @@ export const MAX_RETRIES = 2;
 export const MAX_REGENERATIONS = 1;
 /** Passages sent to the grader; the rest of a large merge is dropped by rank. */
 export const MAX_GRADED_PASSAGES = 40;
-export const MAX_GRADED_PASSAGE_CHARS = 1_500;
-export const MAX_CHECKED_PASSAGE_CHARS = 3_000;
+export const MAX_GRADED_PASSAGE_CHARS = 4_500;
+export const MAX_CHECKED_PASSAGE_CHARS = 4_500;
 /** Same ceiling as the native pipeline's passage budget. */
 export const ANSWER_CONTEXT_MAX_TOKENS = 9_000;
 export const HELPER_MAX_OUTPUT_TOKENS = 1_200;
