@@ -114,3 +114,21 @@ Run `pnpm run doctor` first — it checks Node, `pnpm`, Docker CLI/daemon, `dock
 - **Port `3000`, `4000`, or `5432` already in use:** Stop any local Postgres or dev server holding that port, or stop existing containers with `docker compose down`.
 - **Docker build fails with network or daemon error:** Make sure Docker Desktop / OrbStack is running (`docker info` succeeds), then retry `docker compose up --build`.
 - **No LLM key configured in Docker sandbox:** Open **API Keys** in the header and save a Google Gemini, OpenAI, or Anthropic key (stored encrypted in your local Docker Postgres or in tab-only RAM).
+
+## Tracking cost
+
+Each answer stores an estimate of its price at the provider's list price. Users see it in the usage meter beside the prompt box. To see what the whole app costs, run this as the database owner:
+
+```sql
+SELECT date_trunc('day', created_at)::date AS day,
+       usage->>'modelId' AS model,
+       count(*) AS answers,
+       round(avg((usage->>'costUsd')::numeric), 5) AS avg_usd,
+       round(sum((usage->>'costUsd')::numeric), 4) AS total_usd
+FROM messages
+WHERE usage ? 'costUsd'
+GROUP BY 1, 2
+ORDER BY 1 DESC, 5 DESC;
+```
+
+Not included: reading and indexing uploads, search embeddings, voice, stopped answers, and answers written before this was added. Answers on a user's own key are included. Prices live in `packages/shared/src/pricing.ts`; update them when a provider changes its rates.
