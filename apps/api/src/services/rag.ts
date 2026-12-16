@@ -1195,7 +1195,7 @@ function toCandidate(
   };
 }
 
-function toCitations(selected: HybridCandidate[]): CitationItem[] {
+export function toCitations(selected: HybridCandidate[]): CitationItem[] {
   return selected.map((item, idx) => ({
     index: idx + 1,
     chunkId: item.chunkId,
@@ -1593,25 +1593,20 @@ async function completeSmallSections(
   return total;
 }
 
-export async function retrieveGroundedContext(params: {
-  userId: string;
-  query: string;
-  documentIds?: string[];
-  sessionOverrides?: SessionKeyOverrides;
-  abortSignal?: AbortSignal;
-  /**
-   * Extra search wordings from a helper model that is still running. The
-   * question is searched at once and never waits for it; a rejection means no
-   * extra searches.
-   */
-  extraSearches?: Promise<string[]>;
-}): Promise<RetrievalOutput> {
-  const { userId, query, documentIds, sessionOverrides, abortSignal } = params;
-  const docFilterClause = buildDocumentFilter(documentIds);
-  const extraQueriesPromise = params.extraSearches?.catch((): string[] => []);
+interface TenantMeta {
+  activeDocumentCount: number;
+  scopedChunks: number;
+  scopedTokens: number;
+  embeddingProvider: LlmProvider | null;
+  embeddingModel: string | null;
+}
 
-  // Step 1: Discover active document count & consistent embedding provider/model for this tenant
-  const tenantMeta = await withTenantDb(userId, async (tx) => {
+/** Document count, size and embedding model of the documents a question may search. */
+async function loadTenantMeta(
+  userId: string,
+  docFilterClause: SQL
+): Promise<TenantMeta> {
+  return withTenantDb(userId, async (tx) => {
     const countRes = await tx.execute(sql`
       SELECT
         count(DISTINCT dv.document_id)::int AS active_docs,
@@ -1651,6 +1646,27 @@ export async function retrieveGroundedContext(params: {
       embeddingModel: row?.emb_model ?? null,
     };
   });
+}
+
+export async function retrieveGroundedContext(params: {
+  userId: string;
+  query: string;
+  documentIds?: string[];
+  sessionOverrides?: SessionKeyOverrides;
+  abortSignal?: AbortSignal;
+  /**
+   * Extra search wordings from a helper model that is still running. The
+   * question is searched at once and never waits for it; a rejection means no
+   * extra searches.
+   */
+  extraSearches?: Promise<string[]>;
+}): Promise<RetrievalOutput> {
+  const { userId, query, documentIds, sessionOverrides, abortSignal } = params;
+  const docFilterClause = buildDocumentFilter(documentIds);
+  const extraQueriesPromise = params.extraSearches?.catch((): string[] => []);
+
+  // Step 1: Discover active document count & consistent embedding provider/model for this tenant
+  const tenantMeta = await loadTenantMeta(userId, docFilterClause);
 
   if (tenantMeta.activeDocumentCount === 0) {
     return {
@@ -1999,5 +2015,76 @@ export async function retrieveGroundedContext(params: {
     contextKey: null,
     wasReranked: reranked !== null,
     searchCount,
+  };
+}
+
+export interface PlainHybridSearchOutput {
+  /** Top hits of each query, in the order the queries were given. */
+  perQuery: HybridCandidate[][];
+  activeDocumentCount: number;
+  /** True when no hit of any query reaches the semantic or lexical floor. */
+  shouldAbstain: boolean;
+  confidence: ConfidenceLevel;
+}
+
+/**
+ * Hybrid search (semantic + keyword + RRF) for several queries, with none of
+ * the selection steps of `retrieveGroundedContext`: no pinning, section
+ * completion, neighbours, openings or token budget. Another orchestrator can
+ * decide what to keep from the plain results.
+ */
+export async function searchHybridQueries(params: {
+  userId: string;
+  queries: string[];
+  documentIds?: string[];
+  sessionOverrides?: SessionKeyOverrides;
+  abortSignal?: AbortSignal;
+  topPerQuery?: number;
+}): Promise<PlainHybridSearchOutput> {
+  const { userId, documentIds, sessionOverrides, abortSignal } = params;
+  const topPerQuery = params.topPerQuery ?? FOCUSED_MAX_CHUNKS;
+  const queries = params.queries.filter((q) => q.trim().length > 0);
+  const docFilterClause = buildDocumentFilter(documentIds);
+  const tenantMeta = await loadTenantMeta(userId, docFilterClause);
+  if (tenantMeta.activeDocumentCount === 0 || queries.length === 0) {
+    return {
+      perQuery: queries.map(() => []),
+      activeDocumentCount: tenantMeta.activeDocumentCount,
+      shouldAbstain: true,
+      confidence: CONFIDENCE_LEVELS.ABSTAINED,
+    };
+  }
+
+  const embedded = await generateQueryEmbeddings(
+    userId,
+    queries,
+    tenantMeta.embeddingProvider,
+    sessionOverrides,
+    abortSignal
+  );
+  const canScanIteratively = await supportsIterativeScan();
+  const perQuery = await withTenantDb(userId, async (tx) => {
+    const results: HybridCandidate[][] = [];
+    for (const [i, query] of queries.entries()) {
+      abortSignal?.throwIfAborted();
+      const hits = await searchHybrid(tx, {
+        userId,
+        docFilterClause,
+        canScanIteratively,
+        modelName: embedded.modelName,
+        query,
+        vectorLiteral: `[${(embedded.embeddings[i] ?? []).join(',')}]`,
+      });
+      results.push(hits.slice(0, topPerQuery));
+    }
+    return results;
+  });
+
+  const gate = evaluateAbstention(perQuery.flat(), embedded.provider);
+  return {
+    perQuery,
+    activeDocumentCount: tenantMeta.activeDocumentCount,
+    shouldAbstain: gate.shouldAbstain,
+    confidence: gate.confidence,
   };
 }

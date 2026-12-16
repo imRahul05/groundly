@@ -65,6 +65,9 @@ const envSchema = z.object({
     .default(2_000),
   LLAMAPARSE_CREDITS_PER_PAGE: z.coerce.number().int().positive().default(10),
   UPLOAD_DIR: z.string().optional().default(''),
+  // Which pipeline answers questions: the hand-written one, or the LangGraph
+  // experiment (Google models only). Used to compare the two on one dataset.
+  RAG_ENGINE: z.enum(['native', 'langgraph']).default('native'),
   // Opt-in zero-config local Docker evaluation mode (skips Google OAuth screen).
   // Strictly refused in production or on Vercel.
   LOCAL_DOCKER_SANDBOX: z

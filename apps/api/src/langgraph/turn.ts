@@ -1,0 +1,127 @@
+import './config.js';
+import {
+  LLM_PROVIDERS,
+  REASONING_EFFORTS,
+  getMaxOutputTokens,
+  type TraceStep,
+} from '@groundly/shared';
+import { searchHybridQueries } from '../services/rag.js';
+import type { ResolvedLanguageModel } from '../services/providers.js';
+import { loadSearchOutline } from '../services/search-outline.js';
+import { resolveProviderKey, type SessionKeyOverrides } from '../services/vault.js';
+import type { ConversationHistory } from '../services/chat-history.js';
+import { UserFacingError } from '../lib/errors.js';
+import { GRAPH_TIMEOUT_MS } from './config.js';
+import { runRagGraph, type RagGraphResult } from './graph.js';
+import type { UsageLedger } from './ledger.js';
+import {
+  HELPER_SETTINGS,
+  createGoogleChat,
+  createLangChainAnswerer,
+  createLangChainHelper,
+  toThinkingLevel,
+} from './models.js';
+
+export interface LangGraphTurnParams {
+  userId: string;
+  question: string;
+  history: ConversationHistory;
+  documentIds: string[] | undefined;
+  sessionKeys: SessionKeyOverrides | undefined;
+  abortSignal: AbortSignal;
+  /** Already resolved by the route, which enforced the free-tier rule. */
+  answerModel: ResolvedLanguageModel;
+  /** The provider's cheap model, resolved the same way. */
+  helperModel: ResolvedLanguageModel;
+  /** Filled by every model call, so a failed turn can still be counted. */
+  ledger: UsageLedger;
+  onStep: (step: TraceStep) => void;
+}
+
+/** Runs one question through the LangGraph pipeline with Google models. */
+export async function runLangGraphTurn(
+  params: LangGraphTurnParams
+): Promise<RagGraphResult> {
+  const { answerModel, helperModel, userId } = params;
+  if (
+    answerModel.modelOption.provider !== LLM_PROVIDERS.GOOGLE ||
+    helperModel.modelOption.provider !== LLM_PROVIDERS.GOOGLE
+  ) {
+    throw new UserFacingError(
+      'The LangGraph engine only works with Google models. Pick a Gemini model or set RAG_ENGINE=native.',
+      400
+    );
+  }
+
+  // The route resolved the same key to apply the free-tier rule; LangChain
+  // needs the raw key because it cannot take an AI SDK model object.
+  const key = await resolveProviderKey(
+    userId,
+    LLM_PROVIDERS.GOOGLE,
+    params.sessionKeys
+  );
+  if (!key) {
+    throw new UserFacingError(
+      'No API key configured for google. Open API Key Vault to add your key.'
+    );
+  }
+
+  const answerThinkingLevel = toThinkingLevel(answerModel.reasoning);
+  const answerer = createLangChainAnswerer(
+    createGoogleChat({
+      apiKey: key.apiKey,
+      modelId: answerModel.modelOption.id,
+      thinkingLevel: answerThinkingLevel,
+      includeThoughts: answerThinkingLevel !== null,
+      maxOutputTokens: getMaxOutputTokens(answerModel.reasoning),
+      temperature: answerModel.temperature,
+      // The AI SDK retries twice by default.
+      maxRetries: 2,
+    })
+  );
+  // "minimal" thinking, which the native helpers use, cannot be requested
+  // through LangChain, so helpers think at the lowest level it offers.
+  const helper = createLangChainHelper(
+    createGoogleChat({
+      apiKey: key.apiKey,
+      modelId: helperModel.modelOption.id,
+      thinkingLevel: toThinkingLevel(REASONING_EFFORTS.LOW),
+      includeThoughts: false,
+      temperature: undefined,
+      ...HELPER_SETTINGS,
+    })
+  );
+
+  const outline = await loadSearchOutline({
+    userId,
+    documentIds: params.documentIds,
+  }).catch(() => {
+    console.warn('[langgraph] could not load section names for planning');
+    return { text: '', isSmall: true };
+  });
+
+  const signal = AbortSignal.any([
+    params.abortSignal,
+    AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+  ]);
+
+  return runRagGraph({
+    question: params.question,
+    history: params.history,
+    outline: outline.text,
+    helper,
+    answerer,
+    answerThinks: answerThinkingLevel !== null,
+    search: (queries) =>
+      searchHybridQueries({
+        userId,
+        queries,
+        documentIds: params.documentIds,
+        sessionOverrides: params.sessionKeys,
+        abortSignal: signal,
+      }),
+    ledger: params.ledger,
+    onStep: params.onStep,
+    signal,
+  });
+}

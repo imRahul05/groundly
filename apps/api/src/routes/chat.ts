@@ -76,6 +76,10 @@ import {
   settleDemoTokens,
 } from '../services/demo-quota.js';
 import { runInBackground } from '../lib/background.js';
+import { env } from '../config/env.js';
+import { ANSWER_CONTEXT_MAX_TOKENS } from '../langgraph/config.js';
+import { UsageLedger } from '../langgraph/ledger.js';
+import { runLangGraphTurn } from '../langgraph/turn.js';
 import {
   sendRouteError,
   toClientErrorMessage,
@@ -125,6 +129,12 @@ function getIncompleteAnswerNotice(
       : 'The model returned an empty answer. Please try again or switch models.';
   }
   return null;
+}
+
+function buildAbstentionText(activeDocumentCount: number): string {
+  return activeDocumentCount === 0
+    ? 'You do not have any indexed documents ready yet. Upload a PDF, DOCX, CSV, or Markdown file in the left panel to start asking grounded questions.'
+    : `I could not find reliable evidence in your ${activeDocumentCount} active document(s) to answer this question. Rather than guessing, I have abstained. Try rephrasing with terms from the document or uploading a document that covers this topic.`;
 }
 
 interface StartedTurn {
@@ -473,6 +483,162 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             )
           : null;
 
+        if (env.RAG_ENGINE === 'langgraph') {
+          if (!resolvedModel || !helperModel) {
+            throw modelResolutionError;
+          }
+          const activeModel = resolvedModel;
+
+          // Several model calls are made; the real total settles the booking.
+          if (activeModel.keySource === 'demo') {
+            const reservation = estimateDemoReservation(
+              ANSWER_CONTEXT_MAX_TOKENS
+            );
+            await reserveDemoTokens(authReq.user.userId, reservation);
+            demoReservation = reservation;
+          }
+
+          const ledger = new UsageLedger();
+          let turn: Awaited<ReturnType<typeof runLangGraphTurn>>;
+          try {
+            turn = await runLangGraphTurn({
+              userId: authReq.user.userId,
+              question: userQuery,
+              history: convRecord.history,
+              documentIds,
+              sessionKeys: authReq.sessionKeys,
+              abortSignal: abortController.signal,
+              answerModel: activeModel,
+              helperModel,
+              ledger,
+              onStep: pushTrace,
+            });
+          } catch (error) {
+            // Stopping early is never free, as with a stopped stream.
+            if (abortController.signal.aborted) {
+              settleDemo(demoReservation);
+            }
+            throw error;
+          }
+
+          const totals = ledger.totals();
+          addOverhead(totals.helperTokens, totals.helperCostUsd);
+          // One line per answer; counts only, never question or document text.
+          console.info(
+            `[langgraph] outcome=${turn.outcome} modelCalls=${totals.modelCalls} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} searches=${turn.searchCount} retries=${turn.retries} regenerations=${turn.regenerations} answerTokens=${totals.answerTokens} helperTokens=${totals.helperTokens}`
+          );
+
+          if (turn.outcome === 'abstained') {
+            pushTrace({
+              id: 'abstain',
+              label: 'Checked your documents',
+              detail:
+                'No matching passages found — skipped answer generation to avoid guessing.',
+              status: 'abstained',
+              durationMs: 0,
+            });
+            writer.write({
+              type: 'data-citations',
+              data: { items: [], confidence: CONFIDENCE_LEVELS.ABSTAINED },
+            });
+            await replyDirectly({
+              text: buildAbstentionText(turn.activeDocumentCount),
+              confidence: CONFIDENCE_LEVELS.ABSTAINED,
+              modelId: requestedSettings.requestedModelId,
+            });
+            return;
+          }
+
+          // The answer is sent whole, not word by word: the check may still
+          // ask for one rewrite, and a streamed draft could not be taken back.
+          writer.write({
+            type: 'data-citations',
+            data: { items: turn.citations, confidence: turn.confidence },
+          });
+          if (turn.reasoning) {
+            writer.write({ type: 'reasoning-start', id: 'reasoning' });
+            writer.write({
+              type: 'reasoning-delta',
+              id: 'reasoning',
+              delta: turn.reasoning,
+            });
+            writer.write({ type: 'reasoning-end', id: 'reasoning' });
+          }
+          if (turn.answer.length > 0) {
+            writeText('answer', turn.answer);
+          }
+          const notice = getIncompleteAnswerNotice(
+            turn.answer,
+            turn.finishReason
+          );
+          if (notice) {
+            writeText('answer-notice', notice);
+          }
+          const text = turn.answer + (notice ?? '');
+          const verification = verifyGroundedAnswer(text, turn.citations);
+          const finalConfidence: ConfidenceLevel = verification.wasSelfAbstained
+            ? CONFIDENCE_LEVELS.ABSTAINED
+            : turn.confidence;
+          writer.write({ type: 'data-verification', data: verification });
+          if (finalConfidence !== turn.confidence) {
+            writer.write({
+              type: 'data-citations',
+              data: { items: turn.citations, confidence: finalConfidence },
+            });
+          }
+
+          const { answer } = totals;
+          const answerTokens = totals.answerTokens;
+          const metrics: TokenUsageMetrics = {
+            inputTokens: answer.inputTokens,
+            outputTokens: answer.outputTokens,
+            reasoningTokens: answer.reasoningTokens,
+            contextChunkTokens: turn.contextTokens,
+            totalTokens: answerTokens + overheadTokens,
+            cachedInputTokens: answer.cachedInputTokens,
+            overheadTokens,
+            ...(answerTokens > 0 &&
+            totals.answerCostUsd !== null &&
+            overheadCostUsd !== null
+              ? { costUsd: totals.answerCostUsd + overheadCostUsd }
+              : {}),
+            contextWindow: activeModel.modelOption.contextWindow,
+            wasAbstained: verification.wasSelfAbstained,
+            modelId: activeModel.modelOption.id,
+            ...requestedSettings,
+          };
+
+          await withTenantDb(authReq.user.userId, (tx) =>
+            tx.insert(messages).values({
+              id: assistantMessageId,
+              conversationId: convRecord.id,
+              userId: authReq.user.userId,
+              role: 'assistant',
+              content: text,
+              reasoning: turn.reasoning,
+              citations: toStoredCitations(turn.citations),
+              trace: recordedTrace,
+              usage: metrics,
+              confidence: finalConfidence,
+            })
+          );
+          settleDemo(
+            answerTokens > 0
+              ? answerTokens - answer.cachedInputTokens * CACHED_TOKEN_DISCOUNT
+              : demoReservation
+          );
+          writer.write({
+            type: 'data-messageIds',
+            data: {
+              userMessageId: convRecord.userMessageId,
+              assistantMessageId,
+            },
+          });
+          writer.write({ type: 'data-usage', data: metrics });
+          writer.write({ type: 'finish', finishReason: 'stop' });
+          return;
+        }
+
         // The provider's cheapest model handles small talk and abuse, rewrites
         // follow-ups, and plans extra searches from the documents' section
         // names. It fails open: any error means "search the question as is".
@@ -597,13 +763,8 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             data: { items: [], confidence: CONFIDENCE_LEVELS.ABSTAINED },
           });
 
-          const abstentionText =
-            retrieval.activeDocumentCount === 0
-              ? 'You do not have any indexed documents ready yet. Upload a PDF, DOCX, CSV, or Markdown file in the left panel to start asking grounded questions.'
-              : `I could not find reliable evidence in your ${retrieval.activeDocumentCount} active document(s) to answer this question. Rather than guessing, I have abstained. Try rephrasing with terms from the document or uploading a document that covers this topic.`;
-
           await replyDirectly({
-            text: abstentionText,
+            text: buildAbstentionText(retrieval.activeDocumentCount),
             confidence: CONFIDENCE_LEVELS.ABSTAINED,
             modelId: requestedSettings.requestedModelId,
           });
