@@ -356,10 +356,11 @@ describe.skipIf(!isReady)('data safety against a live database', () => {
         query: 'Which item does clause 42 cover?',
       });
       expect(result.isFullContext).toBe(false);
-      expect(result.citations.length).toBeLessThanOrEqual(8);
-      expect(result.citations.map((c) => c.content)).toContain(
-        'Clause 42 covers item 42'
-      );
+      const contents = result.citations.map((c) => c.content);
+      const opening = 'Clause 0 covers item 0';
+      expect(contents).toContain(opening);
+      expect(contents.filter((c) => c !== opening).length).toBeLessThanOrEqual(8);
+      expect(contents).toContain('Clause 42 covers item 42');
 
       mockQueryVector(0);
       const scoped = await retrieveGroundedContext({

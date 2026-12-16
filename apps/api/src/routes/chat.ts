@@ -50,7 +50,12 @@ import {
   detectSimpleGreeting,
   isPlainFirstQuestion,
   routeUserPrompt,
+  type PromptRouteResult,
 } from '../services/prompt-router.js';
+import {
+  loadSearchOutline,
+  type SearchOutline,
+} from '../services/search-outline.js';
 import {
   buildRetrievalQuery,
   extractTextFromIncomingMessage,
@@ -435,7 +440,10 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         }
 
         let retrievalStart = Date.now();
-        const startRetrieval = (query: string) => {
+        const startRetrieval = (
+          query: string,
+          extraSearches: Promise<string[]>
+        ) => {
           retrievalStart = Date.now();
           pushTrace({
             id: 'retrieve',
@@ -447,43 +455,68 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           return retrieveGroundedContext({
             userId: authReq.user.userId,
             query,
+            extraSearches,
             documentIds,
             sessionOverrides: authReq.sessionKeys,
             abortSignal: abortController.signal,
           });
         };
 
-        // A first question is searched exactly as written, so the search can
-        // start while the router is still deciding. Follow-ups wait for the
-        // router because it rewrites "and the lowest?" into a full question.
         const isFirstQuestion = convRecord.history.turns.length === 0;
-        const earlyRetrieval = isFirstQuestion
-          ? startRetrieval(userQuery)
+        const isPlainQuestion =
+          isFirstQuestion && isPlainFirstQuestion(userQuery);
+        const helperModel = resolvedModel
+          ? await resolveFastRouterModel(
+              authReq.user.userId,
+              resolvedModel.modelOption.provider,
+              authReq.sessionKeys
+            )
           : null;
-        // Handled when awaited below; this only silences the early rejection.
-        earlyRetrieval?.catch(() => undefined);
 
-        // The router handles small talk and abuse with the provider's cheapest
-        // model. It fails open: any error means "search the documents".
-        let searchQuery = retrievalQuery;
-        let helperModel: ResolvedLanguageModel | null = null;
-        if (resolvedModel) {
-          helperModel = await resolveFastRouterModel(
-            authReq.user.userId,
-            resolvedModel.modelOption.provider,
-            authReq.sessionKeys
-          );
-        }
-        if (helperModel && !(isFirstQuestion && isPlainFirstQuestion(userQuery))) {
-          const route = await routeUserPrompt({
+        // The provider's cheapest model handles small talk and abuse, rewrites
+        // follow-ups, and plans extra searches from the documents' section
+        // names. It fails open: any error means "search the question as is".
+        const planTurn = async (): Promise<PromptRouteResult | null> => {
+          if (!helperModel) {
+            return null;
+          }
+          const outline = await loadSearchOutline({
+            userId: authReq.user.userId,
+            documentIds,
+          }).catch((): SearchOutline => {
+            console.warn('[chat] could not load section names for planning');
+            return { text: '', isSmall: true };
+          });
+          if (isPlainQuestion && outline.isSmall) {
+            return null;
+          }
+          return routeUserPrompt({
             userQuery,
             priorTurns: convRecord.history.turns,
             activeDocTopics: convRecord.activeDocTitles.map((title) => ({
               title,
             })),
+            outline: outline.text,
             routerModel: helperModel,
             abortSignal: abortController.signal,
           });
+        };
+        const planning = planTurn();
+
+        // A first question is searched exactly as written, so the search can
+        // start while the plan is still being made. Follow-ups wait for it
+        // because it rewrites "and the lowest?" into a full question.
+        const earlyRetrieval = isFirstQuestion
+          ? startRetrieval(
+              userQuery,
+              planning.then((plan) => plan?.extraSearches ?? [])
+            )
+          : null;
+        // Handled when awaited below; this only silences the early rejection.
+        earlyRetrieval?.catch(() => undefined);
+
+        const route = await planning;
+        if (route && helperModel) {
           addOverhead(
             route.routerTotalTokens,
             estimateCostUsd(route.routerModelId, {
@@ -492,7 +525,12 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             })
           );
 
-          if (route.action !== ROUTER_ACTIONS.RETRIEVE && route.reply) {
+          // A plain question was only sent here to plan its searches.
+          if (
+            !isPlainQuestion &&
+            route.action !== ROUTER_ACTIONS.RETRIEVE &&
+            route.reply
+          ) {
             const isRefusal = route.action === ROUTER_ACTIONS.REFUSE;
             if (earlyRetrieval) {
               pushTrace({
@@ -521,10 +559,13 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             });
             return;
           }
-          searchQuery = route.searchQuery;
         }
 
-        const retrieval = await (earlyRetrieval ?? startRetrieval(searchQuery));
+        const retrieval = await (earlyRetrieval ??
+          startRetrieval(
+            route?.searchQuery ?? retrievalQuery,
+            Promise.resolve(route?.extraSearches ?? [])
+          ));
 
         const retrievalMs = Date.now() - retrievalStart;
 
@@ -574,7 +615,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           label: 'Document search',
           detail: retrieval.isFullContext
             ? `Short enough to read in full (${retrieval.contextChunkTokens.toLocaleString('en-US')} tokens).`
-            : `Picked the ${pluralize(retrieval.citations.length, 'best passage')} from ${pluralize(retrieval.activeDocumentCount, 'document')} (${retrieval.contextChunkTokens.toLocaleString('en-US')} tokens${retrieval.wasReranked ? ', reranked' : ''}).`,
+            : `Picked the ${pluralize(retrieval.citations.length, 'best passage')} from ${pluralize(retrieval.activeDocumentCount, 'document')} (${retrieval.contextChunkTokens.toLocaleString('en-US')} tokens${retrieval.wasReranked ? ', reranked' : ''}).${retrieval.searchCount > 1 ? ` Ran ${retrieval.searchCount} searches to cover every part of the question.` : ''}`,
           status: 'done',
           durationMs: retrievalMs,
         });
