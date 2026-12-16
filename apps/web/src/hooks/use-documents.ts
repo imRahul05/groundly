@@ -1,17 +1,32 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DOCUMENT_STATUSES, type DocumentItem } from '@groundly/shared';
+import {
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import {
+  DOCUMENT_STATUSES,
+  DOCUMENT_TEXT_WINDOW,
+  type DocumentItem,
+  type DocumentPage,
+} from '@groundly/shared';
 import { KEYS_QUERY_KEY } from '@/hooks/use-keys';
 import {
   activateDocumentVersion,
   deleteDocument,
   deleteDocumentVersion,
   fetchDocumentDetail,
+  fetchDocumentOutline,
   fetchDocuments,
+  fetchDocumentText,
+  fetchOriginalFile,
   retryDocumentVersion,
   uploadDocumentFile,
+  type DocumentStart,
 } from '@/lib/api/documents.api';
 
 export const DOCUMENTS_QUERY_KEY = ['documents'] as const;
@@ -143,4 +158,79 @@ export function useDocumentDetail(documentId: string | null) {
     queryFn: () => fetchDocumentDetail(documentId!),
     enabled: Boolean(documentId),
   });
+}
+
+export function useDocumentOutline(documentId: string, start: DocumentStart) {
+  return useQuery({
+    queryKey: ['documents', documentId, 'outline', start],
+    queryFn: ({ signal }) => fetchDocumentOutline(documentId, start, signal),
+    // A version never changes once it is ready.
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/** Passages shown above a cited one in a page too long to load at once. */
+const PASSAGES_BEFORE_FOCUS = 8;
+
+/** Text of one page, loaded in both directions from where reading starts. */
+export function useDocumentPageText(params: {
+  documentId: string;
+  versionId: string;
+  page: DocumentPage;
+  /** Index of the cited passage, when it is on this page. */
+  focusIndex: number | null;
+}) {
+  const { documentId, versionId, page, focusIndex } = params;
+  const pageEnd = page.lastIndex + 1;
+  const from =
+    focusIndex === null || pageEnd - page.firstIndex <= DOCUMENT_TEXT_WINDOW
+      ? page.firstIndex
+      : Math.max(page.firstIndex, focusIndex - PASSAGES_BEFORE_FOCUS);
+
+  return useInfiniteQuery({
+    queryKey: ['documents', documentId, 'text', versionId, page.firstIndex, from],
+    queryFn: ({ pageParam, signal }) =>
+      fetchDocumentText(
+        {
+          documentId,
+          versionId,
+          from: pageParam.from,
+          limit: pageParam.to - pageParam.from,
+        },
+        signal
+      ),
+    initialPageParam: {
+      from,
+      to: Math.min(pageEnd, from + DOCUMENT_TEXT_WINDOW),
+    },
+    getNextPageParam: (_last, _all, { to }) =>
+      to < pageEnd
+        ? { from: to, to: Math.min(pageEnd, to + DOCUMENT_TEXT_WINDOW) }
+        : null,
+    getPreviousPageParam: (_first, _all, range) =>
+      range.from > page.firstIndex
+        ? {
+            from: Math.max(page.firstIndex, range.from - DOCUMENT_TEXT_WINDOW),
+            to: range.from,
+          }
+        : null,
+    staleTime: Infinity,
+    retry: 1,
+  });
+}
+
+export function originalFileQuery(documentId: string, versionId: string) {
+  return queryOptions({
+    queryKey: ['documents', documentId, 'file', versionId],
+    queryFn: ({ signal }) => fetchOriginalFile(documentId, versionId, signal),
+    staleTime: Infinity,
+    // Files can be 20 MB, so do not keep closed ones for long.
+    gcTime: 60_000,
+    retry: 1,
+  });
+}
+
+export function useOriginalFile(documentId: string, versionId: string) {
+  return useQuery(originalFileQuery(documentId, versionId));
 }

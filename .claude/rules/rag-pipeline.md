@@ -1,6 +1,7 @@
 # RAG Pipeline Rules
 
 - **Table-Aware Chunking**: Never split a Markdown table mid-row. Keep tables intact up to 4,000 chars; for larger tables, split by rows and prepend the table header (`| col | ... |` + separator) and active heading path (`sectionPath`) to every sub-chunk. Cut prose at sentence ends, never mid-word.
+- **HTML tables**: LlamaParse returns tables with merged cells as HTML. `htmlToReadableMarkdown` converts them before chunking, so they are chunked and searched as tables. `HtmlTableStitcher` repairs passages stored before that.
 - **Hybrid Search (RRF)**: Combine `pgvector` cosine distance (`<=>`) and Postgres full-text search (`tsvector` + `websearch_to_tsquery`) using Reciprocal Rank Fusion (`1 / (60 + rank)`). The top 3 semantic and top 2 lexical hits are pinned so fusion cannot drop them.
 - **Small sets are sent whole**: Up to 3,000 tokens of active passages go into the prompt in full, in a byte-stable order with a stable nonce, so providers can cache them. Larger sets are searched: 8 passages, or up to 12 for broad questions.
 - **Active Version Filtering**: Always filter `document_versions.is_active = true` and `document_chunks.user_id = $userId` inside SQL — never post-filter in application memory.
@@ -12,3 +13,4 @@
 - **Charts**: The model may add a one-line ```` ```chart ```` hint under a table it wrote. It names columns only; values always come from the table (`packages/shared/src/charts.ts`). Never let the model send chart data, and run `stripChartHints` before checking or copying answer text.
 - **Evals**: After changing prompts, retrieval, chunking or models, run `pnpm eval` (see `docs/evals.md`) and compare with the last result.
 - **Cost**: `usage.costUsd` is fixed when an answer is saved, from `packages/shared/src/pricing.ts`. Every new model needs a price there, and every new model call in a turn must go through `addOverhead` in `routes/chat.ts`.
+- **Free tier**: The shared key runs only `FREE_TIER_MODEL_IDS`. `resolveLanguageModel` enforces it, so every model call must go through it. Helper calls on the shared key need a model from that list too.

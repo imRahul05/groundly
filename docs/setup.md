@@ -19,7 +19,7 @@ pnpm run doctor
 Open **[https://verilens-neon.vercel.app](https://verilens-neon.vercel.app)** and click **Continue with Google**.
 
 - New accounts are created automatically on first sign-in.
-- Includes a built-in starter allowance (`30,000` free chat tokens and `2,000` LlamaParse credits / `200` pages).
+- Includes a built-in starter allowance (`50,000` free chat tokens on Gemini 4 Hydrogen and Gemini 3.5 Flash-Lite and `2,000` LlamaParse credits / `200` pages).
 - You can add your own Google Gemini, Anthropic, OpenAI, LlamaParse, or Deepgram keys anytime in **API Keys** (AES-256-GCM encrypted or tab-only RAM, 1-click delete).
 
 ---

@@ -20,6 +20,9 @@
 # production
 /build
 
+# copied from pdfjs-dist by scripts/copy-pdf-assets.mjs
+/public/pdfjs/
+
 # misc
 .DS_Store
 *.pem

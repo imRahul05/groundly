@@ -4,15 +4,20 @@ import {
   MAX_UPLOAD_BYTES,
   chunkDetailSchema,
   documentDetailSchema,
+  documentFileLinkSchema,
   documentItemSchema,
+  documentOutlineSchema,
+  documentTextSchema,
   presignUploadResponseSchema,
   uploadDocumentResponseSchema,
   type ChunkDetail,
   type DocumentDetail,
   type DocumentItem,
+  type DocumentOutline,
+  type DocumentTextSegment,
   type UploadDocumentResponse,
 } from '@groundly/shared';
-import { httpRequest } from './http';
+import { httpDownload, httpRequest } from './http';
 
 const documentListSchema = z.object({
   documents: z.array(documentItemSchema),
@@ -67,6 +72,59 @@ export async function fetchChunkDetail(
     }
   );
   return res.chunk;
+}
+
+export type DocumentStart = { chunkId: string } | { versionId: string };
+
+export async function fetchDocumentOutline(
+  documentId: string,
+  start: DocumentStart,
+  signal?: AbortSignal
+): Promise<DocumentOutline> {
+  const query = new URLSearchParams(start);
+  return httpRequest(`/api/documents/${documentId}/outline?${query}`, {
+    schema: documentOutlineSchema,
+    signal,
+  });
+}
+
+export async function fetchDocumentText(
+  params: {
+    documentId: string;
+    versionId: string;
+    from: number;
+    limit: number;
+  },
+  signal?: AbortSignal
+): Promise<DocumentTextSegment[]> {
+  const { documentId, versionId, from, limit } = params;
+  const res = await httpRequest(
+    `/api/documents/${documentId}/versions/${versionId}/text?from=${from}&limit=${limit}`,
+    { schema: documentTextSchema, signal }
+  );
+  return res.segments;
+}
+
+/** The file exactly as it was uploaded. */
+export async function fetchOriginalFile(
+  documentId: string,
+  versionId: string,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const base = `/api/documents/${documentId}/versions/${versionId}`;
+  const { url } = await httpRequest(`${base}/file-link`, {
+    schema: documentFileLinkSchema,
+    signal,
+  });
+  if (url === null) {
+    return httpDownload(`${base}/file`, signal);
+  }
+  // The link is signed, so it must not carry our cookies or tokens.
+  const response = await fetch(url, { credentials: 'omit', signal });
+  if (!response.ok) {
+    throw new Error('The original file could not be downloaded.');
+  }
+  return response.blob();
 }
 
 export async function uploadDocumentFile(params: {

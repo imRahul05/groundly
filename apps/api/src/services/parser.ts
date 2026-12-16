@@ -9,6 +9,11 @@ import {
   resolveProviderKey,
   type SessionKeyOverrides,
 } from './vault.js';
+import {
+  decodeHtmlEntities,
+  htmlTableToMarkdown,
+  htmlToReadableMarkdown,
+} from './html-tables.js';
 import { withTempFile } from './storage.js';
 import { UserFacingError } from '../lib/errors.js';
 
@@ -84,111 +89,6 @@ export async function validateUploadedFile(
   );
 }
 
-const HTML_NAMED_ENTITIES: Record<string, string> = {
-  nbsp: ' ',
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  ndash: '–',
-  mdash: '—',
-  lsquo: '‘',
-  rsquo: '’',
-  ldquo: '“',
-  rdquo: '”',
-  hellip: '…',
-  bull: '•',
-  copy: '©',
-  reg: '®',
-  trade: '™',
-  euro: '€',
-  pound: '£',
-  yen: '¥',
-};
-
-function decodeHtmlEntities(input: string): string {
-  return input.replace(
-    /&(?:#x([0-9a-fA-F]+)|#(\d+)|([a-zA-Z]+));/g,
-    (match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
-      if (hex !== undefined) {
-        const codePoint = Number.parseInt(hex, 16);
-        return Number.isFinite(codePoint) && codePoint > 0 && codePoint <= 0x10ffff
-          ? String.fromCodePoint(codePoint)
-          : match;
-      }
-      if (dec !== undefined) {
-        const codePoint = Number.parseInt(dec, 10);
-        return Number.isFinite(codePoint) && codePoint > 0 && codePoint <= 0x10ffff
-          ? String.fromCodePoint(codePoint)
-          : match;
-      }
-      if (named !== undefined) {
-        return HTML_NAMED_ENTITIES[named.toLowerCase()] ?? match;
-      }
-      return match;
-    }
-  );
-}
-
-function cleanHtmlCellText(cellHtml: string): string {
-  const withoutBreaks = cellHtml
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/p>\s*<p[^>]*>/gi, ' ')
-    .replace(/<\/li>\s*<li[^>]*>/gi, '; ');
-  const stripped = withoutBreaks.replace(/<[^>]+>/g, '');
-  return decodeHtmlEntities(stripped)
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/\|/g, '\\|');
-}
-
-function convertHtmlTableToMarkdown(tableHtml: string): string {
-  const rows: string[][] = [];
-  const rowRegex = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
-  let rowMatch = rowRegex.exec(tableHtml);
-
-  while (rowMatch !== null) {
-    const rowInner = rowMatch[1] ?? '';
-    const cells: string[] = [];
-    const cellRegex = /<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi;
-    let cellMatch = cellRegex.exec(rowInner);
-
-    while (cellMatch !== null) {
-      cells.push(cleanHtmlCellText(cellMatch[1] ?? ''));
-      cellMatch = cellRegex.exec(rowInner);
-    }
-
-    if (cells.length > 0 && cells.some((c) => c.length > 0)) {
-      rows.push(cells);
-    }
-    rowMatch = rowRegex.exec(tableHtml);
-  }
-
-  if (rows.length === 0) {
-    return '';
-  }
-
-  const columnCount = Math.max(...rows.map((r) => r.length));
-  if (columnCount === 0) {
-    return '';
-  }
-
-  const formatRow = (cells: string[]): string => {
-    const padded = Array.from(
-      { length: columnCount },
-      (_, idx) => cells[idx] ?? ''
-    );
-    return `| ${padded.join(' | ')} |`;
-  };
-
-  const header = rows[0] ?? [];
-  const separator = `| ${Array.from({ length: columnCount }, () => '---').join(' | ')} |`;
-  const bodyRows = rows.slice(1).map(formatRow);
-
-  return [formatRow(header), separator, ...bodyRows].join('\n');
-}
-
 function convertInlineHtml(fragment: string): string {
   return fragment
     .replace(/<br\s*\/?>/gi, '\n')
@@ -215,7 +115,7 @@ export function htmlToMarkdown(html: string): string {
   const withTableTokens = cleaned.replace(
     /<table\b[^>]*>[\s\S]*?<\/table>/gi,
     (tableMatch) => {
-      const mdTable = convertHtmlTableToMarkdown(tableMatch);
+      const mdTable = htmlTableToMarkdown(tableMatch);
       if (mdTable.length === 0) {
         return '\n\n';
       }
@@ -417,14 +317,14 @@ function extractPagesFromLlamaResult(result: {
       if (page.success && page.markdown.trim().length > 0) {
         pages.push({
           pageNumber: page.page_number,
-          markdown: page.markdown.trim(),
+          markdown: htmlToReadableMarkdown(page.markdown).trim(),
         });
       }
     }
   } else if (result.markdown_full && result.markdown_full.trim().length > 0) {
     pages.push({
       pageNumber: 1,
-      markdown: result.markdown_full.trim(),
+      markdown: htmlToReadableMarkdown(result.markdown_full).trim(),
     });
   }
   return pages;

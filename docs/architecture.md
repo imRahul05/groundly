@@ -29,6 +29,8 @@ flowchart TB
 
 Large files (`> 4 MB`, up to `20 MB`) upload directly from the browser to private S3 via presigned PUT URLs (`POST /api/documents/presign` → `PUT` to S3 → `POST /api/documents/commit`) to stay well under Vercel Serverless's 4.5 MB request body ceiling.
 
+The document viewer reads originals the other way: `GET /api/documents/:id/versions/:versionId/file-link` checks ownership and returns a signed link that expires after 60 seconds. The browser downloads the file straight from storage and draws PDF pages itself.
+
 ```mermaid
 sequenceDiagram
     participant Browser

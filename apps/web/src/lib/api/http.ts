@@ -36,6 +36,27 @@ async function parseErrorResponse(res: Response): Promise<string> {
   return `Request failed with status ${res.status}`;
 }
 
+async function buildAuthHeaders(): Promise<Record<string, string>> {
+  const bearerToken = await getNeonAuthBearerToken();
+  return bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {};
+}
+
+/** Downloads a file that the API itself serves. */
+export async function httpDownload(
+  path: string,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const response = await fetch(path, {
+    credentials: 'include',
+    headers: await buildAuthHeaders(),
+    signal,
+  });
+  if (!response.ok) {
+    throw createApiError(response.status, await parseErrorResponse(response));
+  }
+  return response.blob();
+}
+
 export interface HttpRequestOptions<TResponse> {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: object | FormData;
@@ -50,10 +71,9 @@ export async function httpRequest<TResponse>(
   const { method = 'GET', body, schema, signal } = options;
   const isFormData = body instanceof FormData;
 
-  const bearerToken = await getNeonAuthBearerToken();
   const headers: Record<string, string> = {
     ...buildSessionKeyHeaders(),
-    ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+    ...(await buildAuthHeaders()),
   };
 
   if (!isFormData && body !== undefined) {

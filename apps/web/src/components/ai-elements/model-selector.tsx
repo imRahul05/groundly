@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   KeyRound,
+  Lock,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -36,6 +37,8 @@ interface ModelSelectorProps {
   modelId: ModelId;
   onModelChange: (modelId: ModelId) => void;
   isProviderReady: (provider: KeyProvider) => boolean;
+  /** The model works only with the person's own key, and there is none. */
+  isModelLocked: (modelId: ModelId) => boolean;
   onOpenVault: () => void;
 }
 
@@ -49,6 +52,7 @@ export function ModelSelector({
   modelId,
   onModelChange,
   isProviderReady,
+  isModelLocked,
   onOpenVault,
 }: ModelSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -213,11 +217,16 @@ export function ModelSelector({
                       <div className="space-y-0.5 border-t border-border/60 p-1">
                         {group.models.map((model) => {
                           const isSelected = model.id === activeModel.id;
+                          const isLocked = isModelLocked(model.id);
                           return (
                             <button
                               key={model.id}
                               type="button"
-                              onClick={() => handleSelectModel(model.id)}
+                              onClick={() =>
+                                isLocked
+                                  ? handleAddKeyClick()
+                                  : handleSelectModel(model.id)
+                              }
                               className={`flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
                                 isSelected
                                   ? 'bg-accent text-accent-foreground'
@@ -236,7 +245,9 @@ export function ModelSelector({
                                   </span>
                                 </div>
                                 <p className="truncate text-[11px] text-muted-foreground">
-                                  {model.description}
+                                  {isLocked
+                                    ? 'Needs your own API key'
+                                    : model.description}
                                 </p>
                               </div>
 
@@ -247,6 +258,9 @@ export function ModelSelector({
                                 <span className="flex h-4 w-4 items-center justify-center">
                                   {isSelected && (
                                     <Check className="h-3.5 w-3.5 text-foreground" />
+                                  )}
+                                  {isLocked && (
+                                    <Lock className="h-3 w-3 text-muted-foreground" />
                                   )}
                                 </span>
                               </div>

@@ -82,7 +82,10 @@ export function stripLeadingSectionHeader(text: string): string {
  * and removes raw markdown markers so no `**` asterisks leak into plain previews.
  */
 export function cleanPassageExcerpt(excerpt: string): string {
-  const withoutSection = stripLeadingSectionHeader(excerpt);
+  // Older passages can hold HTML tables, cut anywhere by the excerpt's length.
+  const withoutSection = stripLeadingSectionHeader(excerpt)
+    .replace(/<\/?(?:table|thead|tbody|tr|t[hd]|br|u|b|sup)\b[^>]*(?:>|$)/gi, ' ')
+    .replace(/&#x26;|&amp;/gi, '&');
   return stripMarkdownInline(withoutSection).replace(/\s*\n+\s*/g, ' ');
 }
 

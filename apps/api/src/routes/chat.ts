@@ -39,6 +39,7 @@ import {
   verifyGroundedAnswer,
 } from '../services/rag.js';
 import {
+  FreeTierModelError,
   resolveFastRouterModel,
   resolveLanguageModel,
   type ResolvedLanguageModel,
@@ -401,6 +402,10 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             authReq.sessionKeys
           );
         } catch (err) {
+          // Stop here, so no shared-key search is spent on a refused request.
+          if (err instanceof FreeTierModelError) {
+            throw err;
+          }
           modelResolutionError = err;
         }
 

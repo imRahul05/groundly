@@ -46,6 +46,9 @@ const {
 const { embedChunksReusingUnchanged } = await import(
   '../services/ingestion/embed-chunks.js'
 );
+const { loadDocumentOutline, loadDocumentText } = await import(
+  '../services/document-text.js'
+);
 const { retrieveGroundedContext } = await import('../services/rag.js');
 
 /** These tests create and delete accounts, so they only touch a local DB. */
@@ -216,6 +219,36 @@ describe.skipIf(!isReady)('data safety against a live database', () => {
       [1, 'Kept passage'],
       [2, ''],
     ]);
+  });
+
+  it('opens a document only for its owner', async () => {
+    const owner = await createUser();
+    const stranger = await createUser();
+    const { documentId, versionId, chunkIds } = await seedDocument(
+      owner.id,
+      Array.from({ length: 60 }, (_, i) => `Passage number ${i}`)
+    );
+    const outline = (userId: string, by: { chunkId?: string; versionId?: string }) =>
+      withTenantDb(userId, (tx) =>
+        loadDocumentOutline(tx, { userId, documentId, ...by })
+      );
+    const read = (userId: string, from: number) =>
+      withTenantDb(userId, (tx) =>
+        loadDocumentText(tx, { userId, documentId, versionId, from })
+      );
+
+    const cited = await outline(owner.id, { chunkId: chunkIds[30] });
+    expect(cited?.versionId).toBe(versionId);
+    expect(cited?.focus).toEqual({ chunkIndex: 30, pageNumber: 1 });
+    expect(cited?.pages.map((p) => [p.firstIndex, p.lastIndex])).toEqual([[0, 59]]);
+    const segments = await read(owner.id, 25);
+    expect(segments.map((s) => s.chunkIndex)).toEqual(
+      Array.from({ length: 35 }, (_, i) => i + 25)
+    );
+
+    expect(await outline(stranger.id, { chunkId: chunkIds[30] })).toBeNull();
+    expect(await outline(stranger.id, { versionId })).toBeNull();
+    expect(await read(stranger.id, 0)).toEqual([]);
   });
 
   it('does not hand out a fresh demo allowance after deleting the account', async () => {
