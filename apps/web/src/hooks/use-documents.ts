@@ -1,8 +1,18 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DOCUMENT_STATUSES, type DocumentItem } from '@groundly/shared';
+import {
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import {
+  DOCUMENT_STATUSES,
+  DOCUMENT_TEXT_WINDOW,
+  type DocumentItem,
+} from '@groundly/shared';
 import { KEYS_QUERY_KEY } from '@/hooks/use-keys';
 import {
   activateDocumentVersion,
@@ -10,8 +20,11 @@ import {
   deleteDocumentVersion,
   fetchDocumentDetail,
   fetchDocuments,
+  fetchDocumentText,
+  fetchOriginalFile,
   retryDocumentVersion,
   uploadDocumentFile,
+  type DocumentTextPosition,
 } from '@/lib/api/documents.api';
 
 export const DOCUMENTS_QUERY_KEY = ['documents'] as const;
@@ -143,4 +156,48 @@ export function useDocumentDetail(documentId: string | null) {
     queryFn: () => fetchDocumentDetail(documentId!),
     enabled: Boolean(documentId),
   });
+}
+
+/** Text of one version, loaded in both directions from where reading starts. */
+export function useDocumentText(
+  documentId: string,
+  start: DocumentTextPosition
+) {
+  return useInfiniteQuery({
+    queryKey: ['documents', documentId, 'text', start],
+    queryFn: ({ pageParam, signal }) =>
+      fetchDocumentText(documentId, pageParam, signal),
+    initialPageParam: start,
+    getNextPageParam: (last): DocumentTextPosition | null => {
+      const end = (last.segments.at(-1)?.chunkIndex ?? last.totalSegments) + 1;
+      return end < last.totalSegments
+        ? { versionId: last.versionId, from: end }
+        : null;
+    },
+    getPreviousPageParam: (first): DocumentTextPosition | null => {
+      const begin = first.segments[0]?.chunkIndex ?? 0;
+      const from = Math.max(0, begin - DOCUMENT_TEXT_WINDOW);
+      return begin > 0
+        ? { versionId: first.versionId, from, limit: begin - from }
+        : null;
+    },
+    // A version never changes once it is ready.
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+export function originalFileQuery(documentId: string, versionId: string) {
+  return queryOptions({
+    queryKey: ['documents', documentId, 'file', versionId],
+    queryFn: ({ signal }) => fetchOriginalFile(documentId, versionId, signal),
+    staleTime: Infinity,
+    // Files can be 20 MB, so do not keep closed ones for long.
+    gcTime: 60_000,
+    retry: 1,
+  });
+}
+
+export function useOriginalFile(documentId: string, versionId: string) {
+  return useQuery(originalFileQuery(documentId, versionId));
 }

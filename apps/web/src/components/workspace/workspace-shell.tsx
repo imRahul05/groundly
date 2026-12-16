@@ -26,6 +26,8 @@ import {
   resolveSupportedReasoningEffort,
   type AuthUser,
   type CitationItem,
+  type DocumentItem,
+  type DocumentVersionItem,
   type ModelId,
   type ReasoningEffort,
   type TokenUsageMetrics,
@@ -40,7 +42,11 @@ import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import { DocumentSidebar } from '@/components/documents/document-sidebar';
-import { SourceDrawer } from '@/components/documents/source-drawer';
+import {
+  DocumentViewer,
+  getCitationTarget,
+  type ViewerTarget,
+} from '@/components/documents/document-viewer';
 import { WelcomeOnboardingDialog } from '@/components/workspace/welcome-onboarding-dialog';
 import { Activity } from '@/components/ai-elements/activity';
 import { ChatMessageItem } from '@/components/workspace/chat-message-item';
@@ -110,8 +116,10 @@ export function WorkspaceShell({
 }: WorkspaceShellProps) {
   const queryClient = useQueryClient();
   const [input, setInput] = useState('');
-  const [modelId, setModelId] = useState<ModelId>(DEFAULT_CHAT_MODEL_ID);
-  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
+  const [selectedModelId, setModelId] = useState<ModelId>(
+    DEFAULT_CHAT_MODEL_ID
+  );
+  const [selectedReasoning, setReasoningEffort] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT
   );
   const [activeConversationId, setActiveConversationId] = useState<
@@ -124,7 +132,7 @@ export function WorkspaceShell({
     string | null
   >(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
-  const [activeCitation, setActiveCitation] = useState<CitationItem | null>(
+  const [viewerTarget, setViewerTarget] = useState<ViewerTarget | null>(
     null
   );
   const [isVaultOpen, setIsVaultOpen] = useState(false);
@@ -237,6 +245,14 @@ export function WorkspaceShell({
     vault.isProviderReady(p)
   ).length;
 
+  // Removing a personal key can leave a model selected that needs one.
+  const modelId = vault.isModelLocked(selectedModelId)
+    ? DEFAULT_CHAT_MODEL_ID
+    : selectedModelId;
+  const reasoningEffort = resolveSupportedReasoningEffort(
+    getModelById(modelId),
+    selectedReasoning
+  );
   const activeModelProvider = getModelById(modelId).provider;
   const activeProviderStatus = vault.keys.find(
     (k) => k.provider === activeModelProvider
@@ -375,6 +391,24 @@ export function WorkspaceShell({
     setReasoningEffort((prev) =>
       resolveSupportedReasoningEffort(nextModel, prev)
     );
+  }
+
+  function handleSelectCitation(citation: CitationItem) {
+    setViewerTarget(getCitationTarget(citation));
+  }
+
+  function handleOpenDocument(
+    doc: Pick<DocumentItem, 'id' | 'title'>,
+    version: Pick<DocumentVersionItem, 'id' | 'versionNumber'>
+  ) {
+    setIsMobileSidebarOpen(false);
+    setViewerTarget({
+      documentId: doc.id,
+      title: doc.title,
+      versionNumber: version.versionNumber,
+      start: { versionId: version.id, from: 0 },
+      citation: null,
+    });
   }
 
   function handleToggleSelectDocument(docId: string) {
@@ -539,7 +573,7 @@ export function WorkspaceShell({
       const canUseModel =
         settings !== null &&
         (await vault
-          .waitForProviderReady(getModelById(settings.modelId).provider)
+          .waitForModelUsable(settings.modelId)
           .catch(() => false));
       if (requestId !== activeLoadRequestRef.current) {
         return;
@@ -711,6 +745,7 @@ export function WorkspaceShell({
       onNewConversation={handleNewConversation}
       onDeleteConversation={handleDeleteConversation}
       onAskSuggestion={(q) => handleSendPrompt(q)}
+      onOpenDocument={handleOpenDocument}
       isUploading={docs.uploadMutation.isPending}
     />
   );
@@ -1004,7 +1039,7 @@ export function WorkspaceShell({
                     isRewindPending={convs.rewindMutation.isPending}
                     onToggleCitations={handleToggleCitations}
                     onToggleUncited={handleToggleUncited}
-                    onSelectCitation={setActiveCitation}
+                    onSelectCitation={handleSelectCitation}
                     onRegenerate={(i) => void handleRegenerateMessage(i)}
                     onRestoreCheckpoint={(targetId, uiId) =>
                       void handleRestoreCheckpoint(targetId, uiId)
@@ -1019,7 +1054,7 @@ export function WorkspaceShell({
                   citations={[]}
                   isLive
                   hasAnswer={false}
-                  onSelectCitation={setActiveCitation}
+                  onSelectCitation={handleSelectCitation}
                 />
               )}
               <div ref={bottomRef} />
@@ -1097,6 +1132,7 @@ export function WorkspaceShell({
                 reasoningEffort={reasoningEffort}
                 onReasoningChange={setReasoningEffort}
                 isProviderReady={vault.isProviderReady}
+                isModelLocked={vault.isModelLocked}
                 onOpenVault={() => setIsVaultOpen(true)}
                 scopedDocumentTitles={scopedDocumentTitles}
                 onRemoveScopedDoc={handleToggleSelectDocument}
@@ -1143,9 +1179,9 @@ export function WorkspaceShell({
         }
       />
 
-      <SourceDrawer
-        citation={activeCitation}
-        onClose={() => setActiveCitation(null)}
+      <DocumentViewer
+        target={viewerTarget}
+        onClose={() => setViewerTarget(null)}
       />
     </div>
   );

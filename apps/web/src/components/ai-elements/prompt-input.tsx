@@ -38,6 +38,7 @@ interface PromptInputProps {
   reasoningEffort: ReasoningEffort;
   onReasoningChange: (effort: ReasoningEffort) => void;
   isProviderReady: (provider: KeyProvider) => boolean;
+  isModelLocked: (modelId: ModelId) => boolean;
   onOpenVault: () => void;
   scopedDocumentTitles: Array<{ id: string; title: string }>;
   onRemoveScopedDoc: (id: string) => void;
@@ -70,6 +71,7 @@ export function PromptInput({
   reasoningEffort,
   onReasoningChange,
   isProviderReady,
+  isModelLocked,
   onOpenVault,
   scopedDocumentTitles,
   onRemoveScopedDoc,
@@ -218,6 +220,7 @@ export function PromptInput({
             modelId={modelId}
             onModelChange={onModelChange}
             isProviderReady={isProviderReady}
+            isModelLocked={isModelLocked}
             onOpenVault={onOpenVault}
           />
 

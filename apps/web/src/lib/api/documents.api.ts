@@ -4,15 +4,18 @@ import {
   MAX_UPLOAD_BYTES,
   chunkDetailSchema,
   documentDetailSchema,
+  documentFileLinkSchema,
   documentItemSchema,
+  documentTextSchema,
   presignUploadResponseSchema,
   uploadDocumentResponseSchema,
   type ChunkDetail,
   type DocumentDetail,
   type DocumentItem,
+  type DocumentText,
   type UploadDocumentResponse,
 } from '@groundly/shared';
-import { httpRequest } from './http';
+import { httpDownload, httpRequest } from './http';
 
 const documentListSchema = z.object({
   documents: z.array(documentItemSchema),
@@ -67,6 +70,46 @@ export async function fetchChunkDetail(
     }
   );
   return res.chunk;
+}
+
+export type DocumentTextPosition =
+  | { chunkId: string }
+  | { versionId: string; from: number; limit?: number };
+
+export async function fetchDocumentText(
+  documentId: string,
+  position: DocumentTextPosition,
+  signal?: AbortSignal
+): Promise<DocumentText> {
+  const query = new URLSearchParams(
+    Object.entries(position).map(([key, value]) => [key, String(value)])
+  );
+  return httpRequest(`/api/documents/${documentId}/text?${query}`, {
+    schema: documentTextSchema,
+    signal,
+  });
+}
+
+/** The file exactly as it was uploaded. */
+export async function fetchOriginalFile(
+  documentId: string,
+  versionId: string,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const base = `/api/documents/${documentId}/versions/${versionId}`;
+  const { url } = await httpRequest(`${base}/file-link`, {
+    schema: documentFileLinkSchema,
+    signal,
+  });
+  if (url === null) {
+    return httpDownload(`${base}/file`, signal);
+  }
+  // The link is signed, so it must not carry our cookies or tokens.
+  const response = await fetch(url, { credentials: 'omit', signal });
+  if (!response.ok) {
+    throw new Error('The original file could not be downloaded.');
+  }
+  return response.blob();
 }
 
 export async function uploadDocumentFile(params: {

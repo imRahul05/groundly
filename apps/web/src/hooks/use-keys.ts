@@ -2,7 +2,14 @@
 
 import { useSyncExternalStore } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { KeyProvider, UpsertKeyInput } from '@groundly/shared';
+import {
+  getModelById,
+  isFreeTierModel,
+  type KeyProvider,
+  type KeyStatusItem,
+  type ModelId,
+  type UpsertKeyInput,
+} from '@groundly/shared';
 import {
   fetchKeyStatuses,
   removeUserKey,
@@ -31,6 +38,21 @@ function getStableSessionSnapshot(): SessionKeyFlags {
     cachedSnapshot = current;
   }
   return cachedSnapshot;
+}
+
+function needsPersonalKey(
+  modelId: ModelId,
+  keys: readonly KeyStatusItem[],
+  sessionFlags: SessionKeyFlags
+): boolean {
+  const { provider } = getModelById(modelId);
+  const status = keys.find((k) => k.provider === provider);
+  return Boolean(
+    status?.hasServerDemoKey &&
+      !status.hasUserKey &&
+      !sessionFlags[provider] &&
+      !isFreeTierModel(modelId)
+  );
 }
 
 export function useKeys(isAuthenticated: boolean) {
@@ -77,9 +99,20 @@ export function useKeys(isAuthenticated: boolean) {
     return Boolean(status?.hasUserKey || status?.hasServerDemoKey);
   }
 
-  /** Like `isProviderReady`, but waits for the first key lookup to finish. */
-  async function waitForProviderReady(provider: KeyProvider): Promise<boolean> {
-    if (getSessionKeyFlags()[provider]) {
+  /** True when the model runs only on a personal key and there is none. */
+  function isModelLocked(modelId: ModelId): boolean {
+    return needsPersonalKey(
+      modelId,
+      keysQuery.data?.keys ?? [],
+      sessionKeyFlags
+    );
+  }
+
+  /** Waits for the first key lookup, then says whether the model can be used. */
+  async function waitForModelUsable(modelId: ModelId): Promise<boolean> {
+    const { provider } = getModelById(modelId);
+    const sessionFlags = getSessionKeyFlags();
+    if (sessionFlags[provider]) {
       return true;
     }
     const data = await queryClient.ensureQueryData({
@@ -87,7 +120,10 @@ export function useKeys(isAuthenticated: boolean) {
       queryFn: fetchKeyStatuses,
     });
     const status = data.keys.find((k) => k.provider === provider);
-    return Boolean(status?.hasUserKey || status?.hasServerDemoKey);
+    return (
+      Boolean(status?.hasUserKey || status?.hasServerDemoKey) &&
+      !needsPersonalKey(modelId, data.keys, sessionFlags)
+    );
   }
 
   return {
@@ -98,7 +134,8 @@ export function useKeys(isAuthenticated: boolean) {
     sessionKeyFlags,
     isLoading: keysQuery.isLoading,
     isProviderReady,
-    waitForProviderReady,
+    isModelLocked,
+    waitForModelUsable,
     saveSessionKey: setSessionKey,
     removeSessionKey: deleteSessionKey,
     saveKeyMutation,

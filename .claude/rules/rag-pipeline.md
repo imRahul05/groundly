@@ -12,3 +12,4 @@
 - **Charts**: The model may add a one-line ```` ```chart ```` hint under a table it wrote. It names columns only; values always come from the table (`packages/shared/src/charts.ts`). Never let the model send chart data, and run `stripChartHints` before checking or copying answer text.
 - **Evals**: After changing prompts, retrieval, chunking or models, run `pnpm eval` (see `docs/evals.md`) and compare with the last result.
 - **Cost**: `usage.costUsd` is fixed when an answer is saved, from `packages/shared/src/pricing.ts`. Every new model needs a price there, and every new model call in a turn must go through `addOverhead` in `routes/chat.ts`.
+- **Free tier**: The shared key runs only `FREE_TIER_MODEL_IDS`. `resolveLanguageModel` enforces it, so every model call must go through it. Helper calls on the shared key need a model from that list too.

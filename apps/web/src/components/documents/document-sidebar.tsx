@@ -3,6 +3,7 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   Check,
   CheckCircle2,
   Clock,
@@ -23,6 +24,7 @@ import {
   DOCUMENT_STATUSES,
   type ConversationSummary,
   type DocumentItem,
+  type DocumentVersionItem,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -66,6 +68,10 @@ interface DocumentSidebarProps {
   onNewConversation: () => void;
   onDeleteConversation: (conversationId: string) => Promise<void>;
   onAskSuggestion: (question: string) => void;
+  onOpenDocument: (
+    doc: Pick<DocumentItem, 'id' | 'title'>,
+    version: Pick<DocumentVersionItem, 'id' | 'versionNumber'>
+  ) => void;
   isUploading: boolean;
 }
 
@@ -85,6 +91,7 @@ export function DocumentSidebar({
   onNewConversation,
   onDeleteConversation,
   onAskSuggestion,
+  onOpenDocument,
   isUploading,
 }: DocumentSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -383,6 +390,19 @@ export function DocumentSidebar({
 
                       <div className="mt-2.5 flex items-center justify-between gap-1 border-t border-border/50 pt-2">
                         <div className="flex items-center gap-1">
+                          {active && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onOpenDocument(doc, active)}
+                              aria-label={`Open ${doc.title}`}
+                              className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                            >
+                              <BookOpen className="mr-1 h-3 w-3" />
+                              Open
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             variant="ghost"
@@ -590,6 +610,22 @@ export function DocumentSidebar({
                         </div>
 
                         <div className="flex items-center gap-1">
+                          {ver.status === DOCUMENT_STATUSES.READY && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Open version ${ver.versionNumber}`}
+                              onClick={() => {
+                                setInspectDocId(null);
+                                onOpenDocument(detailQuery.data, ver);
+                              }}
+                              className="h-6 px-2 text-[10px]"
+                            >
+                              <BookOpen className="mr-1 h-2.5 w-2.5" />
+                              Open
+                            </Button>
+                          )}
                           {!ver.isActive &&
                             ver.status === DOCUMENT_STATUSES.READY && (
                               <Button
