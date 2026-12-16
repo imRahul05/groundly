@@ -11,6 +11,7 @@ import {
 import {
   CONFIDENCE_LEVELS,
   chatRequestSchema,
+  estimateCostUsd,
   getMaxOutputTokens,
   getModelById,
   type CitationItem,
@@ -286,6 +287,15 @@ chatRouter.post('/', async (req: Request, res: Response) => {
       let isDemoKey = false;
       /** Router and claim-check tokens spent besides the answer itself. */
       let overheadTokens = 0;
+      /** Null once any call has no known price, so a total is never too low. */
+      let overheadCostUsd: number | null = 0;
+      const addOverhead = (tokens: number, costUsd: number | null): void => {
+        overheadTokens += tokens;
+        overheadCostUsd =
+          overheadCostUsd === null || costUsd === null
+            ? null
+            : overheadCostUsd + costUsd;
+      };
       const settleDemo = (answerTokens: number): void => {
         if (!isDemoKey || demoSettled) {
           return;
@@ -338,6 +348,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           contextChunkTokens: 0,
           totalTokens: overheadTokens,
           overheadTokens,
+          ...(overheadCostUsd !== null ? { costUsd: overheadCostUsd } : {}),
           contextWindow: getModelById(reply.modelId).contextWindow,
           wasAbstained: reply.confidence === CONFIDENCE_LEVELS.ABSTAINED,
           modelId: reply.modelId,
@@ -468,7 +479,13 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             routerModel: helperModel,
             abortSignal: abortController.signal,
           });
-          overheadTokens += route.routerTotalTokens;
+          addOverhead(
+            route.routerTotalTokens,
+            estimateCostUsd(route.routerModelId, {
+              inputTokens: route.routerInputTokens,
+              outputTokens: route.routerOutputTokens,
+            })
+          );
 
           if (route.action !== ROUTER_ACTIONS.RETRIEVE && route.reply) {
             const isRefusal = route.action === ROUTER_ACTIONS.REFUSE;
@@ -722,7 +739,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
                 model: helperModel,
                 abortSignal: abortController.signal,
               });
-              overheadTokens += check.tokens;
+              addOverhead(check.tokens, check.costUsd);
               if (check.checkedCount > 0) {
                 const flagged = check.flaggedClaims.length;
                 pushTrace({
@@ -759,6 +776,13 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             const cachedInputTokens =
               usage.inputTokenDetails?.cacheReadTokens ?? 0;
 
+            const answerCostUsd = estimateCostUsd(activeModel.modelOption.id, {
+              inputTokens,
+              outputTokens,
+              cachedInputTokens,
+              cacheWriteTokens: usage.inputTokenDetails?.cacheWriteTokens ?? 0,
+            });
+
             const metrics: TokenUsageMetrics = {
               inputTokens,
               outputTokens,
@@ -767,6 +791,12 @@ chatRouter.post('/', async (req: Request, res: Response) => {
               totalTokens: answerTokens + overheadTokens,
               cachedInputTokens,
               overheadTokens,
+              // No usage reported means the price is unknown, not zero.
+              ...(answerTokens > 0 &&
+              answerCostUsd !== null &&
+              overheadCostUsd !== null
+                ? { costUsd: answerCostUsd + overheadCostUsd }
+                : {}),
               contextWindow: activeModel.modelOption.contextWindow,
               wasAbstained: verification.wasSelfAbstained,
               modelId: activeModel.modelOption.id,

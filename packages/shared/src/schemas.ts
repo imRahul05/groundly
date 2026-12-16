@@ -207,6 +207,11 @@ export const tokenUsageSchema = z.object({
   cachedInputTokens: z.number().int().nonnegative().optional(),
   /** Router and claim-check tokens, already included in `totalTokens`. */
   overheadTokens: z.number().int().nonnegative().optional(),
+  /**
+   * Estimated price of the whole turn at list prices, fixed when the answer
+   * was written. Missing on older answers and for models without a price.
+   */
+  costUsd: z.number().nonnegative().optional(),
   /** What the user had selected, so a reopened chat restores it. */
   requestedModelId: z.string().optional(),
   requestedReasoning: reasoningEffortSchema.optional(),

@@ -1,6 +1,10 @@
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
-import { stripChartHints, type CitationItem } from '@groundly/shared';
+import {
+  estimateCostUsd,
+  stripChartHints,
+  type CitationItem,
+} from '@groundly/shared';
 import { getHelperReasoning, type ResolvedLanguageModel } from './providers.js';
 import { escapeUntrustedContent, splitSentences } from './rag.js';
 
@@ -21,6 +25,8 @@ export interface ClaimCheckResult {
   flaggedClaims: string[];
   checkedCount: number;
   tokens: number;
+  /** Null when the model has no known price. */
+  costUsd: number | null;
 }
 
 const checkOutputSchema = z.object({
@@ -89,7 +95,7 @@ export async function checkClaims(params: {
   const { answer, citations, model, abortSignal } = params;
   const claims = findWeaklySupportedClaims(stripChartHints(answer), citations);
   if (claims.length === 0) {
-    return { flaggedClaims: [], checkedCount: 0, tokens: 0 };
+    return { flaggedClaims: [], checkedCount: 0, tokens: 0, costUsd: 0 };
   }
 
   const passages = [...new Set(claims.flatMap((claim) => claim.passages))];
@@ -126,6 +132,10 @@ export async function checkClaims(params: {
       ),
       checkedCount: claims.length,
       tokens: usage.totalTokens ?? 0,
+      costUsd: estimateCostUsd(model.modelOption.id, {
+        inputTokens: usage.inputTokens ?? 0,
+        outputTokens: usage.outputTokens ?? 0,
+      }),
     };
   } catch (err) {
     if (!abortSignal?.aborted) {
@@ -134,6 +144,6 @@ export async function checkClaims(params: {
         err instanceof Error ? err.name : 'unknown error'
       );
     }
-    return { flaggedClaims: [], checkedCount: 0, tokens: 0 };
+    return { flaggedClaims: [], checkedCount: 0, tokens: 0, costUsd: 0 };
   }
 }
