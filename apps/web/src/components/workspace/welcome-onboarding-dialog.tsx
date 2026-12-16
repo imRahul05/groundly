@@ -20,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { LEGAL_PATHS, LegalLink } from '@/components/legal/legal-page';
 import { Button } from '@/components/ui/button';
 import { ProviderLogo } from '@/components/ai-elements/provider-logo';
 
@@ -143,7 +144,9 @@ export function WelcomeOnboardingDialog({
             <span>
               Your API keys are write-only—stored with AES-256-GCM encryption or
               tab-only RAM, isolated per account via Postgres RLS, and deletable
-              in one click.
+              in one click. See the{' '}
+              <LegalLink href={LEGAL_PATHS.PRIVACY}>Privacy Policy</LegalLink>{' '}
+              and <LegalLink href={LEGAL_PATHS.TERMS}>Terms</LegalLink>.
             </span>
           </div>
         </div>
