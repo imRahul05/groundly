@@ -31,8 +31,11 @@ import {
   STAGE_NAMES,
   ThoughtBody,
   ThoughtList,
+  ActivityStat,
+  ROW_ICONS,
+  STAGE_TEXT,
+  StepTimeline,
   TONE_CLASSES,
-  Waterfall,
 } from './activity-parts';
 
 /** Thought titles kept in view while the model is still thinking. */
@@ -128,10 +131,7 @@ function LiveActivity({
         )}
       >
         <div className="flex items-center gap-2.5">
-          <Loader2
-            aria-hidden="true"
-            className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
-          />
+          <LiveStageIcon kind={activeRow?.kind ?? 'search'} />
           <span
             className={cn(
               'min-w-0 flex-1 truncate text-foreground/85',
@@ -170,6 +170,23 @@ function LiveActivity({
         {isWorking ? activity.stage : ''}
       </span>
     </div>
+  );
+}
+
+/** The running stage's icon in a soft ring that pulses while it works. */
+function LiveStageIcon({ kind }: { kind: ActivityKind }) {
+  const Icon = ROW_ICONS[kind];
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'relative flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-background',
+        STAGE_TEXT[kind]
+      )}
+    >
+      <Loader2 className="absolute inset-0 size-6 animate-spin opacity-40 motion-reduce:animate-none" strokeWidth={1.25} />
+      <Icon className="size-3" />
+    </span>
   );
 }
 
@@ -242,7 +259,7 @@ function LiveThoughts({ thoughts }: { thoughts: ReasoningStep[] }) {
     // column-reverse keeps the newest thought in view without scroll
     // handlers; older lines fade out at the top.
     <div className="mt-3 flex max-h-48 flex-col-reverse overflow-hidden mask-t-from-80%">
-      <ol className="space-y-1.5">
+      <ol className="relative space-y-2 border-l border-border pl-3">
         {recent.map((thought) => {
           const isCurrent = thought.id === currentId;
           return (
@@ -320,6 +337,19 @@ function ActivitySummary({
   const checkRow = rows.find((row) => row.kind === 'check');
   const flaggedCount = activity.flaggedClaims.length;
   const isCautious = wasStopped || noAnswerRow !== undefined;
+  // A plain answer leads with how long it took, like "Worked for 12s"; a
+  // stopped, failed or empty one leads with what happened.
+  const isPlain = !hasError && !isCautious;
+  const lead =
+    isPlain && activity.totalMs > 0
+      ? `Worked for ${formatDuration(activity.totalMs)}`
+      : activity.headline;
+  const details = [
+    isPlain && activity.totalMs > 0 ? activity.headline : null,
+    activity.thoughts.length > 0
+      ? `${activity.thoughts.length} ${activity.thoughts.length === 1 ? 'thought' : 'thoughts'}`
+      : null,
+  ].filter((part) => part !== null);
 
   const Icon = hasError
     ? TriangleAlert
@@ -334,11 +364,11 @@ function ActivitySummary({
       ? 'text-warn'
       : 'text-muted-foreground';
 
-  const extra =
+  const checkLabel =
     !wasStopped && !hasError && checkRow
       ? flaggedCount > 0
-        ? `${flaggedCount} ${flaggedCount === 1 ? 'statement' : 'statements'} to double-check`
-        : 'checked against its sources'
+        ? `${flaggedCount} to double-check`
+        : 'checked'
       : null;
 
   return (
@@ -349,21 +379,29 @@ function ActivitySummary({
     >
       <CollapsibleTrigger
         className={cn(
-          'group -ml-2 flex min-h-11 sm:min-h-8 max-w-full items-center gap-2 rounded-lg px-2 py-1 text-left outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring',
+          'group -ml-2 flex min-h-11 max-w-full items-center gap-2 rounded-lg px-2 py-1 text-left outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8',
           TONE_CLASSES[activity.tone],
           activity.tone === 'neutral' && 'hover:text-foreground'
         )}
       >
         <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', iconTone)} />
         <span className="min-w-0 truncate">
-          {activity.headline}
-          {extra && (
+          <span className="text-foreground/80">{lead}</span>
+          {details.map((part) => (
+            <span key={part}>
+              <span aria-hidden="true" className="px-1.5 opacity-50">
+                ·
+              </span>
+              {part}
+            </span>
+          ))}
+          {checkLabel && (
             <>
               <span aria-hidden="true" className="px-1.5 opacity-50">
                 ·
               </span>
               <span className={flaggedCount > 0 ? 'text-warn' : undefined}>
-                {extra}
+                {checkLabel}
               </span>
             </>
           )}
@@ -378,8 +416,36 @@ function ActivitySummary({
       </CollapsibleTrigger>
 
       <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-200 ease-out data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none">
-        <div className="mt-1.5 mb-1 rounded-2xl border border-border/75 bg-card px-4 py-3.5">
-          <Waterfall rows={rows} totalMs={activity.totalMs} />
+        <div className="mt-1.5 mb-1 rounded-2xl border border-border/75 bg-card p-4 shadow-xs">
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <ActivityStat
+              label="Time"
+              value={activity.totalMs > 0 ? formatDuration(activity.totalMs) : '–'}
+            />
+            <ActivityStat
+              label="Documents"
+              value={String(activity.sources.length)}
+            />
+            <ActivityStat
+              label="Thoughts"
+              value={String(activity.thoughts.length)}
+            />
+            <ActivityStat
+              label="Check"
+              value={
+                checkRow && !wasStopped
+                  ? flaggedCount > 0
+                    ? `${flaggedCount} flagged`
+                    : 'Passed'
+                  : '–'
+              }
+              tone={flaggedCount > 0 ? 'warning' : 'neutral'}
+            />
+          </dl>
+
+          <Section title="Steps">
+            <StepTimeline rows={rows} totalMs={activity.totalMs} />
+          </Section>
 
           {noAnswerRow?.detail && (
             <Section title="Why there's no answer">
@@ -416,7 +482,7 @@ function ActivitySummary({
                   {activity.flaggedClaims.map((claim) => (
                     <li
                       key={claim}
-                      className="flex gap-2 rounded-lg bg-warn-soft px-2.5 py-2 text-[13px] leading-relaxed"
+                      className="flex gap-2 rounded-xl bg-warn-soft px-3 py-2 text-[13px] leading-relaxed"
                     >
                       <TriangleAlert
                         aria-hidden="true"
@@ -436,7 +502,7 @@ function ActivitySummary({
                 <p className="flex gap-2 text-[13px] text-foreground/85">
                   <ShieldCheck
                     aria-hidden="true"
-                    className="mt-[3px] size-3.5 shrink-0 text-muted-foreground"
+                    className="mt-[3px] size-3.5 shrink-0 text-stage-check"
                   />
                   {checkRow.detail ||
                     'Every statement matched its cited passage.'}

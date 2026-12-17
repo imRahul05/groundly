@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Library, Loader2, Plus, Search, Trash2 } from 'lucide-react';
+import { Library, Loader2, PanelLeft, Plus, Search, Trash2 } from 'lucide-react';
 import type { ConversationSummary, DemoTokenQuota } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -30,6 +30,8 @@ interface WorkspaceSidebarProps {
   onOpenShortcuts: () => void;
   onLogout: () => void;
   onDeleteAccount: () => void;
+  /** Folds the sidebar away on wide screens; left out in the phone sheet. */
+  onCollapse?: () => void;
 }
 
 /** Chats first: new chat, Library, search, history; account and allowance at the bottom. */
@@ -51,6 +53,7 @@ export function WorkspaceSidebar({
   onOpenShortcuts,
   onLogout,
   onDeleteAccount,
+  onCollapse,
 }: WorkspaceSidebarProps) {
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();
@@ -71,7 +74,21 @@ export function WorkspaceSidebar({
         >
           G
         </div>
-        <span className="text-sm font-semibold tracking-tight">Groundly</span>
+        <span className="flex-1 text-sm font-semibold tracking-tight">Groundly</span>
+        {onCollapse && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onCollapse}
+            aria-label="Hide sidebar"
+            title="Hide sidebar"
+            aria-controls="workspace-sidebar"
+            className="hidden size-8 text-muted-foreground hover:text-foreground lg:inline-flex"
+          >
+            <PanelLeft className="size-4" />
+          </Button>
+        )}
       </div>
 
       <div className="space-y-1 px-3">

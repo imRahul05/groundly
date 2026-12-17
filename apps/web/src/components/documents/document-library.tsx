@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 import {
   DOCUMENT_STATUSES,
   type DocumentItem,
+  type DocumentStatus,
   type DocumentVersionItem,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,79 @@ import {
 import { UPLOAD_ACCEPT, useDocumentUpload } from '@/hooks/use-document-upload';
 import { useDocumentDetail, useDocuments } from '@/hooks/use-documents';
 import { filterByQuery } from '@/lib/mention';
+import { getReadingProgress } from '@/lib/document-progress';
+
+type LibraryFilter = 'all' | 'ready' | 'processing' | 'attention';
+
+const LIBRARY_FILTERS: ReadonlyArray<{ id: LibraryFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'ready', label: 'Ready' },
+  { id: 'processing', label: 'Processing' },
+  { id: 'attention', label: 'Needs attention' },
+];
+
+/** Which filter a document falls under; one with a new version still being read counts as processing. */
+function getLibraryGroup(doc: DocumentItem): Exclude<LibraryFilter, 'all'> {
+  const status = doc.latestVersion?.status;
+  if (status && getReadingProgress(status)) return 'processing';
+  if (doc.activeVersion) return 'ready';
+  return 'attention';
+}
+
+function LibraryStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0 rounded-xl border border-border/70 bg-card/70 px-3 py-2.5">
+      <dt className="truncate text-[11px] text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 truncate font-mono text-sm text-foreground tabular-nums">
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/** A new upload's way to ready: four short segments and the step it is on. */
+function ReadingSteps({
+  versionNumber,
+  status,
+}: {
+  versionNumber: number;
+  status: DocumentStatus;
+}) {
+  const progress = getReadingProgress(status);
+  if (!progress) return null;
+  return (
+    <div className="mt-2.5 rounded-lg bg-muted/60 px-2.5 py-2">
+      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+        <span className="flex min-w-0 items-center gap-1.5 text-foreground/85">
+          <Loader2
+            aria-hidden="true"
+            className="size-3 shrink-0 animate-spin motion-reduce:animate-none"
+          />
+          <span className="truncate">
+            v{versionNumber}: {progress.label}
+          </span>
+        </span>
+        <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground tabular-nums">
+          step {progress.step} of {progress.total}
+        </span>
+      </div>
+      <div aria-hidden="true" className="mt-1.5 grid grid-cols-4 gap-1">
+        {Array.from({ length: progress.total }, (_, index) => (
+          <span
+            key={index}
+            className={`h-1 rounded-full ${
+              index < progress.step - 1
+                ? 'bg-stage-search'
+                : index === progress.step - 1
+                  ? 'animate-pulse bg-stage-search/60 motion-reduce:animate-none'
+                  : 'bg-border'
+            }`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 interface DocumentLibraryProps {
   onAskAboutDocument: (doc: DocumentItem) => void;
@@ -66,19 +140,31 @@ export function DocumentLibrary({
   const [isDragging, setIsDragging] = useState(false);
   const [busyVersionId, setBusyVersionId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<LibraryFilter>('all');
 
   const shownDocuments = useMemo(
-    () => filterByQuery(documents, query),
-    [documents, query]
+    () =>
+      filterByQuery(documents, query).filter(
+        (doc) => filter === 'all' || getLibraryGroup(doc) === filter
+      ),
+    [documents, query, filter]
   );
   const totals = useMemo(() => {
     let ready = 0;
     let processing = 0;
     let pages = 0;
+    let passages = 0;
+    let tables = 0;
+    let failed = 0;
     for (const doc of documents) {
       if (doc.activeVersion) {
         ready += 1;
         pages += doc.activeVersion.pageCount;
+        passages += doc.activeVersion.chunkCount;
+        tables += doc.activeVersion.tableCount;
+      }
+      if (getLibraryGroup(doc) === 'attention') {
+        failed += 1;
       }
       const status = doc.latestVersion?.status;
       if (
@@ -89,7 +175,7 @@ export function DocumentLibrary({
         processing += 1;
       }
     }
-    return { ready, processing, pages };
+    return { ready, processing, pages, passages, tables, failed };
   }, [documents]);
 
   const detailQuery = useDocumentDetail(inspectDocId);
@@ -246,15 +332,49 @@ export function DocumentLibrary({
                 className="h-11 w-full rounded-lg border border-border bg-background pr-3 pl-9 font-prose text-base outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-9 sm:text-sm"
               />
             </div>
-            <p className="flex flex-wrap gap-x-3 font-mono text-[11px] text-muted-foreground">
-              <span><span className="text-foreground">{totals.ready}</span> ready</span>
-              {totals.processing > 0 && (
-                <span><span className="text-foreground">{totals.processing}</span> processing</span>
-              )}
-              {totals.pages > 0 && (
-                <span><span className="text-foreground">{totals.pages}</span> pages</span>
-              )}
-            </p>
+            <dl className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-4">
+              <LibraryStat
+                label="Ready"
+                value={`${totals.ready} of ${documents.length}`}
+              />
+              <LibraryStat label="Pages" value={totals.pages.toLocaleString()} />
+              <LibraryStat
+                label="Passages"
+                value={totals.passages.toLocaleString()}
+              />
+              <LibraryStat label="Tables" value={totals.tables.toLocaleString()} />
+            </dl>
+            <div
+              role="group"
+              aria-label="Show documents"
+              className="flex flex-wrap gap-1 pt-1"
+            >
+              {LIBRARY_FILTERS.map(({ id, label }) => {
+                const count =
+                  id === 'all'
+                    ? documents.length
+                    : id === 'ready'
+                      ? totals.ready
+                      : id === 'processing'
+                        ? totals.processing
+                        : totals.failed;
+                if (id !== 'all' && count === 0 && filter !== id) return null;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={filter === id}
+                    onClick={() => setFilter(id)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border/80 px-3 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background sm:h-7"
+                  >
+                    {label}
+                    <span className="font-mono text-[10.5px] tabular-nums opacity-70">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -264,7 +384,9 @@ export function DocumentLibrary({
           </div>
         ) : shownDocuments.length === 0 ? (
           <p className="py-6 text-center font-prose text-sm text-muted-foreground">
-            No document title matches &ldquo;{query.trim()}&rdquo;.
+            {query.trim()
+              ? <>No document title matches &ldquo;{query.trim()}&rdquo;.</>
+              : 'No documents in this group right now.'}
           </p>
         ) : (
           <ul className="space-y-2.5">
@@ -297,6 +419,7 @@ export function DocumentLibrary({
                           {active && (
                             <span className="font-mono text-[11px] text-muted-foreground">
                               {active.pageCount} {active.pageCount === 1 ? 'page' : 'pages'}
+                              {` · ${active.chunkCount} passages`}
                               {active.tableCount > 0 &&
                                 ` · ${active.tableCount} ${active.tableCount === 1 ? 'table' : 'tables'}`}
                               {doc.versionCount > 1 && ` · ${doc.versionCount} versions`}
@@ -316,12 +439,10 @@ export function DocumentLibrary({
                       </div>
 
                       {isProcessing && latest && (
-                        <div className="mt-2.5 flex items-center gap-1.5 rounded-md bg-muted/70 px-2 py-1.5 font-mono text-[11px] text-foreground/80">
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                          <span>
-                            v{latest.versionNumber}: {latest.status}…
-                          </span>
-                        </div>
+                        <ReadingSteps
+                          versionNumber={latest.versionNumber}
+                          status={latest.status}
+                        />
                       )}
 
                       {latest?.status === DOCUMENT_STATUSES.FAILED && (

@@ -170,7 +170,7 @@ export function ThoughtBody({
   );
 }
 
-/** Each thought folds to its title; open one to read it in full. */
+/** Each thought is a small numbered card that opens to its full text. */
 export function ThoughtList({ thoughts }: { thoughts: ReasoningStep[] }) {
   const [openIds, setOpenIds] = useState<string[]>([]);
 
@@ -183,112 +183,164 @@ export function ThoughtList({ thoughts }: { thoughts: ReasoningStep[] }) {
   }
 
   return (
-    <ul className="space-y-0.5">
-      {thoughts.map((thought) => {
+    <ol className="space-y-1.5">
+      {thoughts.map((thought, index) => {
         if (!thought.title) {
           return (
-            <li key={thought.id}>
-              <ThoughtBody body={thought.body} className="py-1" />
+            <li
+              key={thought.id}
+              className="rounded-xl border border-border/60 bg-background/60 px-3 py-2"
+            >
+              <ThoughtBody body={thought.body} />
             </li>
           );
         }
         const isOpen = openIds.includes(thought.id);
         return (
-          <li key={thought.id}>
+          <li
+            key={thought.id}
+            className={cn(
+              'overflow-hidden rounded-xl border bg-background/60 transition-colors',
+              isOpen ? 'border-stage-think/40' : 'border-border/60'
+            )}
+          >
             <button
               type="button"
               onClick={() => toggle(thought.id)}
               aria-expanded={isOpen}
               disabled={!thought.body}
-              className="-ml-1.5 flex min-h-7 w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[13px] text-foreground/85 outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent"
+              className="flex min-h-11 w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] text-foreground/85 outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:hover:bg-transparent sm:min-h-9"
             >
+              <span
+                aria-hidden="true"
+                className="flex size-5 shrink-0 items-center justify-center rounded-full bg-stage-think/15 font-mono text-[10.5px] text-stage-think tabular-nums"
+              >
+                {index + 1}
+              </span>
+              <span className="min-w-0 flex-1">{thought.title}</span>
               <ChevronRight
                 aria-hidden="true"
                 className={cn(
-                  'size-3 shrink-0 opacity-60 transition-transform duration-200 motion-reduce:transition-none',
+                  'size-3.5 shrink-0 opacity-60 transition-transform duration-200 motion-reduce:transition-none',
                   isOpen && 'rotate-90',
                   !thought.body && 'invisible'
                 )}
               />
-              <span className="min-w-0 flex-1">{thought.title}</span>
             </button>
             {isOpen && thought.body && (
               <ThoughtBody
                 body={thought.body}
-                className="animate-groundly-fade mb-2 ml-5"
+                className="animate-groundly-fade border-t border-border/60 px-3 py-2.5 pl-10"
               />
             )}
           </li>
         );
       })}
-    </ul>
+    </ol>
   );
 }
 
-interface WaterfallProps {
+export const STAGE_TEXT: Record<ActivityKind, string> = {
+  route: 'text-stage-route',
+  search: 'text-stage-search',
+  think: 'text-stage-think',
+  write: 'text-stage-write',
+  check: 'text-stage-check',
+};
+
+interface StepTimelineProps {
   rows: ActivityRow[];
   totalMs: number;
 }
 
-/** Where the time went: one small bar per step on a shared timeline. */
-export function Waterfall({ rows, totalMs }: WaterfallProps) {
+/**
+ * The steps on a rail, one under the other: what each did, its detail and how
+ * long it took, with a bar showing its share of the whole turn.
+ */
+export function StepTimeline({ rows, totalMs }: StepTimelineProps) {
   const scale = totalMs > 0 ? totalMs : 1;
-  const bars = rows.map((row, index) => ({
-    row,
-    startMs: rows
-      .slice(0, index)
-      .reduce((sum, previous) => sum + (previous.durationMs ?? 0), 0),
-  }));
 
   return (
-    <ol className="grid grid-cols-[minmax(0,1fr)_72px_44px] items-center gap-x-3 gap-y-1.5 text-[12px] sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_48px]">
-      {bars.map(({ row, startMs }) => {
+    <ol className="relative space-y-3 before:absolute before:top-2 before:bottom-2 before:left-[11px] before:w-px before:bg-border">
+      {rows.map((row) => {
         const Icon =
           row.tone === 'error'
             ? TriangleAlert
             : row.tone === 'warning' && row.kind !== 'check'
               ? CircleSlash
               : ROW_ICONS[row.kind];
-        const left = (startMs / scale) * 100;
-        const width = ((row.durationMs ?? 0) / scale) * 100;
+        const share = row.durationMs !== null ? (row.durationMs / scale) * 100 : 0;
         return (
-          <li key={row.id} className="contents">
-            <span
-              className={cn(
-                'flex min-w-0 items-center gap-1.5',
-                row.tone === 'neutral'
-                  ? 'text-foreground/80'
-                  : TONE_CLASSES[row.tone]
-              )}
-              title={row.detail || undefined}
-            >
-              <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-              <span className="truncate">{row.label}</span>
-            </span>
+          <li key={row.id} className="relative flex gap-3">
             <span
               aria-hidden="true"
-              className="relative h-1.5 rounded-full bg-muted"
+              className={cn(
+                'relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-card',
+                row.tone === 'neutral' ? STAGE_TEXT[row.kind] : TONE_CLASSES[row.tone]
+              )}
             >
-              {row.durationMs !== null && (
+              <Icon className="size-3" />
+            </span>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <div className="flex items-baseline justify-between gap-3">
                 <span
                   className={cn(
-                    'absolute inset-y-0 min-w-1 rounded-full',
-                    STAGE_FILL[row.kind]
+                    'min-w-0 truncate text-[13px]',
+                    row.tone === 'neutral' ? 'text-foreground/90' : TONE_CLASSES[row.tone]
                   )}
-                  style={{
-                    left: `${Math.min(left, 98)}%`,
-                    width: `${Math.max(width, 1.5)}%`,
-                  }}
-                />
+                >
+                  {row.label}
+                </span>
+                {row.durationMs !== null && (
+                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {formatDuration(row.durationMs)}
+                  </span>
+                )}
+              </div>
+              {row.detail && (
+                <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
+                  {row.detail}
+                </p>
               )}
-            </span>
-            <span className="text-right font-mono text-[11px] text-muted-foreground tabular-nums">
-              {row.durationMs !== null ? formatDuration(row.durationMs) : ''}
-            </span>
+              {row.durationMs !== null && totalMs > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"
+                >
+                  <span
+                    className={cn('block h-full rounded-full', STAGE_FILL[row.kind])}
+                    style={{ width: `${Math.max(share, 2)}%` }}
+                  />
+                </span>
+              )}
+            </div>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+interface StatProps {
+  label: string;
+  value: string;
+  tone?: 'neutral' | 'warning';
+}
+
+/** One figure in the row at the top of the opened activity card. */
+export function ActivityStat({ label, value, tone = 'neutral' }: StatProps) {
+  return (
+    <div className="min-w-0 rounded-xl bg-muted/60 px-2.5 py-2">
+      <dt className="truncate text-[11px] text-muted-foreground">{label}</dt>
+      <dd
+        className={cn(
+          'mt-0.5 truncate font-mono text-[13px] tabular-nums',
+          tone === 'warning' ? 'text-warn' : 'text-foreground'
+        )}
+      >
+        {value}
+      </dd>
+    </div>
   );
 }
 

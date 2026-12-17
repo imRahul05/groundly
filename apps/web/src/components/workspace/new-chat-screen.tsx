@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import { Check, FileText, Loader2, Sparkles, Upload } from 'lucide-react';
-import type { DocumentItem } from '@groundly/shared';
+import { DOCUMENT_STATUSES, type DocumentItem } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { UPLOAD_ACCEPT, useDocumentUpload } from '@/hooks/use-document-upload';
@@ -10,6 +10,9 @@ import { getStarterQuestions } from '@/lib/ask-next';
 import { cn } from '@/lib/utils';
 
 interface NewChatScreenProps {
+  /** The account's display name; the greeting uses its first word. */
+  userName: string;
+  documents: DocumentItem[];
   readyDocuments: DocumentItem[];
   selectedDocumentIds: string[];
   onToggleDocument: (documentId: string) => void;
@@ -19,8 +22,34 @@ interface NewChatScreenProps {
 
 const MAX_DOCUMENT_CARDS = 6;
 
+function getGreeting(now: Date): string {
+  const hour = now.getHours();
+  if (hour < 5) return 'Working late';
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function getFirstName(name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? '';
+  // Accounts without a display name fall back to the email's local part.
+  return first.includes('@') ? '' : first;
+}
+
+function describeLibrary(ready: number, processing: number): string {
+  if (ready === 0 && processing === 0) {
+    return 'Upload a document to start. Every answer links to the page it came from.';
+  }
+  const readyText = `${ready} ${ready === 1 ? 'document is' : 'documents are'} ready`;
+  const processingText =
+    processing > 0 ? `, ${processing} still being read` : '';
+  return `${readyText}${processingText}. Every claim links to the page it came from.`;
+}
+
 /** What a new chat shows: a short promise, documents to ask about, and starter questions. */
 export function NewChatScreen({
+  userName,
+  documents,
   readyDocuments,
   selectedDocumentIds,
   onToggleDocument,
@@ -30,6 +59,16 @@ export function NewChatScreen({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { uploadFiles, isUploading } = useDocumentUpload();
   const suggestions = getStarterQuestions(readyDocuments);
+  const firstName = getFirstName(userName);
+  const greeting = getGreeting(new Date());
+  const processingCount = documents.filter((doc) => {
+    const status = doc.latestVersion?.status;
+    return (
+      status !== undefined &&
+      status !== DOCUMENT_STATUSES.READY &&
+      status !== DOCUMENT_STATUSES.FAILED
+    );
+  }).length;
 
   return (
     <div className="animate-groundly-fade flex flex-col items-center py-10 text-center sm:py-16">
@@ -48,12 +87,15 @@ export function NewChatScreen({
       <div className="flex size-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
         <Sparkles aria-hidden="true" className="size-5 text-foreground/80" />
       </div>
-      <h1 className="mt-5 text-xl font-semibold tracking-tight">
-        Ask your documents
+      <h1
+        className="mt-5 text-xl font-semibold tracking-tight"
+        suppressHydrationWarning
+      >
+        {firstName ? `${greeting}, ${firstName}` : greeting}
       </h1>
       <p className="mt-1.5 max-w-md font-prose text-[13px] leading-relaxed text-muted-foreground">
-        Answers come only from your documents, with a source you can open for
-        every claim. If it isn&apos;t there, Groundly says so.
+        {describeLibrary(readyDocuments.length, processingCount)} If the answer
+        isn&apos;t there, Groundly says so.
       </p>
 
       {readyDocuments.length > 0 && (

@@ -25,8 +25,6 @@ import {
 } from '@/components/ai-elements/message-actions';
 import {
   extractMessageView,
-  findModelLabel,
-  getAnswerModelId,
   getVerificationNotice,
   type GroundlyUIMessage,
 } from './chat-message-view';
@@ -87,7 +85,6 @@ export function ChatMessageItem({
         step.status === 'done' &&
         !step.flaggedClaims?.length
     );
-  const answerModelLabel = findModelLabel(getAnswerModelId(view));
   const citedSources = view.verification
     ? view.citations.filter((c) =>
         view.verification?.citedIndices.includes(c.index)
@@ -99,6 +96,10 @@ export function ChatMessageItem({
           !view.verification?.citedIndices.includes(c.index)
       )
     : [];
+  const isOutOfScope =
+    view.trace.length === 1 &&
+    view.trace[0]?.id === 'route' &&
+    view.trace[0]?.status === 'abstained';
   const checkpointTargetId =
     view.persistedAssistantId ?? msg.id;
 
@@ -144,76 +145,74 @@ export function ChatMessageItem({
               onSelectCitation={onSelectCitation}
             />
 
-            {(view.citations.length > 0 ||
-              isAbstained ||
-              verificationNotice !== null) && (
+            {isAbstained && (
+              <div className="flex gap-3 rounded-xl bg-warn-soft px-3.5 py-3">
+                <ShieldAlert
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-warn"
+                />
+                <div className="min-w-0 space-y-1 font-prose text-[13px] leading-relaxed">
+                  <p className="font-medium text-foreground">
+                    {isOutOfScope
+                      ? 'This question is outside your documents'
+                      : "This isn't in your documents"}
+                  </p>
+                  <p className="text-foreground/75">
+                    Groundly answers only from what you uploaded. Try naming the
+                    document with @, asking it another way, or adding the file
+                    that covers it in the Library.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {(view.citations.length > 0 || verificationNotice !== null) && (
               <div className="space-y-2.5 border-t border-border/60 pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {isAbstained ? (
-                      <Badge
-                        variant="outline"
-                        className="gap-1 border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-400"
+                  {!isAbstained &&
+                    (citedSources.length > 0 || uncitedSources.length > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleCitations(msg.id)}
+                        aria-expanded={isCitationsExpanded}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 font-mono text-[10.5px] font-medium text-foreground/85 transition-colors hover:border-foreground/35 hover:bg-muted"
                       >
-                        <ShieldAlert className="h-3 w-3" />
-                        {view.trace.length === 1 &&
-                        view.trace[0]?.id === 'route' &&
-                        view.trace[0]?.status === 'abstained'
-                          ? 'Outside document scope'
-                          : 'Not mentioned in your documents'}
-                      </Badge>
-                    ) : (
-                      (citedSources.length > 0 ||
-                        uncitedSources.length > 0) && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onToggleCitations(msg.id)
-                          }
-                          aria-expanded={isCitationsExpanded}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 font-mono text-[10.5px] font-medium text-foreground/85 transition-colors hover:border-foreground/35 hover:bg-muted"
+                        <FileText className="h-3 w-3 text-muted-foreground" />
+                        <span>
+                          {citedSources.length > 0
+                            ? `${citedSources.length} ${
+                                citedSources.length === 1 ? 'citation' : 'citations'
+                              }`
+                            : `${uncitedSources.length} retrieved`}
+                        </span>
+                        <ChevronDown
+                          className={`h-3 w-3 text-muted-foreground transition-transform duration-200 ${
+                            isCitationsExpanded ? 'rotate-180' : 'rotate-0'
+                          }`}
+                        />
+                      </button>
+                    )}
+                  {(verificationNotice ||
+                    (view.confidence && !isAbstained && !isCheckedSummary)) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {verificationNotice && (
+                        <Badge
+                          variant="outline"
+                          title={verificationNotice.title}
+                          className="gap-1 border-warn/40 bg-warn-soft text-[10.5px] text-warn"
                         >
-                          <FileText className="h-3 w-3 text-muted-foreground" />
-                          <span>
-                            {citedSources.length > 0
-                              ? `${citedSources.length} ${
-                                  citedSources.length === 1
-                                    ? 'citation'
-                                    : 'citations'
-                                }`
-                              : `${uncitedSources.length} retrieved`}
-                          </span>
-                          <ChevronDown
-                            className={`h-3 w-3 text-muted-foreground transition-transform duration-200 ${
-                              isCitationsExpanded
-                                ? 'rotate-180'
-                                : 'rotate-0'
-                            }`}
-                          />
-                        </button>
-                      )
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {verificationNotice && (
-                      <Badge
-                        variant="outline"
-                        title={verificationNotice.title}
-                        className="gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-400"
-                      >
-                        <AlertTriangle className="h-3 w-3" />
-                        {verificationNotice.label}
-                      </Badge>
-                    )}
-
-                    {view.confidence && !isAbstained && !isCheckedSummary && (
-                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
-                        <ShieldCheck className="h-3 w-3" />
-                        {view.confidence} grounding
-                      </span>
-                    )}
-                  </div>
+                          <AlertTriangle className="h-3 w-3" />
+                          {verificationNotice.label}
+                        </Badge>
+                      )}
+                      {view.confidence && !isAbstained && !isCheckedSummary && (
+                        <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-muted-foreground">
+                          <ShieldCheck className="h-3 w-3" />
+                          {view.confidence} grounding
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {!isAbstained && isCitationsExpanded && (
@@ -225,12 +224,8 @@ export function ChatMessageItem({
                         onClick={() => onSelectCitation(c)}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted"
                       >
-                        <span className="font-semibold">
-                          [{c.index}]
-                        </span>
-                        <span className="max-w-36 truncate">
-                          {c.documentTitle}
-                        </span>
+                        <span className="font-semibold">[{c.index}]</span>
+                        <span className="max-w-36 truncate">{c.documentTitle}</span>
                         <span className="text-muted-foreground">
                           v{c.versionNumber}·p.{c.pageNumber}
                         </span>
@@ -240,9 +235,7 @@ export function ChatMessageItem({
                     {uncitedSources.length > 0 && (
                       <button
                         type="button"
-                        onClick={() =>
-                          onToggleUncited(msg.id)
-                        }
+                        onClick={() => onToggleUncited(msg.id)}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
                         title="Retrieved context passages not explicitly cited in this answer"
                       >
@@ -261,9 +254,7 @@ export function ChatMessageItem({
                           className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/20 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
                         >
                           <span>[{c.index}]</span>
-                          <span className="max-w-36 truncate">
-                            {c.documentTitle}
-                          </span>
+                          <span className="max-w-36 truncate">{c.documentTitle}</span>
                           <span>
                             v{c.versionNumber}·p.{c.pageNumber}
                           </span>
@@ -316,11 +307,6 @@ export function ChatMessageItem({
                   </MessageAction>
                 )}
 
-                {answerModelLabel && (
-                  <span className="ml-auto self-center font-mono text-[10.5px] text-muted-foreground">
-                    {answerModelLabel}
-                  </span>
-                )}
               </MessageActions>
             )}
 

@@ -1,9 +1,10 @@
 'use client';
 
 import type { Ref } from 'react';
-import { PanelRight } from 'lucide-react';
+import { LayoutDashboard, PanelLeft, PanelRight } from 'lucide-react';
 import type { DocumentItem } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { DocumentPicker } from './document-picker';
 import {
   Tooltip,
@@ -21,6 +22,59 @@ interface ChatToolbarProps {
   selectedDocumentIds: string[];
   onToggleDocument: (documentId: string) => void;
   onClearDocuments: () => void;
+  /** The left sidebar can be folded away on wide screens. */
+  isSidebarOpen: boolean;
+  onToggleSidebar: () => void;
+  /** The floating Overview card; offered only when the panel can dock. */
+  isOverviewOpen: boolean;
+  onToggleOverview: () => void;
+}
+
+interface ToolbarToggleProps {
+  label: string;
+  isPressed: boolean;
+  controls: string;
+  onClick: () => void;
+  icon: typeof PanelRight;
+  className?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
+}
+
+/** An icon button that shows or hides one part of the workspace. */
+function ToolbarToggle({
+  label,
+  isPressed,
+  controls,
+  onClick,
+  icon: Icon,
+  className,
+  buttonRef,
+}: ToolbarToggleProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            ref={buttonRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onClick}
+            aria-label={label}
+            aria-pressed={isPressed}
+            aria-controls={controls}
+            className={cn(
+              'size-8 text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground',
+              className
+            )}
+          />
+        }
+      >
+        <Icon className="size-4" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 /** One quiet row at the top right of the chat. */
@@ -33,39 +87,51 @@ export function ChatToolbar({
   selectedDocumentIds,
   onToggleDocument,
   onClearDocuments,
+  isSidebarOpen,
+  onToggleSidebar,
+  isOverviewOpen,
+  onToggleOverview,
 }: ChatToolbarProps) {
   return (
-    <div className="flex min-h-11 shrink-0 items-center justify-end gap-2 px-3 pt-1 sm:px-5">
-      <DocumentPicker
-        documents={readyDocuments}
-        selectedIds={selectedDocumentIds}
-        onToggle={onToggleDocument}
-        onClear={onClearDocuments}
-      />
-      {isPanelDocked && (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              ref={toggleRef}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onTogglePanel}
-              aria-label={isPanelOpen ? 'Hide sources panel' : 'Show sources panel'}
-              aria-expanded={isPanelOpen}
-              aria-controls="source-panel"
-              className="size-8 text-muted-foreground hover:text-foreground"
-            />
-          }
-        >
-          <PanelRight className="size-4" />
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          {isPanelOpen ? 'Hide sources' : 'Show sources'}
-        </TooltipContent>
-      </Tooltip>
+    <div className="flex min-h-11 shrink-0 items-center gap-2 px-3 pt-1 sm:px-5">
+      {/* While the sidebar is open its own button folds it; this one brings it back. */}
+      {!isSidebarOpen && (
+        <ToolbarToggle
+          label="Show sidebar"
+          isPressed={false}
+          controls="workspace-sidebar"
+          onClick={onToggleSidebar}
+          icon={PanelLeft}
+          className="hidden lg:inline-flex"
+        />
       )}
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+        <DocumentPicker
+          documents={readyDocuments}
+          selectedIds={selectedDocumentIds}
+          onToggle={onToggleDocument}
+          onClear={onClearDocuments}
+        />
+        {isPanelDocked && (
+          <>
+            <ToolbarToggle
+              label={isPanelOpen ? 'Hide sources' : 'Show sources'}
+              isPressed={isPanelOpen}
+              controls="source-panel"
+              onClick={onTogglePanel}
+              icon={PanelRight}
+              buttonRef={toggleRef}
+            />
+            <ToolbarToggle
+              label={isOverviewOpen ? 'Hide overview' : 'Show overview'}
+              isPressed={isOverviewOpen}
+              controls="overview-panel"
+              onClick={onToggleOverview}
+              icon={LayoutDashboard}
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 }

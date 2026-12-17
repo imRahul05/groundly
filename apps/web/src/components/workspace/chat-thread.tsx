@@ -24,6 +24,8 @@ interface ChatThreadProps {
   hasLoadFailed: boolean;
   onRetryLoad: () => void;
   onNewChat: () => void;
+  /** Shown in the new chat greeting; may be empty. */
+  userName: string;
   documents: DocumentItem[];
   readyDocuments: DocumentItem[];
   selectedDocumentIds: string[];
@@ -48,6 +50,7 @@ export function ChatThread({
   hasLoadFailed,
   onRetryLoad,
   onNewChat,
+  userName,
   documents,
   readyDocuments,
   selectedDocumentIds,
@@ -106,6 +109,8 @@ export function ChatThread({
   if (messages.length === 0) {
     return (
       <NewChatScreen
+        userName={userName}
+        documents={documents}
         readyDocuments={readyDocuments}
         selectedDocumentIds={selectedDocumentIds}
         onToggleDocument={onToggleDocument}
