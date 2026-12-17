@@ -74,6 +74,7 @@ export class UsageLedger {
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
         cachedInputTokens: usage.cachedInputTokens,
+        cacheWriteTokens: usage.cacheWriteTokens ?? 0,
       });
       if (role === 'generate') {
         answerCalls += 1;

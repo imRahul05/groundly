@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { buildRetrievalQuery } from '../../services/chat-history.js';
 import {
   MAX_REQUIRED_FACTS,
   MAX_FIELDS,
@@ -52,10 +53,11 @@ export function planUpdate(deps: PlanDeps, plan: Plan | null): Update {
     return { outcome: plan.action === 'refuse' ? 'refused' : 'greeting', reply };
   }
   // A first question already stands alone; its exact words search best.
+  // When the plan fails, a follow-up still gets the words of the turn before it.
   const question =
-    deps.history.turns.length === 0 || !plan?.question.trim()
+    deps.history.turns.length === 0
       ? deps.question
-      : plan.question.trim();
+      : plan?.question.trim() || buildRetrievalQuery(deps.history.turns, deps.question);
   const facts = cleanSearches(plan?.requiredFacts ?? [], [], MAX_REQUIRED_FACTS);
   const fields = (plan?.fields ?? [])
     .filter((f) => f.name.trim() !== '')
