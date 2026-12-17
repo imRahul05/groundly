@@ -40,6 +40,17 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-stage-search: var(--stage-search);
+  --color-stage-think: var(--stage-think);
+  --color-stage-write: var(--stage-write);
+  --color-stage-check: var(--stage-check);
+  --color-stage-route: var(--stage-route);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-cite: var(--cite);
+  --color-cite-edge: var(--cite-edge);
+  --color-cite-label: var(--cite-label);
+  --color-panel: var(--panel);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -82,6 +93,21 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* Quiet answer-stage colours: low chroma, used only on the stage track and timing bars. */
+  --stage-route: oklch(0.68 0 0);
+  --stage-search: oklch(0.62 0.05 245);
+  --stage-think: oklch(0.62 0.045 295);
+  --stage-write: oklch(0.6 0.03 215);
+  --stage-check: oklch(0.66 0.06 80);
+  /* Warnings (flagged statements, limits): muted amber, AA as text on the page. */
+  --warn: oklch(0.47 0.09 70);
+  --warn-soft: oklch(0.96 0.03 85);
+  /* The cited passage in the viewer. */
+  --cite: oklch(0.955 0.045 88);
+  --cite-edge: oklch(0.72 0.1 80);
+  --cite-label: oklch(0.42 0.08 70);
+  /* Docked side panel: a step off the chat surface. */
+  --panel: oklch(0.985 0 0);
 }
 
 .dark {
@@ -116,6 +142,17 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  --stage-route: oklch(0.56 0 0);
+  --stage-search: oklch(0.7 0.05 245);
+  --stage-think: oklch(0.7 0.045 295);
+  --stage-write: oklch(0.68 0.03 215);
+  --stage-check: oklch(0.74 0.06 80);
+  --warn: oklch(0.82 0.09 85);
+  --warn-soft: oklch(0.28 0.04 80);
+  --cite: oklch(0.3 0.05 82);
+  --cite-edge: oklch(0.55 0.09 80);
+  --cite-label: oklch(0.85 0.07 85);
+  --panel: oklch(0.18 0 0);
 }
 
 @layer base {
@@ -170,6 +207,20 @@
   animation: groundly-fade-in 0.35s ease-out both;
 }
 
+/* Answer activity: the running stage's bar and the live dot. */
+@keyframes groundly-stage-slide {
+  from {
+    left: -45%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+.animate-groundly-stage {
+  animation: groundly-stage-slide 1.2s ease-in-out infinite;
+}
+
 /* Directional Theme Wipe via View Transitions API:
    - Light -> Dark: curtain sweeps top to bottom
    - Dark -> Light: curtain sweeps bottom to top */
@@ -215,7 +266,8 @@ html[data-theme-transition="to-light"]::view-transition-new(root) {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-groundly-scan,
-  .animate-groundly-fade {
+  .animate-groundly-fade,
+  .animate-groundly-stage {
     animation: none;
   }
 
