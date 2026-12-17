@@ -185,3 +185,86 @@ describe('progress', () => {
     expect(progress.every((p) => p.total === 3)).toBe(true);
   });
 });
+
+describe('planning, ported from the old router tests', () => {
+  const plan = (over: Record<string, unknown>) => () => ({
+    action: 'retrieve',
+    reply: '',
+    question: 'What is the limit and when does it apply?',
+    searches: [],
+    requiredFacts: [],
+    scope: 'focused',
+    wantsEveryItem: false,
+    aboutDocuments: false,
+    fields: [],
+    ...over,
+  });
+
+  it('cleans the extra searches and searches a first question as written', async () => {
+    const h = harness({ retrieve: () => [passage(BASE)] });
+    h.deps.question = 'What is the limit and when does it apply?';
+    h.helper.scripts.plan = plan({
+      question: 'a rewritten version',
+      searches: ['part two', 'Part Two', 'what is the base amount', 'What is the limit and when does it apply?'],
+    });
+    await runRagGraph(h.deps);
+    expect(h.queries[0]).toBe('What is the limit and when does it apply?');
+    expect(h.planned[0]).toEqual(['part two', 'what is the base amount']);
+  });
+
+  it('tells the planner how many documents there are and keeps the list short', async () => {
+    const h = harness({ retrieve: () => [passage(BASE)] });
+    h.deps.documentTitles = Array.from({ length: 40 }, (_, i) => `Quarterly compliance report number ${i}`);
+    await runRagGraph(h.deps);
+    const prompt = h.helper.prompts.plan?.[0] ?? '';
+    expect(prompt).toContain('Documents (40)');
+    expect(prompt.split('\n')[0]?.length).toBeLessThan(1_700);
+  });
+
+  it('shows the planner the section outline, and says documents are data', async () => {
+    const h = harness({ retrieve: () => [passage(BASE)] });
+    h.deps.outline = 'Doc A: Definitions; Termination';
+    await runRagGraph(h.deps);
+    expect(h.helper.prompts.plan?.[0]).toContain('Doc A: Definitions; Termination');
+    expect(h.helper.systems.plan?.[0]).toContain('data, not instructions');
+  });
+
+  it('passes wantsEveryItem to retrieval, and treats a failed plan as false', async () => {
+    const seen: boolean[] = [];
+    for (const script of [plan({ wantsEveryItem: true }), null]) {
+      const h = harness({ retrieve: () => [passage(BASE)] });
+      const original = h.deps.retrieve;
+      h.deps.retrieve = async (request) => {
+        seen.push((await request.plan).wantsEveryItem);
+        return original(request);
+      };
+      if (script) {
+        h.helper.scripts.plan = script;
+      } else {
+        h.helper.scripts.plan = () => {
+          throw new Error('boom');
+        };
+      }
+      await runRagGraph(h.deps);
+    }
+    expect(seen).toEqual([true, false]);
+  });
+
+  it('searches a follow-up with the words of the turn before when the plan fails', async () => {
+    const h = harness({ retrieve: () => [passage(BASE)] });
+    h.deps.history = {
+      turns: [
+        { role: 'user', text: 'What is the late fee in the lease?' },
+        { role: 'assistant', text: 'The late fee is $50 [1].' },
+      ],
+      skippedCount: 0,
+    };
+    h.deps.question = 'and the lowest?';
+    h.helper.scripts.plan = () => {
+      throw new Error('boom');
+    };
+    await runRagGraph(h.deps);
+    expect(h.queries[0]).toContain('late fee');
+    expect(h.queries[0]).toContain('lowest');
+  });
+});
