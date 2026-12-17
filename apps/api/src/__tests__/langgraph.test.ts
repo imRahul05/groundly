@@ -55,7 +55,7 @@ describe('focused questions', () => {
       searches: [],
       requiredFacts: ['the rate', 'the base amount'],
       scope: 'focused',
-      wantsEveryItem: false,
+      wantsEveryItem: false, aboutDocuments: false,
       fields: [],
     });
     h.helper.scripts.assess = (_prompt, round) =>
@@ -108,7 +108,7 @@ describe('focused questions', () => {
       searches: [],
       requiredFacts: ['the fee', 'the late fee'],
       scope: 'focused',
-      wantsEveryItem: false,
+      wantsEveryItem: false, aboutDocuments: false,
       fields: [],
     });
 
@@ -205,7 +205,7 @@ describe('focused questions', () => {
     });
     h.helper.scripts.plan = () => {
       controller.abort();
-      return { question: 'q', searches: [], requiredFacts: [], scope: 'focused', wantsEveryItem: false, fields: [] };
+      return { question: 'q', searches: [], requiredFacts: [], scope: 'focused', wantsEveryItem: false, aboutDocuments: false, fields: [] };
     };
     await expect(runRagGraph(h.deps)).rejects.toThrow();
   });

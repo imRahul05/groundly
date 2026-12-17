@@ -143,7 +143,7 @@ describe('worker second look and checked calculations (graph)', () => {
     const documents = memoryDocuments([doc]);
     const h = harness({ retrieve: () => [], overrides: { documents: documents.access } });
     h.helper.scripts.plan = () => ({
-      question: 'q', searches: [], requiredFacts: [], scope: 'each_document', wantsEveryItem: false,
+      question: 'q', searches: [], requiredFacts: [], scope: 'each_document', wantsEveryItem: false, aboutDocuments: false,
       fields: FIELDS,
     });
     return { doc, h };
@@ -221,5 +221,50 @@ describe('worker second look and checked calculations (graph)', () => {
     const text = h.answerer.requests[0]?.at(-1)?.text ?? '';
     expect(text).toContain('Contract: Master Services Agreement (Acme Ltd and Zeta Corp)');
     expect(h.answerer.systems[0]).toContain('ONE short line');
+  });
+});
+
+describe('planner scope and settling rules', () => {
+  function planned(opts: { scope: 'focused' | 'each_document'; about: boolean; every: boolean; titles: number }) {
+    const docs = Array.from({ length: opts.titles }, (_, i) => fakeDocument(`Doc ${i}`, `Cash only ${i}.`));
+    const documents = memoryDocuments(docs);
+    const h = harness({
+      retrieve: () => [],
+      overrides: { documents: documents.access, documentTitles: docs.map((d) => d.title) },
+    });
+    h.helper.scripts.plan = () => ({
+      question: 'Which documents do not mention card payments?', searches: [], requiredFacts: [],
+      scope: opts.scope, aboutDocuments: opts.about, wantsEveryItem: opts.every, fields: FIELDS,
+    });
+    h.helper.scripts.worker = () => workerOutput([notStatedRecord('liability cap')]);
+    return h;
+  }
+
+  it('reads document by document when the planner says the question is about the documents as units', async () => {
+    const r = await runRagGraph(planned({ scope: 'focused', about: true, every: true, titles: 4 }).deps);
+    expect(r.scope).toBe('each_document');
+  });
+
+  it('stays focused for 3 or fewer documents, or when it is not about documents as units', async () => {
+    expect((await runRagGraph(planned({ scope: 'focused', about: true, every: true, titles: 3 }).deps)).scope).toBe('focused');
+    expect((await runRagGraph(planned({ scope: 'focused', about: false, every: true, titles: 6 }).deps)).scope).toBe('focused');
+    expect((await runRagGraph(planned({ scope: 'each_document', about: true, every: false, titles: 2 }).deps)).scope).toBe('each_document');
+  });
+
+  it('tells the worker, in both reads, that a settling rule counts as found', async () => {
+    const h = planned({ scope: 'each_document', about: true, every: false, titles: 1 });
+    await runRagGraph(h.deps);
+    expect(h.helper.calls.worker).toBe(2);
+    // The rule is in the system prompt of every worker call, and repeated in the second look.
+    expect(h.helper.systems.worker?.[0]).toContain('payment is accepted in cash only');
+    expect(h.helper.systems.worker?.[0]).toContain('including zero, none or no');
+    expect(h.helper.prompts.worker?.[1]).toContain('settles the value without using the field');
+    expect(h.helper.prompts.worker?.[1]).toContain('including zero, none or no');
+  });
+
+  it('asks the writer for "not applicable" when the parent item is absent', async () => {
+    const h = planned({ scope: 'each_document', about: true, every: false, titles: 1 });
+    await runRagGraph(h.deps);
+    expect(h.answerer.systems[0]).toContain('not applicable');
   });
 });

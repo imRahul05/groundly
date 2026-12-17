@@ -27,7 +27,7 @@ function eachDocumentPlan() {
     searches: [],
     requiredFacts: [],
     scope: 'each_document' as const,
-    wantsEveryItem: false,
+    wantsEveryItem: false, aboutDocuments: false,
     fields: FIELDS,
   };
 }

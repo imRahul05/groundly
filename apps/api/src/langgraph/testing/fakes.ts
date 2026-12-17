@@ -70,6 +70,7 @@ export class FakeHelper implements HelperModel {
   modelId: string = HELPER_ID;
   calls: Record<string, number> = {};
   prompts: Record<string, string[]> = {};
+  systems: Record<string, string[]> = {};
   scripts: Record<string, (prompt: string, round: number) => object> = {};
   failing = new Set<string>();
 
@@ -78,6 +79,7 @@ export class FakeHelper implements HelperModel {
   ): Promise<StructuredResult<z.infer<S>>> {
     this.calls[call.name] = (this.calls[call.name] ?? 0) + 1;
     (this.prompts[call.name] ??= []).push(call.prompt);
+    (this.systems[call.name] ??= []).push(call.system);
     if (this.failing.has(call.name)) {
       throw new Error('helper down');
     }
@@ -181,7 +183,7 @@ export function harness(options: {
     searches: [],
     requiredFacts: ['the fee'],
     scope: 'focused',
-    wantsEveryItem: false,
+    wantsEveryItem: false, aboutDocuments: false,
     fields: [],
   });
   helper.scripts.assess = (prompt) => ({

@@ -9,6 +9,8 @@ import { PLAN_SYSTEM_PROMPT } from '../prompts.js';
 import { planSchema } from '../schemas.js';
 import type { Update } from '../state.js';
 
+/** More active documents than this makes "which of them" a per-document job. */
+const MIN_DOCUMENTS_FOR_UNITS = 3;
 const MAX_PRIOR_TURNS = 4;
 const MAX_PRIOR_TURN_CHARS = 400;
 const MAX_QUESTION_CHARS = 2_000;
@@ -52,7 +54,16 @@ export function planNode(deps: PlanDeps, callHelper: HelperCaller) {
     return {
       question,
       searches,
-      scope: plan?.scope === 'each_document' && fields.length > 0 ? 'each_document' : 'focused',
+      // The planner's own flag, not a regex: a question about the documents as
+      // units over a long list is answered document by document.
+      scope:
+        fields.length > 0 &&
+        (plan?.scope === 'each_document' ||
+          (plan?.aboutDocuments === true &&
+            plan.wantsEveryItem &&
+            deps.documentTitles.length > MIN_DOCUMENTS_FOR_UNITS))
+          ? 'each_document'
+          : 'focused',
       wantsEveryItem: plan?.wantsEveryItem ?? false,
       fields,
       facts: (facts.length > 0 ? facts : [question]).map(

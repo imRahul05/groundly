@@ -7,6 +7,7 @@ export const SYNTHESIS_INSTRUCTIONS = `This question covers several documents. A
 - Account for EVERY contract: answer for it, or cover those that do not matter for the question together in ONE short line that says why, not one line each.
 - If the question asks for a table, put every requested row in the table and do not repeat the same rows in a list.
 - "not stated" means the document does not say; "could not be read" means the text was unclear or could not be read. Never mix them up, and never fill either with a guess.
+- A duration or amount that cannot apply because its parent item is absent (a repayment period when there is no loan) is written "not applicable", not "not stated".
 - A linked amendment changes its own contract; it is not an extra contract. Give the base value and the amended value with its date when both exist, or say it is unclear.
 - Numbers marked "computed exactly" are correct; use them as given and do not calculate them again. A value marked "not computed" is shown as written in the document only.
 - Cite with the [n] shown beside each quote.`;

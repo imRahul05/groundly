@@ -27,6 +27,11 @@ export const planSchema = z.object({
   scope: z
     .enum(['focused', 'each_document'])
     .describe('each_document when the same facts are needed from each of several documents.'),
+  aboutDocuments: z
+    .boolean()
+    .describe(
+      'True when the question is about the user\'s documents as a set: which of them have or lack something, or each, all, every, none of, any of them.'
+    ),
   wantsEveryItem: z
     .boolean()
     .describe('A complete list or count of matching items is wanted.'),
