@@ -5,14 +5,15 @@ import {
   getMaxOutputTokens,
   type TraceStep,
 } from '@groundly/shared';
-import { searchHybridQueries } from '../services/rag.js';
+import { retrieveGroundedContext } from '../services/rag.js';
 import type { ResolvedLanguageModel } from '../services/providers.js';
 import { loadSearchOutline } from '../services/search-outline.js';
 import { resolveProviderKey, type SessionKeyOverrides } from '../services/vault.js';
 import type { ConversationHistory } from '../services/chat-history.js';
 import { UserFacingError } from '../lib/errors.js';
 import { GRAPH_TIMEOUT_MS } from './config.js';
-import { runRagGraph, type RagGraphResult } from './graph.js';
+import { createDocumentAccess } from './documents.js';
+import { runRagGraph, type RagGraphDeps, type RagGraphResult } from './graph.js';
 import type { UsageLedger } from './ledger.js';
 import {
   HELPER_SETTINGS,
@@ -35,7 +36,12 @@ export interface LangGraphTurnParams {
   helperModel: ResolvedLanguageModel;
   /** Filled by every model call, so a failed turn can still be counted. */
   ledger: UsageLedger;
+  documentTitles: string[];
   onStep: (step: TraceStep) => void;
+  onCitations: RagGraphDeps['onCitations'];
+  onText: RagGraphDeps['onText'];
+  onReasoning: RagGraphDeps['onReasoning'];
+  reserveTokens?: RagGraphDeps['reserveTokens'];
 }
 
 /** Runs one question through the LangGraph pipeline with Google models. */
@@ -109,19 +115,41 @@ export async function runLangGraphTurn(
     question: params.question,
     history: params.history,
     outline: outline.text,
+    documentTitles: params.documentTitles,
     helper,
     answerer,
     answerThinks: answerThinkingLevel !== null,
-    search: (queries) =>
-      searchHybridQueries({
+    retrieve: async (request) => {
+      const found = await retrieveGroundedContext({
         userId,
-        queries,
+        query: request.query,
         documentIds: params.documentIds,
         sessionOverrides: params.sessionKeys,
         abortSignal: signal,
-      }),
+        plan: Promise.resolve({
+          searches: request.searches,
+          wantsEveryItem: request.wantsEveryItem,
+        }),
+      });
+      return {
+        citations: found.citations,
+        shouldAbstain: found.shouldAbstain,
+        confidence: found.confidence,
+        activeDocumentCount: found.activeDocumentCount,
+      };
+    },
+    documents: createDocumentAccess({
+      userId,
+      documentIds: params.documentIds,
+      sessionOverrides: params.sessionKeys,
+      abortSignal: signal,
+    }),
     ledger: params.ledger,
     onStep: params.onStep,
+    onCitations: params.onCitations,
+    onText: params.onText,
+    onReasoning: params.onReasoning,
+    reserveTokens: params.reserveTokens,
     signal,
   });
 }

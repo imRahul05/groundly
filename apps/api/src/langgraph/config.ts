@@ -23,19 +23,31 @@ export const HELPER_TIMEOUT_MS = 20_000;
 export const ANSWER_TIMEOUT_MS = 120_000;
 /** The whole graph, whatever the steps do. */
 export const GRAPH_TIMEOUT_MS = 300_000;
-/**
- * Longest legal path: plan, 3 x (retrieve, grade), 2 x rewrite, 2 x (generate,
- * check) is 13 steps. A bug that loops stops here instead of running on.
- */
-export const GRAPH_RECURSION_LIMIT = 30;
+/** A bug that loops stops here. Each-document turns need one step per document. */
+export const GRAPH_RECURSION_LIMIT = 120;
 
 export const MAX_SEARCH_QUERIES = 6;
-export const MAX_RETRIES = 2;
-export const MAX_REGENERATIONS = 1;
-/** Passages sent to the grader; the rest of a large merge is dropped by rank. */
-export const MAX_GRADED_PASSAGES = 40;
-export const MAX_GRADED_PASSAGE_CHARS = 4_500;
-export const MAX_CHECKED_PASSAGE_CHARS = 4_500;
-/** Same ceiling as the native pipeline's passage budget. */
+/** Extra rounds of searching for facts the evidence does not yet hold. */
+export const MAX_SEARCH_ROUNDS = 2;
+/** Required facts the assessor may grow the plan's list to. */
+export const MAX_REQUIRED_FACTS = 12;
+/** An empty or failed answer is written again once; a shown answer never is. */
+export const MAX_EMPTY_RETRIES = 1;
+export const MAX_ASSESSED_PASSAGES = 40;
+export const MAX_ASSESSED_PASSAGE_CHARS = 4_500;
+/** Same ceilings as the native pipeline's passage budget. */
 export const ANSWER_CONTEXT_MAX_TOKENS = 9_000;
-export const HELPER_MAX_OUTPUT_TOKENS = 1_200;
+export const ANSWER_CONTEXT_MAX_TOKENS_EVERY_ITEM = 11_000;
+export const HELPER_MAX_OUTPUT_TOKENS = 2_000;
+export const MAX_CHECKED_PASSAGE_CHARS = 4_500;
+
+/** Each-document questions: limits for one chat turn. */
+export const MAX_CHAT_DOCUMENTS = 25;
+export const MAX_FIELDS = 6;
+/** A document up to this size is read whole by its worker. */
+export const WHOLE_DOCUMENT_MAX_TOKENS = 6_000;
+export const WORKER_CONCURRENCY = 4;
+export const WORKER_PASSAGES_PER_FIELD = 4;
+export const WORKER_MAX_OUTPUT_TOKENS = 4_000;
+export const WORKER_TIMEOUT_MS = 60_000;
+export const WORKER_ATTEMPTS = 2;

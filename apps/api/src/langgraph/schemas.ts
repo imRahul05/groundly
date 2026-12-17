@@ -1,41 +1,61 @@
 import { z } from 'zod';
+import { MAX_FIELDS } from './config.js';
 
 // Gemini's response schema supports neither .max() nor nullable unions well,
 // so list lengths are enforced in code and every field is required.
 
-export const planSchema = z.object({
-  question: z
+export const fieldSpecSchema = z.object({
+  name: z.string().describe('Short label, e.g. "notice period".'),
+  meaning: z.string().describe('What exactly to look for in a document.'),
+  unit: z
     .string()
-    .describe('The latest message rewritten to stand alone.'),
-  searches: z
+    .describe('Unit or period to report, e.g. "USD per month"; empty if none.'),
+});
+export type FieldSpec = z.infer<typeof fieldSpecSchema>;
+
+export const planSchema = z.object({
+  question: z.string().describe('The latest message rewritten to stand alone.'),
+  searches: z.array(z.string()).describe('Short document searches.'),
+  requiredFacts: z
     .array(z.string())
-    .describe('One to six short document searches.'),
+    .describe(
+      'Every separate fact needed, including base amounts, units, rates, order of steps, exceptions, effective dates and later amendments.'
+    ),
+  scope: z
+    .enum(['focused', 'each_document'])
+    .describe('each_document when the same facts are needed from each of several documents.'),
+  wantsEveryItem: z
+    .boolean()
+    .describe('A complete list or count of matching items is wanted.'),
+  fields: z
+    .array(fieldSpecSchema)
+    .describe(`For each_document only: up to ${MAX_FIELDS} fields to collect from every document; empty otherwise.`),
 });
 export type Plan = z.infer<typeof planSchema>;
 
-export const gradeSchema = z.object({
-  relevantIds: z
-    .array(z.number().int())
-    .describe('Ids of passages that help answer the question.'),
-  missingParts: z
-    .array(z.string())
-    .describe('Parts of the question that no passage has evidence for.'),
-});
-export type Grade = z.infer<typeof gradeSchema>;
+export const FACT_STATUSES = ['found', 'missing', 'conflicting'] as const;
+export type FactStatus = (typeof FACT_STATUSES)[number];
 
-export const rewriteSchema = z.object({
-  searches: z
-    .array(z.string())
-    .describe('New searches, only for the missing parts.'),
+export const assessSchema = z.object({
+  facts: z.array(
+    z.object({
+      factId: z
+        .number()
+        .int()
+        .describe('Number of the required fact; 0 for a fact you add.'),
+      fact: z.string().describe('The fact, copied, or the new fact in words.'),
+      status: z.enum(FACT_STATUSES),
+      passageIds: z
+        .array(z.number().int())
+        .describe('Ids of the passages that state it.'),
+      newSearch: z
+        .string()
+        .describe('For a missing fact: one search in the document\'s likely wording; else empty.'),
+    })
+  ),
 });
-export type Rewrite = z.infer<typeof rewriteSchema>;
+export type Assessment = z.infer<typeof assessSchema>;
 
-export const checkSchema = z.object({
-  unsupportedClaims: z
-    .array(z.string())
-    .describe('Statements in the answer that the passages do not support.'),
-  unansweredParts: z
-    .array(z.string())
-    .describe('Parts of the question the answer does not address.'),
+export const claimCheckSchema = z.object({
+  unsupported: z.array(z.number().int()),
 });
-export type Check = z.infer<typeof checkSchema>;

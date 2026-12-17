@@ -1,7 +1,12 @@
 import { estimateCostUsd } from '@groundly/shared';
 import type { ModelUsage } from './ports.js';
 
-export type CallRole = 'plan' | 'grade' | 'rewrite' | 'check' | 'generate';
+export type CallRole =
+  | 'plan'
+  | 'assess'
+  | 'worker'
+  | 'check'
+  | 'generate';
 
 export interface CallRecord {
   role: CallRole;
@@ -14,6 +19,7 @@ export interface UsageTotals {
   modelCalls: number;
   helperCalls: number;
   answerCalls: number;
+  workerCalls: number;
   /** Sum over the answer calls; a regenerated answer counts twice. */
   answer: ModelUsage;
   answerTokens: number;
@@ -83,6 +89,7 @@ export class UsageLedger {
       modelCalls: this.records.length,
       helperCalls: this.records.length - answerCalls,
       answerCalls,
+      workerCalls: this.countCalls('worker'),
       answer,
       answerTokens: totalTokens(answer),
       helperTokens,

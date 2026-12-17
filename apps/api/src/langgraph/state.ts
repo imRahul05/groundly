@@ -1,0 +1,56 @@
+import { Annotation } from '@langchain/langgraph';
+import { CONFIDENCE_LEVELS, type CitationItem, type ConfidenceLevel } from '@groundly/shared';
+import { mergeEvidence, type EvidencePassage, type FactState } from './evidence.js';
+import type { AnswerFinishReason } from './ports.js';
+import type { FieldSpec } from './schemas.js';
+
+function last<T>(initial: T) {
+  return Annotation<T>({ reducer: (_previous, next) => next, default: () => initial });
+}
+
+export type Outcome = 'answered' | 'abstained' | 'needs_job';
+
+/** Typed state shared by every node. Evidence only grows (see `mergeEvidence`). */
+export const RagState = Annotation.Root({
+  /** The latest message, rewritten to stand alone. */
+  question: last(''),
+  scope: last<'focused' | 'each_document'>('focused'),
+  wantsEveryItem: last(false),
+  facts: last<FactState[]>([]),
+  /** Searches the next retrieve step runs. */
+  searches: last<string[]>([]),
+  searched: Annotation<string[]>({
+    reducer: (previous, next) => [...previous, ...next],
+    default: () => [],
+  }),
+  evidence: Annotation<EvidencePassage[]>({
+    reducer: mergeEvidence,
+    default: () => [],
+  }),
+  newPassageCount: last(0),
+  rounds: last(0),
+  activeDocumentCount: last(0),
+  confidence: last<ConfidenceLevel>(CONFIDENCE_LEVELS.ABSTAINED),
+  /** The first search found nothing above the relevance floors. */
+  zeroEvidence: last(false),
+  retrievalMs: last(0),
+  citations: last<CitationItem[]>([]),
+  contextTokens: last(0),
+  answer: last(''),
+  reasoning: last<string | null>(null),
+  finishReason: last<AnswerFinishReason>('stop'),
+  emptyRetries: last(0),
+  flaggedClaims: last<string[]>([]),
+  outcome: last<Outcome>('abstained'),
+  stillMissing: last<string[]>([]),
+  fields: last<FieldSpec[]>([]),
+  documentCount: last(0),
+  /** Workers that had to run a second time. */
+  workerRetries: Annotation<number>({
+    reducer: (previous, next) => previous + next,
+    default: () => 0,
+  }),
+});
+
+export type State = typeof RagState.State;
+export type Update = typeof RagState.Update;

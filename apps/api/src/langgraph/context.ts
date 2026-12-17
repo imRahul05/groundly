@@ -1,0 +1,101 @@
+import type { z } from 'zod';
+import type { CitationItem, ConfidenceLevel, TraceStep } from '@groundly/shared';
+import type { ConversationHistory } from '../services/chat-history.js';
+import { HELPER_TIMEOUT_MS } from './config.js';
+import type { CallRole, UsageLedger } from './ledger.js';
+import type {
+  AnswerModel,
+  DocumentAccess,
+  HelperModel,
+  RetrievalResult,
+  RetrieveRequest,
+} from './ports.js';
+
+export interface RagGraphDeps {
+  question: string;
+  history: ConversationHistory;
+  /** Section names of the active documents, one document per line. */
+  outline: string;
+  documentTitles: string[];
+  helper: HelperModel;
+  answerer: AnswerModel;
+  /** Whether the answer model thinks, which decides the "Thinking" step. */
+  answerThinks: boolean;
+  /** The native retrieval, including its context completion. */
+  retrieve: (request: RetrieveRequest) => Promise<RetrievalResult>;
+  documents: DocumentAccess;
+  ledger: UsageLedger;
+  onStep: (step: TraceStep) => void;
+  /** Called once the passages the answer will cite are fixed. */
+  onCitations: (citations: CitationItem[], confidence: ConfidenceLevel) => void;
+  onText: (delta: string) => void;
+  onReasoning: (delta: string) => void;
+  /** Books more of the user's token budget before a large job. */
+  reserveTokens?: (tokens: number) => Promise<void>;
+  /** Client disconnect plus the overall time limit. */
+  signal: AbortSignal;
+}
+
+/** Runs one helper call; a failure returns null so the graph goes on. */
+export function createHelperCaller(deps: RagGraphDeps) {
+  return async function callHelper<S extends z.ZodType>(
+    role: CallRole,
+    schema: S,
+    system: string,
+    prompt: string,
+    timeoutMs: number = HELPER_TIMEOUT_MS
+  ): Promise<z.infer<S> | null> {
+    try {
+      const result = await deps.helper.callStructured({
+        name: role,
+        schema,
+        system,
+        prompt,
+        signal: AbortSignal.any([deps.signal, AbortSignal.timeout(timeoutMs)]),
+      });
+      deps.ledger.record(role, deps.helper.modelId, result.usage);
+      return result.data;
+    } catch (error) {
+      if (deps.signal.aborted) {
+        throw error;
+      }
+      // Helpers never block an answer. Only the error's name is logged.
+      console.warn(
+        `[langgraph] ${role} step skipped: ${error instanceof Error ? error.name : 'failed'}`
+      );
+      return null;
+    }
+  };
+}
+
+export type HelperCaller = ReturnType<typeof createHelperCaller>;
+
+export function clip(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
+}
+
+export function pluralize(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+export function cleanSearches(
+  raw: string[],
+  exclude: string[],
+  limit: number
+): string[] {
+  const seen = new Set(exclude.map((q) => q.trim().toLowerCase()));
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    const text = clip(item.replace(/\s+/g, ' ').trim(), 200);
+    const key = text.toLowerCase();
+    if (text === '' || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    cleaned.push(text);
+    if (cleaned.length === limit) {
+      break;
+    }
+  }
+  return cleaned;
+}

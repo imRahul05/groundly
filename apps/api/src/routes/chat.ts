@@ -78,7 +78,10 @@ import {
 } from '../services/demo-quota.js';
 import { runInBackground } from '../lib/background.js';
 import { env } from '../config/env.js';
-import { ANSWER_CONTEXT_MAX_TOKENS } from '../langgraph/config.js';
+import {
+  ANSWER_CONTEXT_MAX_TOKENS,
+  MAX_CHAT_DOCUMENTS,
+} from '../langgraph/config.js';
 import { UsageLedger } from '../langgraph/ledger.js';
 import { runLangGraphTurn } from '../langgraph/turn.js';
 import {
@@ -507,6 +510,16 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           }
 
           const ledger = new UsageLedger();
+          // Tokens reach the client as the model writes them. Reasoning is
+          // closed when the answer text starts.
+          let reasoningOpen = false;
+          let textOpen = false;
+          const closeReasoning = (): void => {
+            if (reasoningOpen) {
+              writer.write({ type: 'reasoning-end', id: 'reasoning' });
+              reasoningOpen = false;
+            }
+          };
           let turn: Awaited<ReturnType<typeof runLangGraphTurn>>;
           try {
             turn = await runLangGraphTurn({
@@ -519,7 +532,35 @@ chatRouter.post('/', async (req: Request, res: Response) => {
               answerModel: activeModel,
               helperModel,
               ledger,
+              documentTitles: convRecord.activeDocTitles,
               onStep: pushTrace,
+              onCitations: (items, confidence) =>
+                writer.write({
+                  type: 'data-citations',
+                  data: { items, confidence },
+                }),
+              onReasoning: (delta) => {
+                if (!reasoningOpen) {
+                  writer.write({ type: 'reasoning-start', id: 'reasoning' });
+                  reasoningOpen = true;
+                }
+                writer.write({ type: 'reasoning-delta', id: 'reasoning', delta });
+              },
+              onText: (delta) => {
+                closeReasoning();
+                if (!textOpen) {
+                  writer.write({ type: 'text-start', id: 'answer' });
+                  textOpen = true;
+                }
+                writer.write({ type: 'text-delta', id: 'answer', delta });
+              },
+              reserveTokens:
+                activeModel.keySource === 'demo'
+                  ? async (tokens) => {
+                      await reserveDemoTokens(authReq.user.userId, tokens);
+                      demoReservation += tokens;
+                    }
+                  : undefined,
             });
           } catch (error) {
             // Stopping early is never free, as with a stopped stream.
@@ -528,13 +569,37 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             }
             throw error;
           }
+          closeReasoning();
+          if (textOpen) {
+            writer.write({ type: 'text-end', id: 'answer' });
+          }
 
           const totals = ledger.totals();
           addOverhead(totals.helperTokens, totals.helperCostUsd);
           // One line per answer; counts only, never question or document text.
           console.info(
-            `[langgraph] outcome=${turn.outcome} modelCalls=${totals.modelCalls} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} searches=${turn.searchCount} retries=${turn.retries} regenerations=${turn.regenerations} answerTokens=${totals.answerTokens} helperTokens=${totals.helperTokens}`
+            `[langgraph] outcome=${turn.outcome} scope=${turn.scope} modelCalls=${totals.modelCalls} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} searches=${turn.searchCount} rounds=${turn.rounds} documents=${turn.documentCount} workers=${totals.workerCalls} workerRetries=${turn.workerRetries} answerTokens=${totals.answerTokens} helperTokens=${totals.helperTokens}`
           );
+
+          if (turn.outcome === 'needs_job') {
+            pushTrace({
+              id: 'abstain',
+              label: 'Too many documents for one chat turn',
+              detail: `This question covers ${turn.documentCount} documents. Start a background job instead.`,
+              status: 'abstained',
+              durationMs: 0,
+            });
+            writer.write({
+              type: 'data-citations',
+              data: { items: [], confidence: CONFIDENCE_LEVELS.ABSTAINED },
+            });
+            await replyDirectly({
+              text: `This question needs the same facts from ${turn.documentCount} documents, which is too many for one chat message (the limit is ${MAX_CHAT_DOCUMENTS}). Start a background job for it, or limit the question to fewer documents.`,
+              confidence: CONFIDENCE_LEVELS.ABSTAINED,
+              modelId: requestedSettings.requestedModelId,
+            });
+            return;
+          }
 
           if (turn.outcome === 'abstained') {
             pushTrace({
@@ -557,24 +622,6 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             return;
           }
 
-          // The answer is sent whole, not word by word: the check may still
-          // ask for one rewrite, and a streamed draft could not be taken back.
-          writer.write({
-            type: 'data-citations',
-            data: { items: turn.citations, confidence: turn.confidence },
-          });
-          if (turn.reasoning) {
-            writer.write({ type: 'reasoning-start', id: 'reasoning' });
-            writer.write({
-              type: 'reasoning-delta',
-              id: 'reasoning',
-              delta: turn.reasoning,
-            });
-            writer.write({ type: 'reasoning-end', id: 'reasoning' });
-          }
-          if (turn.answer.length > 0) {
-            writeText('answer', turn.answer);
-          }
           const notice = getIncompleteAnswerNotice(
             turn.answer,
             turn.finishReason

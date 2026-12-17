@@ -1,6 +1,7 @@
 import './config.js';
 import {
   AIMessage,
+  AIMessageChunk,
   HumanMessage,
   SystemMessage,
   type BaseMessage,
@@ -190,12 +191,30 @@ export function createLangChainAnswerer(
         ),
       ];
       try {
-        const message = await chat.invoke(messages, { signal: call.signal });
+        // Streamed so the client sees tokens as they are written. LangChain
+        // sends usage on the last chunk; chunks are merged to read it.
+        let merged: AIMessageChunk | undefined;
+        for await (const chunk of await chat.stream(messages, {
+          signal: call.signal,
+        })) {
+          const text = chunk.text;
+          if (text.length > 0) {
+            call.onText?.(text);
+          }
+          const thought = readThoughts(chunk);
+          if (thought) {
+            call.onReasoning?.(thought);
+          }
+          merged = merged ? merged.concat(chunk) : chunk;
+        }
+        if (!merged) {
+          return { text: '', reasoning: null, finishReason: 'other', usage: NO_USAGE };
+        }
         return {
-          text: message.text,
-          reasoning: readThoughts(message),
-          finishReason: toAnswerFinishReason(message),
-          usage: toModelUsage(message),
+          text: merged.text,
+          reasoning: readThoughts(merged),
+          finishReason: toAnswerFinishReason(merged),
+          usage: toModelUsage(merged),
         };
       } catch (error) {
         if (!(error instanceof EmptyContentError)) {

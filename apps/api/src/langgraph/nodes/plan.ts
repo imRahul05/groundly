@@ -1,0 +1,57 @@
+import {
+  MAX_REQUIRED_FACTS,
+  MAX_FIELDS,
+  MAX_SEARCH_QUERIES,
+} from '../config.js';
+import { clip, cleanSearches, type HelperCaller, type RagGraphDeps } from '../context.js';
+import type { FactState } from '../evidence.js';
+import { PLAN_SYSTEM_PROMPT } from '../prompts.js';
+import { planSchema } from '../schemas.js';
+import type { Update } from '../state.js';
+
+const MAX_PRIOR_TURNS = 4;
+const MAX_PRIOR_TURN_CHARS = 400;
+const MAX_QUESTION_CHARS = 2_000;
+const MAX_TITLES_CHARS = 1_500;
+
+export function planNode(deps: RagGraphDeps, callHelper: HelperCaller) {
+  return async (): Promise<Update> => {
+    const recent = deps.history.turns
+      .slice(-MAX_PRIOR_TURNS)
+      .map(
+        (turn) =>
+          `${turn.role === 'user' ? 'User' : 'Assistant'}: ${clip(turn.text.replace(/\s+/g, ' ').trim(), MAX_PRIOR_TURN_CHARS)}`
+      )
+      .join('\n');
+    const prompt = [
+      `Documents (${deps.documentTitles.length}): ${clip(deps.documentTitles.join('; '), MAX_TITLES_CHARS) || 'none'}`,
+      deps.outline.trim().length > 0
+        ? `Sections (one document per line):\n${deps.outline.trim()}`
+        : 'Sections: not available',
+      recent ? `Recent turns:\n${recent}` : 'Recent turns: none',
+      `Latest message: ${clip(deps.question, MAX_QUESTION_CHARS)}`,
+    ].join('\n\n');
+
+    const plan = await callHelper('plan', planSchema, PLAN_SYSTEM_PROMPT, prompt);
+    // A first question already stands alone; its exact words search best.
+    const question =
+      deps.history.turns.length === 0 || !plan?.question.trim()
+        ? deps.question
+        : plan.question.trim();
+    const searches = cleanSearches(plan?.searches ?? [], [question], MAX_SEARCH_QUERIES);
+    const facts = cleanSearches(plan?.requiredFacts ?? [], [], MAX_REQUIRED_FACTS);
+    const fields = (plan?.fields ?? [])
+      .filter((f) => f.name.trim() !== '')
+      .slice(0, MAX_FIELDS);
+    return {
+      question,
+      searches,
+      scope: plan?.scope === 'each_document' && fields.length > 0 ? 'each_document' : 'focused',
+      wantsEveryItem: plan?.wantsEveryItem ?? false,
+      fields,
+      facts: (facts.length > 0 ? facts : [question]).map(
+        (fact): FactState => ({ fact, status: 'unknown', chunkIds: [], newSearch: '' })
+      ),
+    };
+  };
+}
