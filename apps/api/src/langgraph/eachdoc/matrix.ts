@@ -1,5 +1,5 @@
 import type { DocumentGroup } from './gate.js';
-import { displayName } from './names.js';
+import { makeNamer } from './names.js';
 import type { DocumentResult, FieldRecord } from './schemas.js';
 
 export const SYNTHESIS_INSTRUCTIONS = `This question covers several documents. After the passages you get a matrix with one block per contract (its amendments are inside its block), and sometimes numbers already computed in code.
@@ -9,6 +9,7 @@ export const SYNTHESIS_INSTRUCTIONS = `This question covers several documents. A
 - "not stated" means the document does not say; "could not be read" means the text was unclear or could not be read. Never mix them up, and never fill either with a guess.
 - A duration or amount that cannot apply because its parent item is absent (a repayment period when there is no loan) is written "not applicable", not "not stated".
 - A linked amendment changes its own contract; it is not an extra contract. Give the base value and the amended value with its date when both exist, or say it is unclear.
+- A list marked PARTIAL does not cover every document: work out the uncovered ones from their values, compare all of them, and only then name a highest, lowest, first, last or total.
 - Numbers marked "computed exactly" are correct; use them as given and do not calculate them again. A value marked "not computed" is shown as written in the document only.
 - Cite with the [n] shown beside each quote.`;
 
@@ -58,6 +59,7 @@ export function formatMatrix(
   unlinked: string[],
   citeOf: Map<string, number>
 ): string {
+  const displayName = makeNamer(groups.flatMap((g) => [g.base, ...g.amendments]));
   const blocks = groups.map((group) => {
     const lines = [
       `Contract: ${displayName(group.base)}${group.amendments.length > 0 ? ` (with ${group.amendments.length} amendment${group.amendments.length === 1 ? '' : 's'})` : ''}`,

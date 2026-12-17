@@ -19,7 +19,12 @@ export const workerOutputSchema = z.object({
         .describe(
           'Only when the value is a number: plain arithmetic in the requested unit using numbers written in the document, e.g. "1200 * 8 * 12" for a per-seat price times seats times months. Digits only, no words or units. Empty otherwise.'
         ),
-      isoDate: z.string().describe('When the value is a date: that date as YYYY-MM-DD; else empty.'),
+      isoDate: z.string().describe('When the value is a date the document states: that date as YYYY-MM-DD; else empty.'),
+      dateFrom: z
+        .string()
+        .describe('When the document gives a START date and a LENGTH instead of an end date: the start as YYYY-MM-DD; else empty.'),
+      addMonths: z.number().int().describe('That length in months; 0 if none.'),
+      addDays: z.number().int().describe('That length in days; 0 if none.'),
     })
   ),
   ownTitle: z.string().describe("The document's own title, as printed in it; empty if none."),

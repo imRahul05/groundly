@@ -266,6 +266,9 @@ export function foundRecord(
     effectiveDate: '',
     calculation: '',
     isoDate: '',
+    dateFrom: '',
+    addMonths: 0,
+    addDays: 0,
     ...extra,
   };
 }
@@ -281,6 +284,9 @@ export function notStatedRecord(field: string) {
     effectiveDate: '',
     calculation: '',
     isoDate: '',
+    dateFrom: '',
+    addMonths: 0,
+    addDays: 0,
   };
 }
 

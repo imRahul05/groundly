@@ -1,6 +1,6 @@
 import type { FieldSpec } from '../schemas.js';
 import type { DocumentGroup } from './gate.js';
-import { displayName } from './names.js';
+import { makeNamer } from './names.js';
 import type { DocumentResult, FieldRecord } from './schemas.js';
 
 export interface ValueLine {
@@ -31,6 +31,10 @@ export interface FieldComputation {
   dates: { name: string; date: string }[];
   /** Documents left out, with the reason. */
   excluded: string[];
+  /** Documents that state the field but have no computed value, with their text. */
+  uncovered: { name: string; value: string }[];
+  /** How many documents state the field (found or unclear). */
+  statedCount: number;
 }
 
 const round = (n: number): number => Math.round(n * 100) / 100;
@@ -60,7 +64,9 @@ function whyLeftOut(record: FieldRecord | undefined): string {
  */
 export function computeFields(fields: FieldSpec[], groups: DocumentGroup[]): FieldComputation[] {
   const out: FieldComputation[] = [];
+  const displayName = makeNamer(groups.flatMap((g) => [g.base, ...g.amendments]));
   for (const spec of fields) {
+    const uncovered: { name: string; value: string }[] = [];
     const lines: ValueLine[] = [];
     const amended: AmendedLine[] = [];
     const applied: ValueLine[] = [];
@@ -92,11 +98,15 @@ export function computeFields(fields: FieldSpec[], groups: DocumentGroup[]): Fie
         applied.push({ name, value });
       } else if (record?.status === 'found' && record.isoDate) {
         dates.push({ name, date: record.isoDate });
+      } else if (record?.status === 'found') {
+        uncovered.push({ name, value: [record.value || record.quote, record.note].filter(Boolean).join(' ') });
+      } else if (record?.status === 'unclear') {
+        uncovered.push({ name, value: 'could not be read' });
       } else {
         excluded.push(`${name}: ${whyLeftOut(record)}`);
       }
     }
-    if (lines.length === 0 && dates.length === 0) {
+    if (lines.length === 0 && dates.length === 0 && uncovered.length === 0) {
       continue;
     }
     out.push({
@@ -109,6 +119,8 @@ export function computeFields(fields: FieldSpec[], groups: DocumentGroup[]): Fie
       amendedTotal: round(applied.reduce((sum, l) => sum + l.value, 0)),
       dates: [...dates].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
       excluded,
+      uncovered,
+      statedCount: lines.length + dates.length + uncovered.length,
     });
   }
   return out;
@@ -117,11 +129,18 @@ export function computeFields(fields: FieldSpec[], groups: DocumentGroup[]): Fie
 export function formatComputations(items: FieldComputation[]): string {
   return items
     .map((c) => {
-      const lines = [`${c.field}${c.unit ? ` (${c.unit})` : ''}, computed exactly:`];
+      const partial = c.uncovered.length > 0;
+      const unit = c.unit ? ` (${c.unit})` : '';
+      const covered = c.ranking.length + c.dates.length;
+      const lines = [
+        partial
+          ? `${c.field}${unit}: PARTIAL, covers ${covered} of ${c.statedCount} documents that state it. Do NOT name a highest, lowest, first, last or a total from this list alone.`
+          : `${c.field}${unit}, computed exactly:`,
+      ];
       if (c.ranking.length > 0) {
         lines.push(
           ...c.ranking.map((l, i) => `  ${i + 1}. ${l.name}: ${l.value}`),
-          `  Total of these ${c.ranking.length}: ${c.total}`
+          ...(partial ? [] : [`  Total of these ${c.ranking.length}: ${c.total}`])
         );
       }
       if (c.amended.length > 0) {
@@ -131,11 +150,17 @@ export function formatComputations(items: FieldComputation[]): string {
             (a) => `    ${a.name}: ${a.base} -> ${a.amended}${a.from ? ` (from ${a.from})` : ''}`
           ),
           ...c.amendedRanking.map((l, i) => `    ${i + 1}. ${l.name}: ${l.value}`),
-          `    Total with amendments applied: ${c.amendedTotal}`
+          ...(partial ? [] : [`    Total with amendments applied: ${c.amendedTotal}`])
         );
       }
       if (c.dates.length > 0) {
         lines.push('  Dates, earliest first:', ...c.dates.map((d) => `    ${d.name}: ${d.date}`));
+      }
+      if (partial) {
+        lines.push(
+          `  Not covered (work each out from its value, then compare all ${c.statedCount} before naming a highest, lowest, first, last or a total):`,
+          ...c.uncovered.map((u) => `    ${u.name}: ${u.value}`)
+        );
       }
       if (c.excluded.length > 0) {
         lines.push(`  Left out: ${c.excluded.join('; ')}`);

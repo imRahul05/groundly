@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { calculateFromDocument, evaluate, numbersIn } from '../langgraph/eachdoc/calc.js';
 import { computeFields, formatComputations } from '../langgraph/eachdoc/compute.js';
 import { gateResults } from '../langgraph/eachdoc/gate.js';
-import { displayName } from '../langgraph/eachdoc/names.js';
+import { endOfTerm, datesIn } from '../langgraph/eachdoc/dates.js';
+import { displayName, makeNamer } from '../langgraph/eachdoc/names.js';
 import type { DocumentResult, FieldRecord } from '../langgraph/eachdoc/schemas.js';
 import { runRagGraph } from '../langgraph/graph.js';
 import {
@@ -70,7 +71,7 @@ describe('ranking and totals in code', () => {
     expect(c?.ranking.map((l) => l.name)).toEqual(['B', 'A']);
     expect(c?.total).toBe(3000000);
     expect(c?.excluded.join(' ')).toContain('C: not stated');
-    expect(c?.excluded.join(' ')).toContain('D: its value is not one number or date');
+    expect(c?.uncovered).toEqual([{ name: 'D', value: 'unlimited' }]);
 
     const dateGroups = ['2025-03-01', '2024-01-15'].map((isoDate, i) => ({
       base: result(`T${i}`, [record({ isoDate })]),
@@ -266,5 +267,97 @@ describe('planner scope and settling rules', () => {
     const h = planned({ scope: 'each_document', about: true, every: false, titles: 1 });
     await runRagGraph(h.deps);
     expect(h.answerer.systems[0]).toContain('not applicable');
+  });
+});
+
+describe('partial lists, term end dates and names', () => {
+  it('labels a list PARTIAL when a document states the field without a computed value', () => {
+    const groups = [
+      { base: result('A', [record({ isoDate: '2026-04-30' })]), amendments: [] },
+      { base: result('B', [record({ value: 'from 1 May 2025 for 3 years' })]), amendments: [] },
+      { base: result('C', [record({ status: 'not_stated', value: '' })]), amendments: [] },
+    ];
+    const items = computeFields(FIELDS, groups);
+    expect(items[0]?.statedCount).toBe(2);
+    const text = formatComputations(items);
+    expect(text).toContain('PARTIAL, covers 1 of 2 documents that state it');
+    expect(text).toContain('B: from 1 May 2025 for 3 years');
+    expect(text).not.toContain('computed exactly');
+    expect(text).not.toContain('Total of these');
+  });
+
+  it('says "computed exactly" only when every document that states the field is covered', () => {
+    const groups = [
+      { base: result('A', [record({ computed: 5 })]), amendments: [] },
+      { base: result('B', [record({ computed: 7 })]), amendments: [] },
+      { base: result('C', [record({ status: 'not_stated', value: '' })]), amendments: [] },
+    ];
+    const text = formatComputations(computeFields(FIELDS, groups));
+    expect(text).toContain('computed exactly');
+    expect(text).toContain('Total of these 2: 12');
+  });
+
+  it('works out the last day of a term, with month ends and leap years', () => {
+    expect(endOfTerm('2025-05-01', 12, 0)).toBe('2026-04-30');
+    expect(endOfTerm('2025-01-31', 1, 0)).toBe('2025-02-27');
+    expect(endOfTerm('2024-01-31', 1, 0)).toBe('2024-02-28');
+    expect(endOfTerm('2024-02-29', 12, 0)).toBe('2025-02-27');
+    expect(endOfTerm('2025-05-01', 0, 30)).toBe('2025-05-30');
+    expect(endOfTerm('2025-05-01', 0, 0)).toBeNull();
+  });
+
+  it('reads dates written in several ways', () => {
+    const found = datesIn('Starts on 1st May 2025, signed May 3, 2025, ends 31/12/2026 or 2027-01-15.');
+    for (const d of ['2025-05-01', '2025-05-03', '2026-12-31', '2027-01-15']) {
+      expect(found.has(d), d).toBe(true);
+    }
+  });
+
+  function termSetup(content: string, out: { dateFrom: string; addMonths: number; addDays: number }) {
+    const doc = fakeDocument('Lease', content);
+    const documents = memoryDocuments([doc]);
+    const h = harness({ retrieve: () => [], overrides: { documents: documents.access } });
+    h.helper.scripts.plan = () => ({
+      question: 'q', searches: [], requiredFacts: [], scope: 'each_document', aboutDocuments: true,
+      wantsEveryItem: false, fields: [{ name: 'end date', meaning: 'when it ends', unit: 'date', alsoCalled: [] }],
+    });
+    h.helper.scripts.worker = () =>
+      workerOutput([foundRecord('end date', 'for 12 months from 1 May 2025', out)]);
+    return h;
+  }
+
+  it('lets code compute an end date when start and length are both in the document', async () => {
+    const h = termSetup('The term is for 12 months from 1 May 2025.', { dateFrom: '2025-05-01', addMonths: 12, addDays: 0 });
+    await runRagGraph(h.deps);
+    expect(h.answerer.requests[0]?.at(-1)?.text).toContain('Lease: 2026-04-30');
+  });
+
+  it('refuses an end date whose start or length is not in the document', async () => {
+    const wrongStart = termSetup('The term is for 12 months from 1 May 2025.', { dateFrom: '2025-06-01', addMonths: 12, addDays: 0 });
+    await runRagGraph(wrongStart.deps);
+    const text = wrongStart.answerer.requests[0]?.at(-1)?.text ?? '';
+    expect(text).toContain('not computed: the start date 2025-06-01 is not in the document');
+    expect(text).toContain('PARTIAL');
+
+    const wrongLength = termSetup('The term is for 12 months from 1 May 2025.', { dateFrom: '2025-05-01', addMonths: 18, addDays: 0 });
+    await runRagGraph(wrongLength.deps);
+    expect(wrongLength.answerer.requests[0]?.at(-1)?.text).toContain('the length of 18 months is not in the document');
+  });
+
+  it('leaves a party that is in most documents out of the name', () => {
+    const doc = (file: string, other: string) =>
+      result(file, [], { ownTitle: 'Storage Agreement', parties: ['Acme Cold Stores Limited', other] });
+    const docs = [doc('a', 'Beta Ltd'), doc('b', 'Gamma Ltd'), doc('c', 'Delta Ltd'), result('d', [], { ownTitle: 'Storage Agreement', parties: ['Other Co'] })];
+    const name = makeNamer(docs);
+    expect(name(docs[0] as DocumentResult)).toBe('Storage Agreement (Beta Ltd)');
+    expect(name(docs[3] as DocumentResult)).toBe('Storage Agreement (Other Co)');
+    expect(displayName(docs[0] as DocumentResult)).toContain('Acme Cold Stores Limited');
+  });
+
+  it('tells planner and worker to keep "stated" apart from "billed"', async () => {
+    const h = termSetup('Fees apply.', { dateFrom: '', addMonths: 0, addDays: 0 });
+    await runRagGraph(h.deps);
+    expect(h.helper.systems.worker?.[0]).toContain('how it is billed or paid');
+    expect(h.helper.systems.plan?.[0]).toContain('how it is billed or paid');
   });
 });
