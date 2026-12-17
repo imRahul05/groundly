@@ -17,6 +17,13 @@ export interface RagGraphDeps {
   /** Section names of the active documents, one document per line. */
   outline: string;
   documentTitles: string[];
+  /** The conversation id: groups prompts that share a prefix when no context key exists. */
+  cacheScope: string;
+  /** A first question that plainly asks something is searched without planning. */
+  plainFirstQuestion: boolean;
+  /** Names shown in the trace. */
+  helperLabel: string;
+  answerLabel: string;
   helper: HelperModel;
   /** The user's chosen model at low reasoning, for the second look at a document. */
   looker: HelperModel;
@@ -34,6 +41,8 @@ export interface RagGraphDeps {
   onReasoning: (delta: string) => void;
   /** Books more of the user's token budget before a large job. */
   reserveTokens?: (tokens: number) => Promise<void>;
+  /** Tokens the user may still spend on the shared key; null when they are not limited. */
+  remainingTokens?: () => Promise<number | null>;
   /** Client disconnect plus the overall time limit. */
   signal: AbortSignal;
 }

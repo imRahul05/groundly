@@ -17,7 +17,7 @@ export function createProductionRuntime(): JobRuntime {
         answerModel.modelOption.provider,
         sessionKeys
       );
-      const models = await createGraphModels({ userId, sessionKeys, answerModel, helperModel });
+      const models = createGraphModels({ answerModel, helperModel });
       return { ...models, usesDemoKey: answerModel.keySource === 'demo' };
     },
     documents: ({ userId, documentIds, sessionKeys, signal }) =>

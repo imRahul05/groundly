@@ -533,6 +533,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
               helperModel,
               ledger,
               documentTitles: convRecord.activeDocTitles,
+              conversationId: convRecord.id,
               onStep: pushTrace,
               onCitations: (items, confidence) =>
                 writer.write({
@@ -581,7 +582,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
             `[langgraph] outcome=${turn.outcome} scope=${turn.scope} modelCalls=${totals.modelCalls} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} searches=${turn.searchCount} rounds=${turn.rounds} documents=${turn.documentCount} workers=${totals.workerCalls} secondLooks=${turn.secondLooks} secondLookFinds=${turn.secondLookFinds} answerTokens=${totals.answerTokens} helperTokens=${totals.helperTokens}`
           );
 
-          if (turn.outcome === 'needs_job') {
+          if (turn.outcome === 'too_many_documents') {
             pushTrace({
               id: 'abstain',
               label: 'Too many documents for one chat turn',

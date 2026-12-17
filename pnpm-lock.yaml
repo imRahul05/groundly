@@ -48,9 +48,6 @@ importers:
       '@langchain/core':
         specifier: ^1.5.5
         version: 1.5.5(@opentelemetry/api@1.9.1)
-      '@langchain/google-genai':
-        specifier: ^2.3.10
-        version: 2.3.10(@langchain/core@1.5.5(@opentelemetry/api@1.9.1))
       '@langchain/langgraph':
         specifier: ^1.8.1
         version: 1.8.1(@langchain/core@1.5.5(@opentelemetry/api@1.9.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -1232,10 +1229,6 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@google/generative-ai@0.24.1':
-    resolution: {integrity: sha512-MqO+MLfM6kjxcKoy0p1wRzG3b4ZZXtPI+z2IE26UogS2Cm/XHO+7gGRBh6gcJsOiIVoH93UwKvW4HdgiOZCy9Q==}
-    engines: {node: '>=18.0.0'}
-
   '@hcaptcha/loader@2.4.2':
     resolution: {integrity: sha512-+Pf0Vin6iJlJj5u/mq6XMgbJT1mi/Sg5LWHxxqO4YHt2YvdZgecp5V2sbC6vRaNPJUqQGk2HOu1K/i12mqs5vw==}
 
@@ -1542,12 +1535,6 @@ packages:
   '@langchain/core@1.5.5':
     resolution: {integrity: sha512-W+trmdY7t+r/l45vCoQguW51RMNb5eexZvLxsjXZPX31pXS4A5JZKZAJs/FElL4HZPik6BNUEuH9jU1iUl1Ihg==}
     engines: {node: '>=20'}
-
-  '@langchain/google-genai@2.3.10':
-    resolution: {integrity: sha512-4bDPhkZrHInf0/UJpGoCGzqaF3jEt5Zf+58vMRV/faNHV1h6rtPKTqtIH1QkSDVyWCvQ7k8/hha4puAuqC16Og==}
-    engines: {node: '>=20'}
-    peerDependencies:
-      '@langchain/core': ^1.5.5
 
   '@langchain/langgraph-checkpoint-postgres@1.2.0':
     resolution: {integrity: sha512-1VazcPbZMWYM6FXiL2VqFsA0y83k3rjnuAt5RReBjeBQXp/sYUSpFANMwSM+kauj+Bh0Oweb8XPua4w/BI4+Ow==}
@@ -7362,8 +7349,6 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@google/generative-ai@0.24.1': {}
-
   '@hcaptcha/loader@2.4.2': {}
 
   '@hcaptcha/react-hcaptcha@1.17.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
@@ -7577,11 +7562,6 @@ snapshots:
       - '@opentelemetry/sdk-trace-base'
       - openai
       - ws
-
-  '@langchain/google-genai@2.3.10(@langchain/core@1.5.5(@opentelemetry/api@1.9.1))':
-    dependencies:
-      '@google/generative-ai': 0.24.1
-      '@langchain/core': 1.5.5(@opentelemetry/api@1.9.1)
 
   '@langchain/langgraph-checkpoint-postgres@1.2.0(@langchain/core@1.5.5(@opentelemetry/api@1.9.1))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.5(@opentelemetry/api@1.9.1)))':
     dependencies:

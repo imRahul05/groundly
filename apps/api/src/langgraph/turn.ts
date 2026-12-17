@@ -1,28 +1,17 @@
 import './config.js';
-import {
-  LLM_PROVIDERS,
-  REASONING_EFFORTS,
-  getMaxOutputTokens,
-  type TraceStep,
-} from '@groundly/shared';
+import { REASONING_EFFORTS, type TraceStep } from '@groundly/shared';
 import { retrieveGroundedContext } from '../services/rag.js';
 import type { AnswerModel, HelperModel } from './ports.js';
 import type { ResolvedLanguageModel } from '../services/providers.js';
 import { loadSearchOutline } from '../services/search-outline.js';
-import { resolveProviderKey, type SessionKeyOverrides } from '../services/vault.js';
+import type { SessionKeyOverrides } from '../services/vault.js';
 import type { ConversationHistory } from '../services/chat-history.js';
-import { UserFacingError } from '../lib/errors.js';
+import { isPlainFirstQuestion } from '../services/prompt-router.js';
 import { GRAPH_TIMEOUT_MS } from './config.js';
 import { createDocumentAccess } from './documents.js';
 import { runRagGraph, type RagGraphDeps, type RagGraphResult } from './graph.js';
 import type { UsageLedger } from './ledger.js';
-import {
-  HELPER_SETTINGS,
-  createGoogleChat,
-  createLangChainAnswerer,
-  createLangChainHelper,
-  toThinkingLevel,
-} from './models.js';
+import { createAiSdkAnswerer, createAiSdkHelper } from './models.js';
 
 export interface LangGraphTurnParams {
   userId: string;
@@ -38,11 +27,13 @@ export interface LangGraphTurnParams {
   /** Filled by every model call, so a failed turn can still be counted. */
   ledger: UsageLedger;
   documentTitles: string[];
+  conversationId: string;
   onStep: (step: TraceStep) => void;
   onCitations: RagGraphDeps['onCitations'];
   onText: RagGraphDeps['onText'];
   onReasoning: RagGraphDeps['onReasoning'];
   reserveTokens?: RagGraphDeps['reserveTokens'];
+  remainingTokens?: RagGraphDeps['remainingTokens'];
 }
 
 export interface GraphModels {
@@ -53,72 +44,23 @@ export interface GraphModels {
   answerThinks: boolean;
 }
 
-/** LangChain models for the selected answer model and the cheap helper. */
-export async function createGraphModels(params: {
-  userId: string;
-  sessionKeys: SessionKeyOverrides | undefined;
+/** AI SDK models for the selected answer model and the provider's cheap helper. */
+export function createGraphModels(params: {
   answerModel: ResolvedLanguageModel;
   helperModel: ResolvedLanguageModel;
-}): Promise<GraphModels> {
-  const { answerModel, helperModel, userId } = params;
-  if (
-    answerModel.modelOption.provider !== LLM_PROVIDERS.GOOGLE ||
-    helperModel.modelOption.provider !== LLM_PROVIDERS.GOOGLE
-  ) {
-    throw new UserFacingError(
-      'The LangGraph engine only works with Google models. Pick a Gemini model or set RAG_ENGINE=native.',
-      400
-    );
-  }
-
-  // The route resolved the same key to apply the free-tier rule; LangChain
-  // needs the raw key because it cannot take an AI SDK model object. The key
-  // lives only in these model objects, never in graph state or checkpoints.
-  const key = await resolveProviderKey(userId, LLM_PROVIDERS.GOOGLE, params.sessionKeys);
-  if (!key) {
-    throw new UserFacingError(
-      'No API key configured for google. Open API Key Vault to add your key.'
-    );
-  }
-
-  const answerThinkingLevel = toThinkingLevel(answerModel.reasoning);
-  const answerer = createLangChainAnswerer(
-    createGoogleChat({
-      apiKey: key.apiKey,
-      modelId: answerModel.modelOption.id,
-      thinkingLevel: answerThinkingLevel,
-      includeThoughts: answerThinkingLevel !== null,
-      maxOutputTokens: getMaxOutputTokens(answerModel.reasoning),
-      temperature: answerModel.temperature,
-      // The AI SDK retries twice by default.
-      maxRetries: 2,
-    })
-  );
-  // "minimal" thinking, which the native helpers use, cannot be requested
-  // through LangChain, so helpers think at the lowest level it offers.
-  const helper = createLangChainHelper(
-    createGoogleChat({
-      apiKey: key.apiKey,
-      modelId: helperModel.modelOption.id,
-      thinkingLevel: toThinkingLevel(REASONING_EFFORTS.LOW),
-      includeThoughts: false,
-      temperature: undefined,
-      ...HELPER_SETTINGS,
-    })
-  );
-  // The same model and key as the answer (so the same free-tier rule),
-  // asked for structured output at low reasoning.
-  const looker = createLangChainHelper(
-    createGoogleChat({
-      apiKey: key.apiKey,
-      modelId: answerModel.modelOption.id,
-      thinkingLevel: toThinkingLevel(REASONING_EFFORTS.LOW),
-      includeThoughts: false,
-      temperature: undefined,
-      ...HELPER_SETTINGS,
-    })
-  );
-  return { answerer, helper, looker, answerThinks: answerThinkingLevel !== null };
+}): GraphModels {
+  const { answerModel, helperModel } = params;
+  return {
+    answerer: createAiSdkAnswerer(answerModel),
+    helper: createAiSdkHelper(helperModel),
+    // The same model and key as the answer (so the same free-tier rule),
+    // asked for structured output at low reasoning when it can reason.
+    looker: createAiSdkHelper(
+      answerModel,
+      answerModel.modelOption.supportsReasoning ? REASONING_EFFORTS.LOW : undefined
+    ),
+    answerThinks: answerModel.reasoning !== REASONING_EFFORTS.OFF,
+  };
 }
 
 /** Runs one question through the LangGraph pipeline with Google models. */
@@ -126,7 +68,7 @@ export async function runLangGraphTurn(
   params: LangGraphTurnParams
 ): Promise<RagGraphResult> {
   const { userId } = params;
-  const models = await createGraphModels(params);
+  const models = createGraphModels(params);
 
   const outline = await loadSearchOutline({
     userId,
@@ -150,25 +92,19 @@ export async function runLangGraphTurn(
     looker: models.looker,
     answerer: models.answerer,
     answerThinks: models.answerThinks,
-    retrieve: async (request) => {
-      const found = await retrieveGroundedContext({
+    cacheScope: params.conversationId,
+    plainFirstQuestion: params.history.turns.length === 0 && outline.isSmall && isPlainFirstQuestion(params.question),
+    helperLabel: params.helperModel.modelOption.label,
+    answerLabel: params.answerModel.modelOption.label,
+    retrieve: (request) =>
+      retrieveGroundedContext({
         userId,
         query: request.query,
         documentIds: params.documentIds,
         sessionOverrides: params.sessionKeys,
         abortSignal: signal,
-        plan: Promise.resolve({
-          searches: request.searches,
-          wantsEveryItem: request.wantsEveryItem,
-        }),
-      });
-      return {
-        citations: found.citations,
-        shouldAbstain: found.shouldAbstain,
-        confidence: found.confidence,
-        activeDocumentCount: found.activeDocumentCount,
-      };
-    },
+        plan: request.plan,
+      }),
     documents: createDocumentAccess({
       userId,
       documentIds: params.documentIds,
@@ -181,6 +117,7 @@ export async function runLangGraphTurn(
     onText: params.onText,
     onReasoning: params.onReasoning,
     reserveTokens: params.reserveTokens,
+    remainingTokens: params.remainingTokens,
     signal,
   });
 }

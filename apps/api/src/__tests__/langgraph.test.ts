@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { REASONING_EFFORTS, estimateCostUsd } from '@groundly/shared';
+import { CONFIDENCE_LEVELS, estimateCostUsd } from '@groundly/shared';
 import { runRagGraph } from '../langgraph/graph.js';
 import { fitEvidenceToBudget, mergeEvidence, toEvidence, type FactState } from '../langgraph/evidence.js';
 import { UsageLedger } from '../langgraph/ledger.js';
-import { toThinkingLevel } from '../langgraph/models.js';
 import {
   ANSWER_ID,
   ANSWER_USAGE,
@@ -33,7 +32,7 @@ describe('focused questions', () => {
   it('keeps a clause that sets the order of steps even if no fact cites it', async () => {
     const base = passage(BASE);
     const order = passage(ORDER);
-    const h = harness({ retrieve: () => [base, order] });
+    const h = harness({ confidence: CONFIDENCE_LEVELS.MEDIUM, retrieve: () => [base, order] });
     // The assessor names only the base passage, as the old grader once did.
     h.helper.scripts.assess = () => factsFor(['the fee', [1]]);
 
@@ -48,6 +47,7 @@ describe('focused questions', () => {
     const rate = passage('The rate is 5 percent of the base.');
     const base = passage(BASE);
     const h = harness({
+      confidence: CONFIDENCE_LEVELS.MEDIUM,
       retrieve: (query) => (query === 'base monthly fee amount' ? [base] : [rate]),
     });
     h.helper.scripts.plan = () => ({
@@ -79,7 +79,7 @@ describe('focused questions', () => {
   });
 
   it('adds a fact the plan forgot and searches for it', async () => {
-    const h = harness({ retrieve: (q, n) => [passage(`text ${q} ${n}`)] });
+    const h = harness({ confidence: CONFIDENCE_LEVELS.MEDIUM, retrieve: (q, n) => [passage(`text ${q} ${n}`)] });
     h.helper.scripts.assess = (_p, round) =>
       round === 1
         ? {
@@ -96,7 +96,7 @@ describe('focused questions', () => {
   });
 
   it('stops after 2 search rounds and tells the answer what is still missing', async () => {
-    const h = harness({ retrieve: (q, n) => [passage(`new passage ${n} for ${q}`)] });
+    const h = harness({ confidence: CONFIDENCE_LEVELS.MEDIUM, retrieve: (q, n) => [passage(`new passage ${n} for ${q}`)] });
     h.helper.scripts.assess = (_p, round) => ({
       facts: [
         { factId: 1, fact: 'the fee', status: 'found', passageIds: [1], newSearch: '' },
@@ -126,7 +126,7 @@ describe('focused questions', () => {
 
   it('stops early when a round adds no new passage', async () => {
     const only = passage(BASE);
-    const h = harness({ retrieve: () => [only] });
+    const h = harness({ confidence: CONFIDENCE_LEVELS.MEDIUM, retrieve: () => [only] });
     h.helper.scripts.assess = () => ({
       facts: [
         { factId: 1, fact: 'the fee', status: 'missing', passageIds: [], newSearch: 'fee again' },
@@ -151,7 +151,7 @@ describe('focused questions', () => {
   });
 
   it('still answers, saying what was not found, when passages exist but no fact is found', async () => {
-    const h = harness({ retrieve: () => [passage('Unrelated text.')] });
+    const h = harness({ confidence: CONFIDENCE_LEVELS.MEDIUM, retrieve: () => [passage('Unrelated text.')] });
     h.helper.scripts.assess = () => ({
       facts: [{ factId: 1, fact: 'the fee', status: 'missing', passageIds: [], newSearch: '' }],
     });
@@ -205,7 +205,7 @@ describe('focused questions', () => {
     });
     h.helper.scripts.plan = () => {
       controller.abort();
-      return { question: 'q', searches: [], requiredFacts: [], scope: 'focused', wantsEveryItem: false, aboutDocuments: false, fields: [] };
+      return { action: 'retrieve', reply: '', question: 'q', searches: [], requiredFacts: [], scope: 'focused', wantsEveryItem: false, aboutDocuments: false, fields: [] };
     };
     await expect(runRagGraph(h.deps)).rejects.toThrow();
   });
@@ -286,10 +286,5 @@ describe('usage and model settings', () => {
     const ledger = new UsageLedger();
     ledger.record('plan', 'not-a-model', HELPER_USAGE);
     expect(ledger.totals().helperCostUsd).toBeNull();
-  });
-
-  it('maps reasoning levels to the levels LangChain offers', () => {
-    expect(toThinkingLevel(REASONING_EFFORTS.OFF)).toBeNull();
-    expect(toThinkingLevel(REASONING_EFFORTS.MAX)).toBe('HIGH');
   });
 });

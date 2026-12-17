@@ -1,18 +1,15 @@
-import './config.js';
 import {
-  AIMessage,
-  AIMessageChunk,
-  HumanMessage,
-  SystemMessage,
-  type BaseMessage,
-} from '@langchain/core/messages';
-import {
-  ChatGoogleGenerativeAI,
-  EmptyContentError,
-  type GoogleGenerativeAIChatInput,
-} from '@langchain/google-genai';
-import { z } from 'zod';
-import { REASONING_EFFORTS, type ReasoningEffort } from '@groundly/shared';
+  NoObjectGeneratedError,
+  Output,
+  generateText,
+  streamText,
+  type FinishReason,
+  type LanguageModelUsage,
+} from 'ai';
+import type { z } from 'zod';
+import { getMaxOutputTokens } from '@groundly/shared';
+import { getHelperReasoning, type HelperReasoning, type ResolvedLanguageModel } from '../services/providers.js';
+import { withPromptCacheKey } from '../services/prompt-builder.js';
 import { HELPER_MAX_OUTPUT_TOKENS } from './config.js';
 import {
   NO_USAGE,
@@ -25,221 +22,123 @@ import {
   type StructuredResult,
 } from './ports.js';
 
-type ThinkingConfig = NonNullable<GoogleGenerativeAIChatInput['thinkingConfig']>;
-type ThinkingLevel = NonNullable<ThinkingConfig['thinkingLevel']>;
+/** Give up when a model has produced nothing, or stalls, for this long. */
+const FIRST_CHUNK_TIMEOUT_MS = 120_000;
+const STALLED_STREAM_TIMEOUT_MS = 60_000;
 
-/**
- * LangChain's Gemini client only knows LOW, MEDIUM and HIGH. The native
- * pipeline can also ask for "max" on some models and "minimal" on helper
- * calls; both are approximated by the nearest level.
- */
-export function toThinkingLevel(effort: ReasoningEffort): ThinkingLevel | null {
-  switch (effort) {
-    case REASONING_EFFORTS.OFF:
-      return null;
-    case REASONING_EFFORTS.LOW:
-      return 'LOW';
-    case REASONING_EFFORTS.MEDIUM:
-      return 'MEDIUM';
-    case REASONING_EFFORTS.HIGH:
-    case REASONING_EFFORTS.MAX:
-      return 'HIGH';
-  }
-}
-
-export interface GoogleChatSettings {
-  apiKey: string;
-  modelId: string;
-  thinkingLevel: ThinkingLevel | null;
-  includeThoughts: boolean;
-  maxOutputTokens: number;
-  temperature: number | undefined;
-  maxRetries: number;
-}
-
-export function createGoogleChat(
-  settings: GoogleChatSettings
-): ChatGoogleGenerativeAI {
-  return new ChatGoogleGenerativeAI({
-    model: settings.modelId,
-    apiKey: settings.apiKey,
-    maxOutputTokens: settings.maxOutputTokens,
-    maxRetries: settings.maxRetries,
-    ...(settings.temperature !== undefined
-      ? { temperature: settings.temperature }
-      : {}),
-    ...(settings.thinkingLevel
-      ? {
-          thinkingConfig: {
-            thinkingLevel: settings.thinkingLevel,
-            includeThoughts: settings.includeThoughts,
-          },
-        }
-      : {}),
-  });
-}
-
-/**
- * LangChain reports `output_tokens` without thinking tokens, but
- * `total_tokens` includes them. The native pipeline counts thinking inside the
- * output, so it is recovered as total minus input.
- */
-export function toModelUsage(message: BaseMessage): ModelUsage {
-  if (!AIMessage.isInstance(message) || !message.usage_metadata) {
+/** The AI SDK's usage, in the units the native pipeline reports. */
+export function toModelUsage(usage: LanguageModelUsage | undefined): ModelUsage {
+  if (!usage) {
     return NO_USAGE;
   }
-  const meta = message.usage_metadata;
-  const inputTokens = meta.input_tokens;
-  const visibleOutput = meta.output_tokens;
-  const outputTokens = Math.max(visibleOutput, meta.total_tokens - inputTokens);
   return {
-    inputTokens,
-    outputTokens,
-    reasoningTokens: outputTokens - visibleOutput,
-    cachedInputTokens: meta.input_token_details?.cache_read ?? 0,
+    inputTokens: usage.inputTokens ?? 0,
+    outputTokens: usage.outputTokens ?? 0,
+    reasoningTokens: usage.outputTokenDetails?.reasoningTokens ?? 0,
+    cachedInputTokens: usage.inputTokenDetails?.cacheReadTokens ?? 0,
+    cacheWriteTokens: usage.inputTokenDetails?.cacheWriteTokens ?? 0,
+    // Some providers report no usage; the total is kept so it is never undercounted.
+    totalTokens: usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
   };
 }
 
-const finishReasonSchema = z.enum([
-  'stop',
-  'length',
-  'content_filter',
-  'refusal',
-  'tool_call',
-  'error',
-  'other',
-]);
-
-function toAnswerFinishReason(message: BaseMessage): AnswerFinishReason {
-  const parsed = z
-    .object({ normalized_finish_reason: finishReasonSchema })
-    .safeParse(message.response_metadata);
-  if (!parsed.success) {
-    return 'stop';
-  }
-  switch (parsed.data.normalized_finish_reason) {
+export function toAnswerFinishReason(reason: FinishReason): AnswerFinishReason {
+  switch (reason) {
     case 'stop':
       return 'stop';
     case 'length':
       return 'length';
-    case 'content_filter':
-    case 'refusal':
+    case 'content-filter':
       return 'content-filter';
     default:
       return 'other';
   }
 }
 
-/** Thought summaries arrive as `thinking` blocks next to the text blocks. */
-function readThoughts(message: BaseMessage): string | null {
-  if (typeof message.content === 'string') {
-    return null;
-  }
-  const thoughts = message.content.flatMap((block) =>
-    block.type === 'thinking' && typeof block.thinking === 'string'
-      ? [block.thinking]
-      : []
-  );
-  return thoughts.length > 0 ? thoughts.join('\n\n') : null;
-}
-
-export function createLangChainHelper(chat: ChatGoogleGenerativeAI): HelperModel {
+/**
+ * Structured output from the provider's cheapest model, through the AI SDK:
+ * the same call, reasoning level and "no retries" the native helpers use.
+ */
+export function createAiSdkHelper(
+  resolved: ResolvedLanguageModel,
+  reasoning: HelperReasoning = getHelperReasoning(resolved.modelOption.provider)
+): HelperModel {
   return {
-    modelId: chat.model,
+    modelId: resolved.modelOption.id,
     async callStructured<S extends z.ZodType>(
       call: StructuredCall<S>
     ): Promise<StructuredResult<z.infer<S>>> {
-      const structured = chat.withStructuredOutput(call.schema, {
-        name: call.name,
-        includeRaw: true,
-      });
-      const output = await structured.invoke(
-        [new SystemMessage(call.system), new HumanMessage(call.prompt)],
-        { signal: call.signal, runName: `groundly-${call.name}` }
-      );
-      // LangChain parsed it once; the schema is applied again so the type is
-      // proven here and not assumed.
-      const checked = call.schema.safeParse(output.parsed);
-      return {
-        data: checked.success ? checked.data : null,
-        usage: toModelUsage(output.raw),
-      };
-    },
-  };
-}
-
-const CONTENT_FILTER_FINISH_REASONS = new Set([
-  'SAFETY',
-  'BLOCKLIST',
-  'PROHIBITED_CONTENT',
-  'RECITATION',
-  'SPII',
-]);
-
-export function createLangChainAnswerer(
-  chat: ChatGoogleGenerativeAI
-): AnswerModel {
-  return {
-    modelId: chat.model,
-    async generate(call): Promise<AnswerResult> {
-      const messages = [
-        new SystemMessage(call.system),
-        ...call.turns.map((turn) =>
-          turn.role === 'user'
-            ? new HumanMessage(turn.text)
-            : new AIMessage(turn.text)
-        ),
-      ];
       try {
-        // Streamed so the client sees tokens as they are written. LangChain
-        // sends usage on the last chunk; chunks are merged to read it.
-        let merged: AIMessageChunk | undefined;
-        for await (const chunk of await chat.stream(messages, {
-          signal: call.signal,
-        })) {
-          const text = chunk.text;
-          if (text.length > 0) {
-            call.onText?.(text);
-          }
-          const thought = readThoughts(chunk);
-          if (thought) {
-            call.onReasoning?.(thought);
-          }
-          merged = merged ? merged.concat(chunk) : chunk;
-        }
-        if (!merged) {
-          return { text: '', reasoning: null, finishReason: 'other', usage: NO_USAGE };
-        }
-        return {
-          text: merged.text,
-          reasoning: readThoughts(merged),
-          finishReason: toAnswerFinishReason(merged),
-          usage: toModelUsage(merged),
-        };
+        const response = await generateText({
+          model: resolved.model,
+          system: call.system,
+          prompt: call.prompt,
+          output: Output.object({ schema: call.schema, name: call.name }),
+          reasoning,
+          maxOutputTokens: HELPER_MAX_OUTPUT_TOKENS,
+          maxRetries: 0,
+          abortSignal: call.signal,
+        });
+        // Checked against the schema once more, so the type holds for every provider.
+        return { data: call.schema.parse(response.output), usage: toModelUsage(response.usage) };
       } catch (error) {
-        if (!(error instanceof EmptyContentError)) {
-          throw error;
+        if (NoObjectGeneratedError.isInstance(error)) {
+          // The model answered, but not in the schema; its tokens were spent.
+          return { data: null, usage: toModelUsage(error.usage) };
         }
-        // Thinking used the whole output budget, or the provider blocked the
-        // answer. LangChain throws here and drops the usage metadata, so
-        // those tokens cannot be counted.
-        const reason = error.finishReason?.toUpperCase() ?? '';
-        return {
-          text: '',
-          reasoning: null,
-          finishReason: reason.includes('MAX_TOKENS')
-            ? 'length'
-            : CONTENT_FILTER_FINISH_REASONS.has(reason) || error.blockReason
-              ? 'content-filter'
-              : 'other',
-          usage: NO_USAGE,
-        };
+        throw error;
       }
     },
   };
 }
 
-export const HELPER_SETTINGS = {
-  maxOutputTokens: HELPER_MAX_OUTPUT_TOKENS,
-  maxRetries: 0,
-} as const;
+/**
+ * The selected model writes the answer. Prompt order, cache markers, the
+ * OpenAI cache key, reasoning level, temperature and timeouts are the native
+ * path's; this only turns the stream into callbacks and a result.
+ */
+export function createAiSdkAnswerer(resolved: ResolvedLanguageModel): AnswerModel {
+  return {
+    modelId: resolved.modelOption.id,
+    async generate(call): Promise<AnswerResult> {
+      const providerOptions = withPromptCacheKey(
+        resolved.modelOption.provider,
+        resolved.providerOptions,
+        call.cacheScope
+      );
+      const result = streamText({
+        model: resolved.model,
+        system: call.system,
+        messages: call.messages,
+        maxOutputTokens: getMaxOutputTokens(resolved.reasoning),
+        timeout: {
+          firstChunkMs: FIRST_CHUNK_TIMEOUT_MS,
+          chunkMs: STALLED_STREAM_TIMEOUT_MS,
+        },
+        reasoning: resolved.reasoning,
+        abortSignal: call.signal,
+        ...(resolved.temperature !== undefined ? { temperature: resolved.temperature } : {}),
+        ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
+      });
+      let text = '';
+      let reasoning = '';
+      for await (const part of result.fullStream) {
+        if (part.type === 'text-delta') {
+          text += part.text;
+          call.onText?.(part.text);
+        } else if (part.type === 'reasoning-delta') {
+          reasoning += part.text;
+          call.onReasoning?.(part.text);
+        } else if (part.type === 'error') {
+          throw part.error;
+        }
+      }
+      return {
+        text,
+        reasoning: reasoning.length > 0 ? reasoning : null,
+        finishReason: toAnswerFinishReason(await result.finishReason),
+        usage: toModelUsage(await result.usage),
+      };
+    },
+  };
+}

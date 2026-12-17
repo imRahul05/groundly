@@ -1,4 +1,6 @@
 import type { CitationItem, ConfidenceLevel } from '@groundly/shared';
+import type { ModelMessage } from 'ai';
+import type { SearchPlan } from '../services/rag.js';
 import type { z } from 'zod';
 
 /** What one model call cost, in the units `TokenUsageMetrics` uses. */
@@ -10,6 +12,10 @@ export interface ModelUsage {
   reasoningTokens: number;
   /** Part of `inputTokens` served from the provider's cache. */
   cachedInputTokens: number;
+  /** Part of `inputTokens` written to the provider's cache, when reported. */
+  cacheWriteTokens?: number;
+  /** What the provider billed in all; falls back to input plus output. */
+  totalTokens?: number;
 }
 
 export const NO_USAGE: ModelUsage = {
@@ -42,11 +48,6 @@ export interface HelperModel {
   ): Promise<StructuredResult<z.infer<S>>>;
 }
 
-export interface PromptTurn {
-  role: 'user' | 'assistant';
-  text: string;
-}
-
 export type AnswerFinishReason = 'stop' | 'length' | 'content-filter' | 'other';
 
 export interface AnswerResult {
@@ -62,7 +63,9 @@ export interface AnswerModel {
   /** Tokens go to `onText` as they arrive; the result holds the whole answer. */
   generate(call: {
     system: string;
-    turns: PromptTurn[];
+    messages: ModelMessage[];
+    /** Groups prompts that share a prefix; keeps them on one OpenAI cache. */
+    cacheScope: string;
     signal: AbortSignal;
     onText?: (delta: string) => void;
     onReasoning?: (delta: string) => void;
@@ -75,12 +78,22 @@ export interface RetrievalResult {
   shouldAbstain: boolean;
   confidence: ConfidenceLevel;
   activeDocumentCount: number;
+  /** The native context block; the answer uses it as is for a whole document set. */
+  contextBlock: string;
+  contextChunkTokens: number;
+  /** The whole document set was small enough to send, so providers can cache it. */
+  isFullContext: boolean;
+  contextKey: string | null;
+  wasReranked: boolean;
+  searchCount: number;
+  /** Planned searches that found nothing above the relevance floors. */
+  emptyExtraSearches: number;
 }
 
 export interface RetrieveRequest {
   query: string;
-  searches: string[];
-  wantsEveryItem: boolean;
+  /** Resolves when the planner is done; the question is searched without waiting. */
+  plan: Promise<SearchPlan>;
 }
 
 export interface DocumentInfo {

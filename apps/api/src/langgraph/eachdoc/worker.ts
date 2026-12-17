@@ -99,7 +99,7 @@ export function verifyRecords(
     const explicit = /^\d{4}-\d{2}-\d{2}$/.test(raw.isoDate.trim()) ? raw.isoDate.trim() : '';
     const term =
       found && !explicit && raw.dateFrom.trim() !== ''
-        ? verifiedEnd(raw.dateFrom.trim(), raw.addMonths, raw.addDays, allText)
+        ? verifiedEnd(raw.dateFrom.trim(), Math.round(raw.addMonths), Math.round(raw.addDays), allText)
         : null;
     const calc =
       found && raw.calculation.trim() !== ''

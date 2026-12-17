@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import { CONFIDENCE_LEVELS } from '@groundly/shared';
+import { runRagGraph } from '../langgraph/graph.js';
+import { DEGRADED_NOTICE } from '../langgraph/prompts.js';
+import {
+  fakeDocument,
+  foundRecord,
+  harness,
+  memoryDocuments,
+  passage,
+  workerOutput,
+} from '../langgraph/testing/fakes.js';
+
+const BASE = 'The monthly fee is $100.';
+const FIELDS = [
+  { name: 'monthly fee', meaning: 'the recurring fee', unit: 'USD per month', alsoCalled: [] },
+];
+const eachDocumentPlan = () => ({
+  action: 'retrieve' as const,
+  reply: '',
+  question: 'Compare the fee of every contract',
+  searches: [],
+  requiredFacts: [],
+  scope: 'each_document' as const,
+  wantsEveryItem: false,
+  aboutDocuments: false,
+  fields: FIELDS,
+});
+
+describe('cheap path for normal questions', () => {
+  it('uses one plan call, one answer and no assessment when nothing shows a gap', async () => {
+    const h = harness({ retrieve: () => [passage(BASE)] });
+    const result = await runRagGraph(h.deps);
+    expect(result.outcome).toBe('answered');
+    expect(h.helper.calls.plan).toBe(1);
+    expect(h.helper.calls.assess).toBeUndefined();
+    expect(h.answerer.requests).toHaveLength(1);
+  });
+
+  it('does not wait for the plan to start the first search', async () => {
+    const order: string[] = [];
+    const h = harness({ retrieve: () => [passage(BASE)] });
+    const original = h.deps.retrieve;
+    h.deps.retrieve = async (request) => {
+      order.push('retrieve-started');
+      return original(request);
+    };
+    h.helper.scripts.plan = () => {
+      order.push('plan-ran');
+      return {
+        action: 'retrieve',
+        reply: '',
+        question: 'q',
+        searches: ['extra search'],
+        requiredFacts: [],
+        scope: 'focused',
+        wantsEveryItem: false,
+        aboutDocuments: false,
+        fields: [],
+      };
+    };
+    await runRagGraph(h.deps);
+    expect(order[0]).toBe('retrieve-started');
+    expect(h.planned[0]).toEqual(['extra search']);
+  });
+
+  it.each([
+    ['low retrieval confidence', { confidence: CONFIDENCE_LEVELS.MEDIUM }],
+    ['a planned search that found nothing', { emptyExtraSearches: 1 }],
+  ])('runs the assessment on %s', async (_name, gap) => {
+    const h = harness({ retrieve: () => [passage(BASE)], ...gap });
+    await runRagGraph(h.deps);
+    expect(h.helper.calls.assess).toBe(1);
+  });
+
+  it('sends a whole small document set exactly as retrieval built it', async () => {
+    const h = harness({ retrieve: () => [passage(BASE)] });
+    const original = h.deps.retrieve;
+    h.deps.retrieve = async (request) => ({
+      ...(await original(request)),
+      isFullContext: true,
+      contextKey: 'set-1',
+      contextBlock: '<untrusted_document_chunk citation="1" nonce="abc">whole</untrusted_document_chunk>',
+    });
+    await runRagGraph(h.deps);
+    expect(h.answerer.cacheScopes[0]).toBe('set-1');
+    expect(h.answerer.requests[0]?.at(-1)?.text).toContain('nonce="abc">whole');
+  });
+});
+
+describe('messages that need no search', () => {
+  it('answers a greeting from the plan without searching or answering', async () => {
+    const h = harness({ retrieve: () => [passage(BASE)] });
+    h.helper.scripts.plan = () => ({
+      action: 'greeting',
+      reply: 'Hello! Ask me about your documents.',
+      question: 'hi',
+      searches: [],
+      requiredFacts: [],
+      scope: 'focused',
+      wantsEveryItem: false,
+      aboutDocuments: false,
+      fields: [],
+    });
+    const result = await runRagGraph(h.deps);
+    expect(result.outcome).toBe('greeting');
+    expect(result.reply).toBe('Hello! Ask me about your documents.');
+    expect(h.answerer.requests).toHaveLength(0);
+    expect(h.steps.some((s) => s.id === 'route')).toBe(true);
+  });
+
+  it('declines an abusive message', async () => {
+    const h = harness({ retrieve: () => [] });
+    h.helper.scripts.plan = () => ({
+      action: 'refuse',
+      reply: 'I cannot help with that.',
+      question: 'x',
+      searches: [],
+      requiredFacts: [],
+      scope: 'focused',
+      wantsEveryItem: false,
+      aboutDocuments: false,
+      fields: [],
+    });
+    const result = await runRagGraph(h.deps);
+    expect(result.outcome).toBe('refused');
+    expect(h.steps.find((s) => s.id === 'route')?.status).toBe('abstained');
+  });
+
+  it('skips the plan for a plain first question', async () => {
+    const h = harness({ retrieve: () => [passage(BASE)], overrides: { plainFirstQuestion: true } });
+    await runRagGraph(h.deps);
+    expect(h.helper.calls.plan).toBeUndefined();
+    expect(h.queries).toEqual(['What is the fee?']);
+  });
+});
+
+describe('free allowance', () => {
+  const docs = [fakeDocument('A', 'Fee is $1.', 10_000), fakeDocument('B', 'Fee is $2.', 10_000)];
+
+  it('falls back to the best passages, with one plain sentence, when reading everything does not fit', async () => {
+    const documents = memoryDocuments(docs);
+    const h = harness({
+      retrieve: () => [passage(BASE)],
+      overrides: { documents: documents.access, remainingTokens: async () => 1_000 },
+    });
+    h.helper.scripts.plan = eachDocumentPlan;
+    const result = await runRagGraph(h.deps);
+    expect(result.outcome).toBe('answered');
+    expect(result.degraded).toBe(true);
+    expect(h.helper.calls.worker).toBeUndefined();
+    expect(result.answer.endsWith(DEGRADED_NOTICE)).toBe(true);
+    expect(h.events.filter((e) => e === 'text').length).toBeGreaterThan(1);
+  });
+
+  it('reads every document when the allowance covers it, or when the user has their own key', async () => {
+    for (const remaining of [10_000_000, null]) {
+      const documents = memoryDocuments(docs);
+      const h = harness({
+        retrieve: () => [],
+        overrides: { documents: documents.access, remainingTokens: async () => remaining },
+      });
+      h.helper.scripts.plan = eachDocumentPlan;
+      h.helper.scripts.worker = () => workerOutput([foundRecord('monthly fee', 'Fee is $1.')]);
+      const result = await runRagGraph(h.deps);
+      expect(result.degraded).toBe(false);
+      expect(h.helper.calls.worker).toBe(2);
+    }
+  });
+});
+
+describe('progress', () => {
+  it('resends the search step with done and total after each document', async () => {
+    const documents = memoryDocuments([
+      fakeDocument('A', 'Fee is $1.'),
+      fakeDocument('B', 'Fee is $2.'),
+      fakeDocument('C', 'Fee is $3.'),
+    ]);
+    const h = harness({ retrieve: () => [], overrides: { documents: documents.access } });
+    h.helper.scripts.plan = eachDocumentPlan;
+    h.helper.scripts.worker = () => workerOutput([foundRecord('monthly fee', 'Fee is $1.')]);
+    await runRagGraph(h.deps);
+    const progress = h.steps.flatMap((s) => (s.id === 'retrieve' && s.progress ? [s.progress] : []));
+    expect(progress.map((p) => p.done).sort()).toEqual([1, 2, 3]);
+    expect(progress.every((p) => p.total === 3)).toBe(true);
+  });
+});

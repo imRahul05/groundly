@@ -62,6 +62,8 @@ export interface RetrievalOutput {
   wasReranked: boolean;
   /** Searches that ran: the question itself plus any extra searches. */
   searchCount: number;
+  /** Extra searches whose hits were all below the relevance floors. */
+  emptyExtraSearches: number;
 }
 
 const SINGLE_DOC_MAX_CONTEXT_TOKENS = 6000;
@@ -1840,6 +1842,7 @@ export async function retrieveGroundedContext(params: {
       contextKey: null,
       wasReranked: false,
       searchCount: 0,
+      emptyExtraSearches: 0,
     };
   }
 
@@ -1966,6 +1969,7 @@ export async function retrieveGroundedContext(params: {
       contextKey: null,
       wasReranked: false,
       searchCount,
+      emptyExtraSearches: extraResults.length,
     };
   }
 
@@ -1994,6 +1998,7 @@ export async function retrieveGroundedContext(params: {
       contextKey,
       wasReranked: false,
       searchCount,
+      emptyExtraSearches: 0,
     };
   }
 
@@ -2178,6 +2183,7 @@ export async function retrieveGroundedContext(params: {
     contextKey: null,
     wasReranked: reranked !== null,
     searchCount,
+    emptyExtraSearches: extraResults.filter((result) => !result.some(isQualified)).length,
   };
 }
 
