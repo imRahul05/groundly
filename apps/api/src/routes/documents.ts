@@ -643,13 +643,14 @@ documentsRouter.delete('/:id', async (req: Request, res: Response) => {
   );
 
   // A job that read this document must not keep its saved steps.
-  await cancelJobsForDocument(
-    createProductionRuntime(),
-    authReq.user.userId,
-    parsedId.data
-  ).catch((error: Error) => {
-    console.error(`[langgraph-job] could not cancel jobs of a deleted document: ${error.name}`);
-  });
+  // Deleting must work before the jobs table and checkpoint schema exist, so
+  // the runtime is built inside the guarded call too.
+  await (async () =>
+    cancelJobsForDocument(createProductionRuntime(), authReq.user.userId, parsedId.data))().catch(
+    (error: Error) => {
+      console.error(`[langgraph-job] could not cancel jobs of a deleted document: ${error.name}`);
+    }
+  );
 
   res.json({
     deleted: true,
