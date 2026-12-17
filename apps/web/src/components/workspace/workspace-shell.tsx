@@ -37,6 +37,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
+import dynamic from 'next/dynamic';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
 import { KeyboardShortcutsDialog } from '@/components/workspace/keyboard-shortcuts-dialog';
 import { DocumentViewer } from '@/components/documents/document-viewer';
@@ -73,6 +74,15 @@ import { getErrorStatus } from '@/lib/api/http';
 import { LIBRARY_PATH, readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
 import { buildSessionKeyHeaders } from '@/lib/session-keys';
 import { getNeonAuthBearerToken } from '@/lib/auth/client';
+
+// Loaded only when the Library is opened.
+const DocumentLibrary = dynamic(
+  () =>
+    import('@/components/documents/document-library').then(
+      (module) => module.DocumentLibrary
+    ),
+  { ssr: false }
+);
 
 interface WorkspaceShellProps {
   user: AuthUser;
@@ -412,6 +422,17 @@ export function WorkspaceShell({
 
   function handleMentionDocument(docId: string) {
     setSelectedDocIds((prev) => (prev.includes(docId) ? prev : [...prev, docId]));
+  }
+
+  /** Library: start a new chat limited to one document. */
+  function handleAskAboutDocument(doc: Pick<DocumentItem, 'id'>) {
+    if (isStreaming) {
+      toast.info('Wait for the current response to finish before starting a new chat.');
+      return;
+    }
+    resetToNewChat('push');
+    setSelectedDocIds([doc.id]);
+    window.setTimeout(focusComposer, 80);
   }
 
   function handleToggleSelectDocument(docId: string) {
@@ -1046,6 +1067,19 @@ export function WorkspaceShell({
           </div>
           </div>
 
+          {isLibraryOpen && (
+            <DocumentLibrary
+              onAskAboutDocument={handleAskAboutDocument}
+              onAskSuggestion={(q) => {
+                handleNewConversation();
+                handleSendPrompt(q, null);
+              }}
+              onOpenDocument={handleOpenDocument}
+              onDocumentDeleted={(id) =>
+                setSelectedDocIds((prev) => prev.filter((docId) => docId !== id))
+              }
+            />
+          )}
         </main>
 
         {panel.isPanelOpen && panel.dockedWidth !== null && (
