@@ -4,7 +4,6 @@ import { useState, type ClipboardEvent, type DragEvent, type MouseEvent } from '
 import {
   CheckCircle2,
   FileSpreadsheet,
-  KeyRound,
   Loader2,
   Lock,
   Mic,
@@ -27,13 +26,6 @@ import {
   type UpsertKeyInput,
 } from '@groundly/shared';
 import { Progress } from '@/components/ui/progress';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ProviderLogo } from '@/components/ai-elements/provider-logo';
@@ -107,9 +99,7 @@ const PROVIDER_META: readonly ProviderMeta[] = [
   },
 ] as const;
 
-interface KeyVaultDialogProps {
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
+interface KeyVaultPanelProps {
   keys: KeyStatusItem[];
   demoTokenQuota?: DemoTokenQuota | null;
   demoLlamaParseQuota?: DemoLlamaParseQuota | null;
@@ -129,9 +119,11 @@ interface KeyVaultDialogProps {
   isBusy: boolean;
 }
 
-export function KeyVaultDialog({
-  isOpen,
-  onOpenChange,
+/**
+ * API keys for each provider. Unsaved drafts live only in this panel's
+ * state, so they are wiped when the panel closes or another section opens.
+ */
+export function KeyVaultPanel({
   keys,
   demoTokenQuota = null,
   demoLlamaParseQuota = null,
@@ -142,7 +134,7 @@ export function KeyVaultDialog({
   onDeleteSessionKey,
   onTestKey,
   isBusy,
-}: KeyVaultDialogProps) {
+}: KeyVaultPanelProps) {
   const [storageMode, setStorageMode] = useState<'encrypted' | 'session'>(
     'encrypted'
   );
@@ -218,14 +210,6 @@ export function KeyVaultDialog({
 
   const llmProviders = PROVIDER_META.filter((m) => m.group === 'llm');
   const pipelineProviders = PROVIDER_META.filter((m) => m.group === 'pipeline');
-
-  function handleDialogOpenChange(nextOpen: boolean) {
-    if (!nextOpen) {
-      // Wipe any unsaved key drafts from React state immediately on close
-      setDrafts({});
-    }
-    onOpenChange(nextOpen);
-  }
 
   async function handleSave(provider: KeyProvider) {
     const rawKey = (drafts[provider] ?? '').trim();
@@ -430,176 +414,160 @@ export function KeyVaultDialog({
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleDialogOpenChange}>
-      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-none sm:max-w-2xl md:max-w-3xl lg:max-w-5xl max-h-[90dvh] flex flex-col overflow-hidden p-0 gap-0">
-        <DialogHeader className="shrink-0 border-b border-border/70 px-4 py-4 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
-                <KeyRound className="h-4 w-4" />
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-prose text-xs text-muted-foreground">
+          Add a key for each provider you want to use.
+        </p>
+        <span className="inline-flex shrink-0 select-none items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 py-1 text-[10px] tabular-nums">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          {activeCount}/{PROVIDER_META.length} ready
+        </span>
+      </div>
+
+
+      {((demoTokenQuota && hasBuiltInDemoLlm) ||
+        (demoLlamaParseQuota && hasBuiltInDemoLlamaParse)) && (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {demoTokenQuota && hasBuiltInDemoLlm && (
+            <div
+              className={`flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
+                isDemoQuotaExhausted
+                  ? 'border-destructive/50 bg-destructive/10'
+                  : demoQuotaPct >= 80
+                    ? 'border-amber-500/50 bg-amber-500/10'
+                    : 'border-border/75 bg-muted/30'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-medium text-foreground">
+                  {isDemoQuotaExhausted
+                    ? 'Free AI chat limit reached'
+                    : 'Free AI chat tokens'}
+                </span>
+                <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {demoTokenQuota.used.toLocaleString()} /{' '}
+                  {demoTokenQuota.limit.toLocaleString()} ({demoQuotaPct}%)
+                </span>
               </div>
-              <div>
-                <DialogTitle className="text-sm font-semibold">
-                  BYOK API Key Vault
-                </DialogTitle>
-                <DialogDescription className="text-[11px]">
-                  Write-only inputs — keys are never displayed, never copyable, and never returned by the server.
-                </DialogDescription>
-              </div>
-            </div>
-
-            <span className="inline-flex select-none items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 py-1 text-[10px] tabular-nums">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              {activeCount}/{PROVIDER_META.length} ready
-            </span>
-          </div>
-        </DialogHeader>
-
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-          {((demoTokenQuota && hasBuiltInDemoLlm) ||
-            (demoLlamaParseQuota && hasBuiltInDemoLlamaParse)) && (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {demoTokenQuota && hasBuiltInDemoLlm && (
-                <div
-                  className={`flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
-                    isDemoQuotaExhausted
-                      ? 'border-destructive/50 bg-destructive/10'
-                      : demoQuotaPct >= 80
-                        ? 'border-amber-500/50 bg-amber-500/10'
-                        : 'border-border/75 bg-muted/30'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium text-foreground">
-                      {isDemoQuotaExhausted
-                        ? 'Free AI chat limit reached'
-                        : 'Free AI chat tokens'}
-                    </span>
-                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {demoTokenQuota.used.toLocaleString()} /{' '}
-                      {demoTokenQuota.limit.toLocaleString()} ({demoQuotaPct}%)
-                    </span>
-                  </div>
-                  <Progress value={demoQuotaPct} className="h-1.5" />
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    Shared demo quota across all chats. Add your own Gemini,
-                    OpenAI, or Anthropic key below for unlimited chats.
-                  </p>
-                </div>
-              )}
-
-              {demoLlamaParseQuota && hasBuiltInDemoLlamaParse && (
-                <div
-                  className={`flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
-                    isLlamaQuotaExhausted
-                      ? 'border-amber-500/50 bg-amber-500/10'
-                      : 'border-border/75 bg-muted/30'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium text-foreground">
-                      {isLlamaQuotaExhausted
-                        ? 'Free LlamaParse limit reached'
-                        : 'Free LlamaParse credits'}
-                    </span>
-                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {demoLlamaParseQuota.used.toLocaleString()} /{' '}
-                      {demoLlamaParseQuota.limit.toLocaleString()} ·{' '}
-                      {llamaPagesUsed}/{llamaPagesLimit}p
-                    </span>
-                  </div>
-                  <Progress value={llamaQuotaPct} className="h-1.5" />
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    {demoLlamaParseQuota.creditsPerPage} credits/page. Falls
-                    back to the free local parser when exhausted—or add your own
-                    LlamaParse key below.
-                  </p>
-                </div>
-              )}
+              <Progress value={demoQuotaPct} className="h-1.5" />
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Shared demo quota across all chats. Add your own Gemini,
+                OpenAI, or Anthropic key below for unlimited chats.
+              </p>
             </div>
           )}
 
-          {/* Storage Mode Switcher */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-border/75 bg-muted/35 p-3 text-xs">
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Lock className="h-3.5 w-3.5 shrink-0 text-foreground" />
-              <span className="text-[11px]">
-                Storage mode for your personal keys:
-              </span>
-            </div>
-
-            <div className="inline-flex w-full sm:w-auto rounded-lg border border-border/80 bg-background p-0.5">
-              <button
-                type="button"
-                onClick={() => setStorageMode('encrypted')}
-                className={`flex-1 sm:flex-none rounded-md px-3 py-1.5 text-[11px] transition-colors ${
-                  storageMode === 'encrypted'
-                    ? 'bg-foreground text-background font-medium'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Encrypted (AES-256-GCM)
-              </button>
-              <button
-                type="button"
-                onClick={() => setStorageMode('session')}
-                className={`flex-1 sm:flex-none rounded-md px-3 py-1.5 text-[11px] transition-colors ${
-                  storageMode === 'session'
-                    ? 'bg-foreground text-background font-medium'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Session-Only (RAM)
-              </button>
-            </div>
-          </div>
-
-          {/* Balanced Provider Sections */}
-          <div className="space-y-5">
-            {/* Section 1: AI Model Providers (2-up + full-width OpenAI) */}
-            <div className="space-y-2.5">
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-                AI Model Providers
+          {demoLlamaParseQuota && hasBuiltInDemoLlamaParse && (
+            <div
+              className={`flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
+                isLlamaQuotaExhausted
+                  ? 'border-amber-500/50 bg-amber-500/10'
+                  : 'border-border/75 bg-muted/30'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-medium text-foreground">
+                  {isLlamaQuotaExhausted
+                    ? 'Free LlamaParse limit reached'
+                    : 'Free LlamaParse credits'}
+                </span>
+                <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {demoLlamaParseQuota.used.toLocaleString()} /{' '}
+                  {demoLlamaParseQuota.limit.toLocaleString()} ·{' '}
+                  {llamaPagesUsed}/{llamaPagesLimit}p
+                </span>
+              </div>
+              <Progress value={llamaQuotaPct} className="h-1.5" />
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                {demoLlamaParseQuota.creditsPerPage} credits/page. Falls
+                back to the free local parser when exhausted—or add your own
+                LlamaParse key below.
               </p>
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                {llmProviders.map((meta, idx) =>
-                  renderProviderCard(
-                    meta,
-                    idx === llmProviders.length - 1 &&
-                      llmProviders.length % 2 === 1
-                      ? 'lg:col-span-2'
-                      : ''
-                  )
-                )}
-              </div>
             </div>
+          )}
+        </div>
+      )}
 
-            {/* Section 2: Parsing & Voice Pipeline (2-up symmetric) */}
-            <div className="space-y-2.5">
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-                Parsing &amp; Voice Pipeline
-              </p>
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                {pipelineProviders.map((meta) => renderProviderCard(meta))}
-              </div>
-            </div>
+      {/* Storage Mode Switcher */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-border/75 bg-muted/35 p-3 text-xs">
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <Lock className="h-3.5 w-3.5 shrink-0 text-foreground" />
+          <span className="text-[11px]">
+            Storage mode for your personal keys:
+          </span>
+        </div>
 
-            {/* Section 3: Flat Full-Width Write-Only Credential Protection */}
-            <div className="rounded-xl border border-border/75 bg-muted/25 px-4 py-3 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>Write-Only Credential Protection</span>
-              </div>
-              <div className="grid grid-cols-1 gap-x-5 gap-y-1.5 text-[11px] leading-snug text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-                <p>• Masked inputs; copy, cut, and reveal are disabled.</p>
-                <p>• AES-256-GCM encrypted &amp; isolated via Postgres RLS.</p>
-                <p>• Session-only keys live in RAM &amp; clear on tab close.</p>
-                <p>• Server defaults never leave the backend.</p>
-              </div>
-            </div>
+        <div className="inline-flex w-full sm:w-auto rounded-lg border border-border/80 bg-background p-0.5">
+          <button
+            type="button"
+            onClick={() => setStorageMode('encrypted')}
+            className={`flex-1 sm:flex-none rounded-md px-3 py-1.5 text-[11px] transition-colors ${
+              storageMode === 'encrypted'
+                ? 'bg-foreground text-background font-medium'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Encrypted (AES-256-GCM)
+          </button>
+          <button
+            type="button"
+            onClick={() => setStorageMode('session')}
+            className={`flex-1 sm:flex-none rounded-md px-3 py-1.5 text-[11px] transition-colors ${
+              storageMode === 'session'
+                ? 'bg-foreground text-background font-medium'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Session-Only (RAM)
+          </button>
+        </div>
+      </div>
+
+      {/* Balanced Provider Sections */}
+      <div className="space-y-5">
+        {/* Section 1: AI Model Providers (2-up + full-width OpenAI) */}
+        <div className="space-y-2.5">
+          <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            AI Model Providers
+          </p>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {llmProviders.map((meta, idx) =>
+              renderProviderCard(
+                meta,
+                idx === llmProviders.length - 1 &&
+                  llmProviders.length % 2 === 1
+                  ? 'lg:col-span-2'
+                  : ''
+              )
+            )}
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+
+        {/* Section 2: Parsing & Voice Pipeline (2-up symmetric) */}
+        <div className="space-y-2.5">
+          <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            Parsing &amp; Voice Pipeline
+          </p>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {pipelineProviders.map((meta) => renderProviderCard(meta))}
+          </div>
+        </div>
+
+        {/* Section 3: Flat Full-Width Write-Only Credential Protection */}
+        <div className="rounded-xl border border-border/75 bg-muted/25 px-4 py-3 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>Write-Only Credential Protection</span>
+          </div>
+          <div className="grid grid-cols-1 gap-x-5 gap-y-1.5 text-[11px] leading-snug text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+            <p>• Masked inputs; copy, cut, and reveal are disabled.</p>
+            <p>• AES-256-GCM encrypted &amp; isolated via Postgres RLS.</p>
+            <p>• Session-only keys live in RAM &amp; clear on tab close.</p>
+            <p>• Server defaults never leave the backend.</p>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

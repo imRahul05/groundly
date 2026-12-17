@@ -3,21 +3,12 @@
 import { Loader2, RotateCcw } from 'lucide-react';
 import type { DemoTokenQuota, UsageSummaryResponse, UsageTotals } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { findModelLabel } from '@/components/workspace/chat-message-view';
 import { useUsageSummary } from '@/hooks/use-usage-summary';
 import { formatUsd } from '@/lib/format';
 import { formatTokens, getAllowanceLeft } from '@/lib/usage-summary';
 
-interface UsageDialogProps {
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
+interface UsagePanelProps {
   /** Shared-key allowance; null unless the chosen model runs on it. */
   allowance: DemoTokenQuota | null;
 }
@@ -31,17 +22,12 @@ function pluralAnswers(count: number): string {
 }
 
 /** What the account has cost so far, in plain words. */
-export function UsageDialog({ isOpen, onOpenChange, allowance }: UsageDialogProps) {
-  const usage = useUsageSummary(isOpen);
+export function UsagePanel({ allowance }: UsagePanelProps) {
+  const usage = useUsageSummary(true);
   const left = allowance ? getAllowanceLeft(allowance) : null;
 
   return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Usage</DialogTitle>
-          <DialogDescription>What your answers have cost so far.</DialogDescription>
-        </DialogHeader>
+    <div className="max-w-xl space-y-5">
 
         {left && (
           <Row label="Free allowance left" value={`${formatTokens(left.left)} of ${formatTokens(left.limit)}`} />
@@ -69,8 +55,7 @@ export function UsageDialog({ isOpen, onOpenChange, allowance }: UsageDialogProp
         ) : (
           <UsageBody data={usage.data} />
         )}
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }
 

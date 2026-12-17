@@ -24,12 +24,17 @@ import { useFollowStream } from '@/hooks/use-follow-stream';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
-import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
+import { KeyVaultPanel } from '@/components/vault/key-vault-panel';
 import dynamic from 'next/dynamic';
 import { CommandPalette } from '@/components/workspace/command-palette';
 import { useWorkspaceShortcuts } from '@/hooks/use-workspace-shortcuts';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
-import { KeyboardShortcutsDialog } from '@/components/workspace/keyboard-shortcuts-dialog';
+import { KeyboardShortcutsPanel } from '@/components/workspace/keyboard-shortcuts-panel';
+import {
+  SETTINGS_SECTIONS,
+  SettingsDialog,
+  type SettingsSection,
+} from '@/components/workspace/settings-dialog';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { ChatToolbar } from '@/components/workspace/chat-toolbar';
 import {
@@ -70,16 +75,16 @@ import { useVoiceInput } from '@/hooks/use-voice-input';
 import { getErrorStatus } from '@/lib/api/http';
 import { LIBRARY_PATH, readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
 
-// Loaded only when their window is opened.
-const UsageDialog = dynamic(
+// Loaded only when their settings section is opened.
+const UsagePanel = dynamic(
   () =>
-    import('@/components/workspace/usage-dialog').then((m) => m.UsageDialog),
+    import('@/components/workspace/usage-panel').then((m) => m.UsagePanel),
   { ssr: false }
 );
-const AppearanceDialog = dynamic(
+const AppearancePanel = dynamic(
   () =>
-    import('@/components/workspace/appearance-dialog').then(
-      (m) => m.AppearanceDialog
+    import('@/components/workspace/appearance-panel').then(
+      (m) => m.AppearancePanel
     ),
   { ssr: false }
 );
@@ -143,15 +148,13 @@ export function WorkspaceShell({
     string | null
   >(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
-  const [isVaultOpen, setIsVaultOpen] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection | null>(null);
   const [hasDismissedWelcome, setHasDismissedWelcome] = useState<boolean>(() =>
     readStoredFlag(getOnboardingStorageKey(user.id)) ?? false
   );
   const [isManualWelcomeOpen, setIsManualWelcomeOpen] = useState(false);
-  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
-  const [isUsageOpen, setIsUsageOpen] = useState(false);
-  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const router = useRouter();
   const isLibraryOpen = usePathname() === LIBRARY_PATH;
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -219,7 +222,7 @@ export function WorkspaceShell({
       if (isLibraryOpen) setChatUrl(activeConversationIdRef.current, 'push');
       focusComposer();
     },
-    onShowShortcuts: () => setIsShortcutsOpen(true),
+    onShowShortcuts: () => setSettingsSection(SETTINGS_SECTIONS.SHORTCUTS),
   });
   useFollowStream(bottomRef, isStreaming);
 
@@ -266,7 +269,7 @@ export function WorkspaceShell({
     setHasDismissedWelcome(true);
     setIsManualWelcomeOpen(false);
     if (openVaultAfter) {
-      setIsVaultOpen(true);
+      setSettingsSection(SETTINGS_SECTIONS.KEYS);
     }
   }
 
@@ -389,7 +392,7 @@ export function WorkspaceShell({
 
     if (!hasAnyLlmKey) {
       toast.error('Add an API key in the Key Vault before chatting.');
-      setIsVaultOpen(true);
+      setSettingsSection(SETTINGS_SECTIONS.KEYS);
       return;
     }
 
@@ -693,12 +696,12 @@ export function WorkspaceShell({
       onDeleteConversation={handleDeleteConversation}
       onNavigate={() => setIsMobileSidebarOpen(false)}
       allowance={isUsingDemoModelKey ? demoTokenQuota : null}
-      onOpenKeys={() => setIsVaultOpen(true)}
-      onOpenUsage={() => setIsUsageOpen(true)}
-      onOpenAppearance={() => setIsAppearanceOpen(true)}
+      onOpenKeys={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
+      onOpenUsage={() => setSettingsSection(SETTINGS_SECTIONS.USAGE)}
+      onOpenAppearance={() => setSettingsSection(SETTINGS_SECTIONS.APPEARANCE)}
       user={user}
       onOpenGuide={() => setIsManualWelcomeOpen(true)}
-      onOpenShortcuts={() => setIsShortcutsOpen(true)}
+      onOpenShortcuts={() => setSettingsSection(SETTINGS_SECTIONS.SHORTCUTS)}
       onLogout={() => void onLogout()}
       onDeleteAccount={() => void handleDeleteAccountClick()}
     />
@@ -751,7 +754,7 @@ export function WorkspaceShell({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setIsVaultOpen(true)}
+                onClick={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
                 className="h-11 shrink-0 text-xs sm:h-7"
               >
                 Add API key
@@ -821,7 +824,7 @@ export function WorkspaceShell({
                   failedTurn={isStreaming ? null : lastFailedPrompt}
                   isOnSharedKey={isUsingDemoModelKey}
                   canRetry={getRetryPrompt() !== ''}
-                  onAddKey={() => setIsVaultOpen(true)}
+                  onAddKey={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
                   onRetry={handleRetryFailedPrompt}
                   onDismiss={() => setLastFailedPrompt(null)}
                 />
@@ -838,7 +841,7 @@ export function WorkspaceShell({
                     onReasoningChange={setReasoningEffort}
                     isProviderReady={vault.isProviderReady}
                     isModelLocked={vault.isModelLocked}
-                    onOpenVault={() => setIsVaultOpen(true)}
+                    onOpenVault={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
                     scopedDocumentTitles={scopedDocumentTitles}
                     onRemoveScopedDoc={handleToggleSelectDocument}
                     mentionOptions={mentionOptions}
@@ -903,46 +906,46 @@ export function WorkspaceShell({
         documents={docs.documents}
         onNewChat={handleNewConversation}
         onOpenLibrary={() => router.push(LIBRARY_PATH)}
-        onOpenKeys={() => setIsVaultOpen(true)}
-        onOpenUsage={() => setIsUsageOpen(true)}
-        onOpenAppearance={() => setIsAppearanceOpen(true)}
+        onOpenKeys={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
+        onOpenUsage={() => setSettingsSection(SETTINGS_SECTIONS.USAGE)}
+        onOpenAppearance={() => setSettingsSection(SETTINGS_SECTIONS.APPEARANCE)}
         onSelectConversation={handleSelectConversation}
         onOpenDocument={handleOpenDocument}
       />
 
-      {isUsageOpen && (
-        <UsageDialog
-          isOpen
-          onOpenChange={setIsUsageOpen}
-          allowance={isUsingDemoModelKey ? demoTokenQuota : null}
-        />
-      )}
-      {isAppearanceOpen && (
-        <AppearanceDialog isOpen onOpenChange={setIsAppearanceOpen} />
-      )}
-
-      <KeyboardShortcutsDialog
-        isOpen={isShortcutsOpen}
-        onOpenChange={setIsShortcutsOpen}
-      />
-
-      <KeyVaultDialog
-        isOpen={isVaultOpen}
-        onOpenChange={setIsVaultOpen}
-        keys={vault.keys}
-        demoTokenQuota={vault.demoTokenQuota}
-        demoLlamaParseQuota={vault.demoLlamaParseQuota}
-        sessionKeyFlags={vault.sessionKeyFlags}
-        onSaveEncrypted={(inputData) =>
-          vault.saveKeyMutation.mutateAsync(inputData)
-        }
-        onSaveSessionOnly={vault.saveSessionKey}
-        onDeleteKey={(provider) => vault.deleteKeyMutation.mutateAsync(provider)}
-        onDeleteSessionKey={vault.removeSessionKey}
-        onTestKey={(params) => vault.testKeyMutation.mutateAsync(params)}
-        isBusy={
-          vault.saveKeyMutation.isPending || vault.deleteKeyMutation.isPending
-        }
+      <SettingsDialog
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+        panels={{
+          [SETTINGS_SECTIONS.KEYS]: (
+            <KeyVaultPanel
+              keys={vault.keys}
+              demoTokenQuota={vault.demoTokenQuota}
+              demoLlamaParseQuota={vault.demoLlamaParseQuota}
+              sessionKeyFlags={vault.sessionKeyFlags}
+              onSaveEncrypted={(inputData) =>
+                vault.saveKeyMutation.mutateAsync(inputData)
+              }
+              onSaveSessionOnly={vault.saveSessionKey}
+              onDeleteKey={(provider) =>
+                vault.deleteKeyMutation.mutateAsync(provider)
+              }
+              onDeleteSessionKey={vault.removeSessionKey}
+              onTestKey={(params) => vault.testKeyMutation.mutateAsync(params)}
+              isBusy={
+                vault.saveKeyMutation.isPending ||
+                vault.deleteKeyMutation.isPending
+              }
+            />
+          ),
+          [SETTINGS_SECTIONS.USAGE]: (
+            <UsagePanel
+              allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+            />
+          ),
+          [SETTINGS_SECTIONS.APPEARANCE]: <AppearancePanel />,
+          [SETTINGS_SECTIONS.SHORTCUTS]: <KeyboardShortcutsPanel />,
+        }}
       />
 
       <DocumentViewer
