@@ -147,7 +147,7 @@ export function WorkspaceShell({
   const activeLoadRequestRef = useRef(0);
   const pendingLoadIdRef = useRef<string | null>(null);
 
-  const panel = useViewerPanel();
+  const panel = useViewerPanel(isLibraryOpen ? 'library' : 'chat');
   const vault = useKeys(true);
   const docs = useDocuments(true);
   const convs = useConversations(true);
@@ -335,6 +335,26 @@ export function WorkspaceShell({
     window.setTimeout(focusComposer, 80);
   }
 
+  /** Library: a suggested question always starts a new chat; it never joins the open one. */
+  function handleAskSuggestion(question: string) {
+    if (isStreaming) {
+      toast.info('Wait for the current response to finish before starting a new chat.');
+      return;
+    }
+    resetToNewChat('push');
+    handleSendPrompt(question, null);
+  }
+
+  /** A deleted document or version must not stay open in the source panel. */
+  function handleSourceRemoved(documentId: string) {
+    if (
+      panel.target?.documentId === documentId ||
+      panel.sources.some((c) => c.documentId === documentId)
+    ) {
+      panel.reset();
+    }
+  }
+
   function handleToggleSelectDocument(docId: string) {
     setSelectedDocIds((prev) =>
       prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
@@ -403,6 +423,7 @@ export function WorkspaceShell({
     if (!userMsg) return;
     const promptText = extractMessageView(userMsg).text.trim();
     if (!promptText) return;
+    panel.reset();
 
     const prevAssistant =
       userIndex > 0 ? chat.messages[userIndex - 1] : undefined;
@@ -429,9 +450,17 @@ export function WorkspaceShell({
     handleSendPrompt(promptText, null);
   }
 
+  /** The question to send again: the stored one, else the last question in the chat. */
+  function getRetryPrompt(): string {
+    const stored = lastFailedPrompt?.prompt.trim() ?? '';
+    if (stored) return stored;
+    const lastMsg = chat.messages.at(-1);
+    return lastMsg?.role === 'user' ? extractMessageView(lastMsg).text.trim() : '';
+  }
+
   function handleRetryFailedPrompt() {
-    if (!lastFailedPrompt || isStreaming) return;
-    const promptToRetry = lastFailedPrompt.prompt;
+    const promptToRetry = getRetryPrompt();
+    if (!lastFailedPrompt || isStreaming || !promptToRetry) return;
     setLastFailedPrompt(null);
 
     const lastMsg = chat.messages[chat.messages.length - 1];
@@ -468,6 +497,7 @@ export function WorkspaceShell({
     if (convId === pendingLoadIdRef.current) {
       return;
     }
+    panel.reset();
     const requestId = ++activeLoadRequestRef.current;
     pendingLoadIdRef.current = convId;
     setFailedConversationId(null);
@@ -531,6 +561,7 @@ export function WorkspaceShell({
   }
 
   function resetToNewChat(historyMode: 'push' | 'replace') {
+    panel.reset();
     activeLoadRequestRef.current += 1;
     pendingLoadIdRef.current = null;
     activeConversationIdRef.current = null;
@@ -585,6 +616,7 @@ export function WorkspaceShell({
     targetId: string,
     uiMessageId: string
   ) {
+    panel.reset();
     if (!activeConversationId) {
       const idx = chat.messages.findIndex((m) => m.id === uiMessageId);
       if (idx >= 0) {
@@ -689,23 +721,19 @@ export function WorkspaceShell({
         {/* Chat Canvas */}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {!hasAnyLlmKey && (
-            <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
-              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-                <ShieldAlert className="h-4 w-4 shrink-0" />
-                <span>
-                  No LLM API key active yet. Add a free Google Gemini or OpenAI
-                  key in the Key Vault (encrypted or session-only, 1-click
-                  delete).
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2 font-prose text-warn">
+                <ShieldAlert aria-hidden="true" className="size-4 shrink-0" />
+                <span>No API key is active yet. Add a Google Gemini, OpenAI or Anthropic key to start.</span>
               </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => setIsVaultOpen(true)}
-                className="h-7 shrink-0 text-xs"
+                className="h-11 shrink-0 text-xs sm:h-7"
               >
-                Open Key Vault
+                Add API key
               </Button>
             </div>
           )}
@@ -725,24 +753,6 @@ export function WorkspaceShell({
               onToggleDocument={handleToggleSelectDocument}
               onClearDocuments={() => setSelectedDocIds([])}
             />
-            {!hasAnyLlmKey && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-y border-warn/30 bg-warn-soft px-4 py-2 text-xs">
-                <div className="flex min-w-0 items-center gap-2 font-prose text-warn">
-                  <ShieldAlert aria-hidden="true" className="size-4 shrink-0" />
-                  <span>No API key is active yet. Add a Google Gemini, OpenAI or Anthropic key to start.</span>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setIsVaultOpen(true)}
-                  className="h-11 shrink-0 text-xs sm:h-7"
-                >
-                  Add API key
-                </Button>
-              </div>
-            )}
-
             <div className="relative flex min-h-0 flex-1 flex-col">
               <ScrollArea className="min-h-0 flex-1">
                 <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
@@ -788,6 +798,8 @@ export function WorkspaceShell({
                 <ComposerNotices
                   isFreeLimitReached={isDemoTokenExhausted}
                   failedTurn={isStreaming ? null : lastFailedPrompt}
+                  isOnSharedKey={isUsingDemoModelKey}
+                  canRetry={getRetryPrompt() !== ''}
                   onAddKey={() => setIsVaultOpen(true)}
                   onRetry={handleRetryFailedPrompt}
                   onDismiss={() => setLastFailedPrompt(null)}
@@ -829,14 +841,13 @@ export function WorkspaceShell({
           {isLibraryOpen && (
             <DocumentLibrary
               onAskAboutDocument={handleAskAboutDocument}
-              onAskSuggestion={(q) => {
-                handleNewConversation();
-                handleSendPrompt(q, null);
-              }}
+              onAskSuggestion={handleAskSuggestion}
               onOpenDocument={handleOpenDocument}
-              onDocumentDeleted={(id) =>
-                setSelectedDocIds((prev) => prev.filter((docId) => docId !== id))
-              }
+              onDocumentDeleted={(id) => {
+                setSelectedDocIds((prev) => prev.filter((docId) => docId !== id));
+                handleSourceRemoved(id);
+              }}
+              onVersionDeleted={handleSourceRemoved}
             />
           )}
         </main>

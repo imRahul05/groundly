@@ -17,6 +17,10 @@ interface ComposerNoticesProps {
   /** The free allowance is used up on the model that is selected. */
   isFreeLimitReached: boolean;
   failedTurn: FailedTurn | null;
+  /** The chosen model still runs on the shared key. */
+  isOnSharedKey: boolean;
+  /** False when nothing is known to send again; the button is hidden then. */
+  canRetry: boolean;
   onAddKey: () => void;
   onRetry: () => void;
   onDismiss: () => void;
@@ -26,14 +30,23 @@ interface ComposerNoticesProps {
 export function ComposerNotices({
   isFreeLimitReached,
   failedTurn,
+  isOnSharedKey,
+  canRetry,
   onAddKey,
   onRetry,
   onDismiss,
 }: ComposerNoticesProps) {
   const limitFromServer =
     failedTurn !== null && isFreeLimitMessage(failedTurn.errorMessage);
-  const showLimit = isFreeLimitReached || limitFromServer;
-  const showFailure = failedTurn !== null && !limitFromServer;
+  // Once the user has their own key, the limit no longer applies; the
+  // question that was not sent can be tried again.
+  const limitApplies = limitFromServer && isOnSharedKey;
+  const showLimit = isFreeLimitReached || limitApplies;
+  const showFailure = failedTurn !== null && !limitApplies && !isFreeLimitReached;
+  const failureTitle = limitFromServer ? 'Your question was not sent' : 'The answer failed';
+  const failureText = limitFromServer
+    ? 'The free allowance ran out. You can send it again now.'
+    : failedTurn?.errorMessage;
 
   return (
     <>
@@ -66,15 +79,17 @@ export function ComposerNotices({
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
             <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
             <div className="min-w-0 font-prose text-[13px]">
-              <p className="font-medium text-foreground">The answer failed</p>
-              <p className="break-words text-muted-foreground">{failedTurn.errorMessage}</p>
+              <p className="font-medium text-foreground">{failureTitle}</p>
+              <p className="break-words text-muted-foreground">{failureText}</p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <Button type="button" size="sm" variant="outline" onClick={onRetry} className="h-11 sm:h-8">
-              <RotateCcw className="mr-1 size-3.5" />
-              Try again
-            </Button>
+            {canRetry && (
+              <Button type="button" size="sm" variant="outline" onClick={onRetry} className="h-11 sm:h-8">
+                <RotateCcw className="mr-1 size-3.5" />
+                Try again
+              </Button>
+            )}
             <Button type="button" size="sm" variant="ghost" onClick={onDismiss} className="h-11 sm:h-8">
               <X className="mr-1 size-3.5" />
               Dismiss

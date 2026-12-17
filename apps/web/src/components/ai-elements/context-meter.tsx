@@ -61,19 +61,20 @@ export function ContextMeter({ usage, chatCostUsd, allowance }: ContextMeterProp
             label="Chat memory"
             value={`${formatTokens(memory.usedTokens)} of ${formatTokens(memory.contextWindow)} (${memory.percent}%)`}
           />
-          {left && (
-            <Line
-              label="Free allowance left"
-              value={`${formatTokens(left.left)} of ${formatTokens(left.limit)}`}
-            />
-          )}
         </dl>
-
         <Progress
           aria-label="Chat memory used"
           value={Math.min(100, Math.max(memory.percent, memory.usedTokens > 0 ? 2 : 0))}
           className="h-1"
         />
+        {left && (
+          <dl>
+            <Line
+              label="Free allowance left"
+              value={`${formatTokens(left.left)} of ${formatTokens(left.limit)}`}
+            />
+          </dl>
+        )}
 
         <Collapsible>
           <CollapsibleTrigger className="group flex min-h-8 items-center gap-1 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">

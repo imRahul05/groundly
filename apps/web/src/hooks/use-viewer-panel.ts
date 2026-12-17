@@ -38,13 +38,23 @@ interface SourceSet {
  * otherwise. Remembers whether the dock was open, and gives focus back to
  * whatever opened it when it closes.
  */
-export function useViewerPanel() {
+export type PanelScope = 'chat' | 'library';
+
+export function useViewerPanel(scope: PanelScope = 'chat') {
   const dockedWidth = getDockedWidth(useViewportWidth());
   const isDocked = dockedWidth !== null;
   const [isDockOpen, setIsDockOpen] = useState<boolean>(
     () => readStoredFlag(STORAGE_KEY) ?? false
   );
-  const [target, setTarget] = useState<ViewerTarget | null>(null);
+  // A target belongs to the page that opened it: the Library's document does
+  // not show beside the chat, and the chat's passage returns with the chat.
+  const [scoped, setScoped] = useState<{
+    scope: PanelScope;
+    target: ViewerTarget;
+  } | null>(null);
+  const target = scoped?.scope === scope ? scoped.target : null;
+  const setTarget = (next: ViewerTarget | null) =>
+    setScoped(next ? { scope, target: next } : null);
   const [sourceSet, setSourceSet] = useState<SourceSet>({
     sources: [],
     question: null,
@@ -52,7 +62,10 @@ export function useViewerPanel() {
   const openerRef = useRef<HTMLElement | null>(null);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
 
-  const isPanelOpen = isDocked && isDockOpen;
+  // In the Library the dock shows only while a document is open in it, and
+  // the remembered preference is left alone.
+  const isPanelOpen =
+    isDocked && (scope === 'library' ? target !== null : isDockOpen);
 
   function rememberOpener() {
     const active = document.activeElement;
@@ -61,6 +74,7 @@ export function useViewerPanel() {
   }
 
   function setDockOpen(next: boolean) {
+    if (scope === 'library') return;
     setIsDockOpen(next);
     writeStoredFlag(STORAGE_KEY, next);
   }
@@ -103,6 +117,12 @@ export function useViewerPanel() {
       citation: null,
       question: null,
     });
+  }
+
+  /** Forgets the open passage and source list; the open or closed preference stays. */
+  function reset() {
+    setScoped(null);
+    setSourceSet({ sources: [], question: null });
   }
 
   function close() {
@@ -159,6 +179,7 @@ export function useViewerPanel() {
     openSource,
     openWholeDocument,
     close,
+    reset,
     toggle,
   };
 }

@@ -78,6 +78,15 @@ export function ChatMessageItem({
     view.verification,
     view.trace
   );
+  // The summary line already says "checked against its sources" for these.
+  const isCheckedSummary =
+    view.confidence === CONFIDENCE_LEVELS.HIGH &&
+    view.trace.some(
+      (step) =>
+        step.id === 'claim-check' &&
+        step.status === 'done' &&
+        !step.flaggedClaims?.length
+    );
   const answerModelLabel = findModelLabel(getAnswerModelId(view));
   const citedSources = view.verification
     ? view.citations.filter((c) =>
@@ -198,8 +207,8 @@ export function ChatMessageItem({
                       </Badge>
                     )}
 
-                    {view.confidence && !isAbstained && (
-                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
+                    {view.confidence && !isAbstained && !isCheckedSummary && (
+                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
                         <ShieldCheck className="h-3 w-3" />
                         {view.confidence} grounding
                       </span>

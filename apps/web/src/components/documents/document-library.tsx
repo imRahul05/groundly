@@ -44,6 +44,8 @@ interface DocumentLibraryProps {
   ) => void;
   /** A deleted document must also leave the chat's document limit. */
   onDocumentDeleted: (documentId: string) => void;
+  /** The version may be the one shown in the source panel. */
+  onVersionDeleted: (documentId: string, versionId: string) => void;
 }
 
 /** The Library page: upload, find and manage documents and their versions. */
@@ -52,6 +54,7 @@ export function DocumentLibrary({
   onAskSuggestion,
   onOpenDocument,
   onDocumentDeleted,
+  onVersionDeleted,
 }: DocumentLibraryProps) {
   const docs = useDocuments(true);
   const { documents } = docs;
@@ -164,6 +167,7 @@ export function DocumentLibrary({
   async function handleDeleteVersion(documentId: string, versionId: string) {
     try {
       await docs.deleteVersionMutation.mutateAsync({ documentId, versionId });
+      onVersionDeleted(documentId, versionId);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Delete failed');
     }

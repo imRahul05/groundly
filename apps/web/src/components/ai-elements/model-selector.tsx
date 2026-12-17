@@ -105,7 +105,7 @@ export function ModelSelector({
         <span
           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
             isActiveProviderReady
-              ? 'hidden bg-emerald-500 sm:block'
+              ? 'hidden bg-foreground/60 sm:block'
               : 'bg-amber-500/70'
           }`}
           title={
@@ -184,8 +184,8 @@ export function ModelSelector({
 
                       <div className="flex shrink-0 items-center gap-2">
                         {isReady ? (
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                            <span className="h-1.5 w-1.5 rounded-full bg-foreground/60" />
                             Ready
                           </span>
                         ) : (
@@ -393,7 +393,7 @@ function getTierBadgeClasses(tier: ModelTier): string {
     return 'bg-foreground/10 text-foreground';
   }
   if (tier === MODEL_TIERS.FAST) {
-    return 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400';
+    return 'bg-foreground/5 text-muted-foreground';
   }
   return 'bg-muted text-muted-foreground';
 }

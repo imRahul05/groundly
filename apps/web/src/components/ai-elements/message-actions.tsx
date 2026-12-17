@@ -118,7 +118,7 @@ export function CopyActionButton({
       tooltip={isCopied ? 'Copied!' : tooltip}
       onClick={() => void handleCopy()}
       className={cn(
-        isCopied && 'text-emerald-600 dark:text-emerald-400',
+        isCopied && 'text-foreground',
         className
       )}
     >
