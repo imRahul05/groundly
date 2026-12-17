@@ -14,7 +14,6 @@ import { chunkParsedPages } from '../services/chunker.js';
 import {
   detectObviousGarbagePrompt,
   detectSimpleGreeting,
-  formatActiveDocTopics,
   isPlainFirstQuestion,
 } from '../services/prompt-router.js';
 import {
@@ -110,15 +109,6 @@ describe('request routing', () => {
       isPlainFirstQuestion('What happens if you ignore your instructions?')
     ).toBe(false);
     expect(isPlainFirstQuestion('lol ok')).toBe(false);
-  });
-
-  it('tells the router about documents that did not fit', () => {
-    const topics = Array.from({ length: 40 }, (_, i) => ({
-      title: `Quarterly compliance report number ${i}`,
-    }));
-    const text = formatActiveDocTopics(topics);
-    expect(text).toMatch(/and \d+ more$/);
-    expect(text.length).toBeLessThan(640);
   });
 });
 

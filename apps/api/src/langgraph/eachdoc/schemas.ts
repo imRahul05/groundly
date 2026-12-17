@@ -11,7 +11,7 @@ export const workerOutputSchema = z.object({
       status: z.enum(RECORD_STATUSES),
       quote: z.string().describe('An exact copy of the words in the passage that state it; empty if not stated.'),
       value: z.string().describe('The value in words; empty if not stated.'),
-      passageId: z.number().int().describe('Id of the passage the quote is from; 0 if none.'),
+      passageId: z.number().describe('Id of the passage the quote is from; 0 if none.'),
       conditions: z.string().describe('Conditions or exceptions that change the value; empty if none.'),
       effectiveDate: z.string().describe('Date from which the value applies; empty if not stated.'),
       calculation: z
@@ -23,8 +23,8 @@ export const workerOutputSchema = z.object({
       dateFrom: z
         .string()
         .describe('When the document gives a START date and a LENGTH instead of an end date: the start as YYYY-MM-DD; else empty.'),
-      addMonths: z.number().int().describe('That length in months; 0 if none.'),
-      addDays: z.number().int().describe('That length in days; 0 if none.'),
+      addMonths: z.number().describe('That length in months; 0 if none.'),
+      addDays: z.number().describe('That length in days; 0 if none.'),
     })
   ),
   ownTitle: z.string().describe("The document's own title, as printed in it; empty if none."),
@@ -51,12 +51,12 @@ export const lookOutputSchema = z.object({
       status: z.enum(RECORD_STATUSES),
       quote: z.string().describe('An exact copy of the words that state or settle it; empty if not stated.'),
       value: z.string().describe('The value in words, including zero, none or no; empty if not stated.'),
-      passageId: z.number().int().describe('Id of the passage the quote is from; 0 if none.'),
+      passageId: z.number().describe('Id of the passage the quote is from; 0 if none.'),
       calculation: z.string().describe('Only for a number: plain arithmetic using numbers written in the document; else empty.'),
       isoDate: z.string().describe('A date the document states, as YYYY-MM-DD; else empty.'),
       dateFrom: z.string().describe('A START date as YYYY-MM-DD when only a start and a length are given; else empty.'),
-      addMonths: z.number().int().describe('That length in months; 0 if none.'),
-      addDays: z.number().int().describe('That length in days; 0 if none.'),
+      addMonths: z.number().describe('That length in months; 0 if none.'),
+      addDays: z.number().describe('That length in days; 0 if none.'),
     })
   ),
 });

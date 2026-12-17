@@ -5,12 +5,14 @@ import { ANSWER_TIMEOUT_MS, MAX_CHAT_DOCUMENTS, WHOLE_DOCUMENT_MAX_TOKENS } from
 import { pluralize, type HelperCaller, type RagGraphDeps } from '../context.js';
 import type { DocumentInfo } from '../ports.js';
 import type { FieldSpec } from '../schemas.js';
-import { buildPromptTurns } from '../nodes/prompt.js';
+import { buildGroundedMessages } from '../../services/prompt-builder.js';
+import { writeAnswer } from '../nodes/write.js';
 import type { State, Update } from '../state.js';
 import { computeFields, formatComputations } from './compute.js';
 import { gateResults } from './gate.js';
 import { SYNTHESIS_INSTRUCTIONS, citedChunkIds, formatMatrix } from './matrix.js';
 import type { DocumentResult } from './schemas.js';
+import type { ReadProgress } from './progress.js';
 import { secondLooks } from './looks.js';
 import { runWorker } from './worker.js';
 
@@ -24,7 +26,15 @@ export type WorkerInput = typeof WorkerInputState.State;
 /** Rough tokens one worker reads and writes, for the budget check. */
 const WORKER_OVERHEAD_TOKENS = 2_500;
 
-export function listDocumentsNode(deps: RagGraphDeps) {
+/** Tokens a read of every document is expected to use. */
+export function estimateReadTokens(documents: DocumentInfo[]): number {
+  return documents.reduce(
+    (sum, d) => sum + Math.min(d.tokenCount, WHOLE_DOCUMENT_MAX_TOKENS) + WORKER_OVERHEAD_TOKENS,
+    0
+  );
+}
+
+export function listDocumentsNode(deps: RagGraphDeps, progress: ReadProgress) {
   return async (state: State): Promise<Update> => {
     const started = Date.now();
     deps.onStep({
@@ -45,10 +55,11 @@ export function listDocumentsNode(deps: RagGraphDeps) {
       return { documents, documentCount: 0, activeDocumentCount: 0, outcome: 'abstained' };
     }
     if (documents.length > MAX_CHAT_DOCUMENTS) {
+      const reply = `This question covers ${documents.length} documents, and one question can read at most ${MAX_CHAT_DOCUMENTS}. Pick fewer documents with the document filter and ask again.`;
       deps.onStep({
         id: 'retrieve',
         label: 'Document search',
-        detail: `This question covers ${documents.length} documents, too many for one chat turn.`,
+        detail: `This question covers ${documents.length} documents; the limit is ${MAX_CHAT_DOCUMENTS}.`,
         status: 'abstained',
         durationMs: Date.now() - started,
       });
@@ -56,21 +67,30 @@ export function listDocumentsNode(deps: RagGraphDeps) {
         documents: [],
         documentCount: documents.length,
         activeDocumentCount: documents.length,
-        outcome: 'needs_job',
+        outcome: 'too_many_documents',
+        reply,
       };
     }
-    await deps.reserveTokens?.(
-      documents.reduce(
-        (sum, d) => sum + Math.min(d.tokenCount, WHOLE_DOCUMENT_MAX_TOKENS) + WORKER_OVERHEAD_TOKENS,
-        0
-      )
-    );
+    const needed = estimateReadTokens(documents);
+    const remaining = (await deps.remainingTokens?.()) ?? null;
+    if (remaining !== null && needed > remaining) {
+      // Not a failure: the question is answered from the best passages instead.
+      deps.onStep({
+        id: 'retrieve',
+        label: 'Document search',
+        detail: 'Reading every document would use more than your free allowance, so the best passages are searched instead.',
+        status: 'running',
+      });
+      return { documents: [], documentCount: documents.length, scope: 'focused', degraded: true };
+    }
+    await deps.reserveTokens?.(needed);
     deps.onStep({
       id: 'retrieve',
       label: 'Document search',
       detail: `Reading ${pluralize(documents.length, 'document')} one by one for ${pluralize(state.fields.length, 'field')}.`,
       status: 'running',
     });
+    progress.start(documents.length);
     return {
       documents,
       documentCount: documents.length,
@@ -80,9 +100,10 @@ export function listDocumentsNode(deps: RagGraphDeps) {
   };
 }
 
-export function workerNode(deps: RagGraphDeps, callHelper: HelperCaller) {
+export function workerNode(deps: RagGraphDeps, callHelper: HelperCaller, progress: ReadProgress) {
   return async (input: WorkerInput): Promise<{ results: DocumentResult[] }> => {
     const result = await runWorker(deps, callHelper, input.document, input.fields);
+    progress.finished();
     return { results: [result] };
   };
 }
@@ -128,7 +149,7 @@ export interface SynthesisInput {
 export async function synthesise(
   deps: Pick<
     RagGraphDeps,
-    | 'documents' | 'answerer' | 'answerThinks' | 'history' | 'question' | 'ledger'
+    | 'documents' | 'answerer' | 'answerThinks' | 'answerLabel' | 'cacheScope' | 'history' | 'question' | 'ledger'
     | 'onStep' | 'onCitations' | 'onText' | 'onReasoning' | 'signal'
   >,
   input: SynthesisInput
@@ -143,34 +164,15 @@ export async function synthesise(
   const confidence = anyFound ? CONFIDENCE_LEVELS.MEDIUM : CONFIDENCE_LEVELS.ABSTAINED;
   deps.onCitations(citations, confidence);
 
-  const started = Date.now();
-  deps.onStep(
-    deps.answerThinks
-      ? { id: 'think', label: 'Thinking', detail: '', status: 'running' }
-      : { id: 'generate', label: 'Answer', detail: 'Writing the answer.', status: 'running' }
-  );
-  const result = await deps.answerer.generate({
+  const result = await writeAnswer(deps, {
     system: `${GROUNDED_SYSTEM_PROMPT}\n\n${SYNTHESIS_INSTRUCTIONS}`,
-    turns: buildPromptTurns({
+    messages: buildGroundedMessages({
       history: deps.history,
       contextBlock: buildSandboxedContext(citations),
-      question: deps.question,
-      notes: `Matrix of what each document says:\n${matrix}${computed ? `\n\nComputed in code:\n${computed}` : ''}`,
+      isFullContext: false,
+      userQuery: `${deps.question}\n\nMatrix of what each document says:\n${matrix}${computed ? `\n\nComputed in code:\n${computed}` : ''}`,
     }),
-    signal: AbortSignal.any([deps.signal, AbortSignal.timeout(ANSWER_TIMEOUT_MS)]),
-    onText: deps.onText,
-    onReasoning: deps.onReasoning,
-  });
-  deps.ledger.record('generate', deps.answerer.modelId, result.usage);
-  if (deps.answerThinks) {
-    deps.onStep({ id: 'think', label: 'Thinking', detail: '', status: 'done', durationMs: Date.now() - started });
-  }
-  deps.onStep({
-    id: 'generate',
-    label: 'Answer',
-    detail: 'Written from what each document says.',
-    status: 'done',
-    durationMs: Date.now() - started,
+    cacheScope: deps.cacheScope,
   });
   return {
     citations,

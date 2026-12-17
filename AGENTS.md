@@ -2,7 +2,7 @@
 
 Groundly is a privacy-first, multi-tenant, citation-grounded RAG workspace built with TypeScript throughout:
 - `apps/web` — Next.js 16.5 (App Router, Turbopack), Tailwind CSS v4.3, shadcn/ui (`@base-ui/react`), TanStack Query v5, Vercel AI SDK (`@ai-sdk/react`)
-- `apps/api` — Express 5, Drizzle ORM, PostgreSQL (`pgvector` + `tsvector` + RLS), Vercel AI SDK (`ai`), LlamaParse v2 (`@llamaindex/llama-cloud`), Deepgram `nova-3`
+- `apps/api` — Express 5, Drizzle ORM, PostgreSQL (`pgvector` + `tsvector` + RLS), LangGraph (`@langchain/langgraph`) for the steps of a turn, Vercel AI SDK (`ai`) for every model call, LlamaParse v2 (`@llamaindex/llama-cloud`), Deepgram `nova-3`
 - `packages/shared` — Shared Zod schemas, constants (`as const` maps), model registry, and TypeScript contracts
 
 ## Architecture Invariants (Never Violate)
@@ -18,6 +18,8 @@ Groundly is a privacy-first, multi-tenant, citation-grounded RAG workspace built
    - `@llamaindex/llama-cloud` `PollingOptions` (`pollingInterval`, `maxInterval`, `timeout`) uses **seconds**, not milliseconds; `parsing.create()` may return cached `status: 'COMPLETED'` immediately without firing a webhook.
    - `shadcn/ui` in `apps/web` uses `@base-ui/react` (`render={...}` and `delay`), not Radix `asChild` / `openDelay`.
 
+9. **One Engine, One Model Layer:** LangGraph (`apps/api/src/langgraph/`) runs every chat turn and long job. Nodes call models only through the ports in `langgraph/ports.ts`, which `langgraph/models.ts` implements with the AI SDK. Do not add LangChain model packages, and keep LangSmith tracing off (`langgraph/config.ts`).
+
 ## Scoped Domain Rules (Load Only When Relevant)
 
 - [`.claude/rules/rag-pipeline.md`](./.claude/rules/rag-pipeline.md) — Table-aware chunking, hybrid RRF SQL, abstention gate, token budgeting.
@@ -29,6 +31,7 @@ Groundly is a privacy-first, multi-tenant, citation-grounded RAG workspace built
 ```bash
 pnpm dev     # Run Express API (:4000) and Next.js Web (:3000) in parallel
 pnpm db:push # Apply Drizzle schema, pgvector HNSW/GIN indexes, and RLS policies
+pnpm db:setup-checkpoints # Create LangGraph's checkpoint tables (long jobs only)
 pnpm lint    # Typecheck @groundly/shared + @groundly/api, ESLint @groundly/web
 pnpm test    # Run Vitest unit + live Neon RLS integration suite
 pnpm build   # Full production build of shared, API, and web

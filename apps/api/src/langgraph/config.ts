@@ -26,7 +26,8 @@ export const GRAPH_TIMEOUT_MS = 300_000;
 /** A bug that loops stops here. Each-document turns need one step per document. */
 export const GRAPH_RECURSION_LIMIT = 120;
 
-export const MAX_SEARCH_QUERIES = 6;
+/** Searches the plan may add to the question. A question needing more facts is assessed instead. */
+export const MAX_SEARCH_QUERIES = 8;
 /** Extra rounds of searching for facts the evidence does not yet hold. */
 export const MAX_SEARCH_ROUNDS = 2;
 /** Required facts the assessor may grow the plan's list to. */

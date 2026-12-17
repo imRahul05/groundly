@@ -40,7 +40,20 @@ import {
 } from '../services/document-text.js';
 import { sendRouteError } from '../lib/errors.js';
 import { createProductionRuntime } from '../langgraph/jobs/runtime.js';
-import { cancelJobsForDocument } from '../langgraph/jobs/service.js';
+import { removeJobThreads, scrubJobsOfDocument } from '../langgraph/jobs/cleanup.js';
+
+/** True when the saved steps of these jobs are gone; a failure is logged and reported. */
+async function removeJobDataOf(jobIds: string[]): Promise<boolean> {
+  try {
+    await removeJobThreads(createProductionRuntime(), jobIds);
+    return true;
+  } catch (error) {
+    console.error(
+      `[langgraph-job] could not remove the saved steps of a deleted document: ${error instanceof Error ? error.name : 'error'}`
+    );
+    return false;
+  }
+}
 import {
   createPresignedDownloadUrl,
   createPresignedUploadUrl,
@@ -629,8 +642,11 @@ documentsRouter.delete('/:id', async (req: Request, res: Response) => {
       return null;
     }
     await scrubOrphanedCitations(tx, authReq.user.userId);
+    // Jobs that read this document lose their result and review in the same
+    // transaction; their saved steps are removed right after it.
+    const jobIds = await scrubJobsOfDocument(tx, authReq.user.userId, parsedId.data);
 
-    return versionPaths.map((v) => v.storagePath);
+    return { paths: versionPaths.map((v) => v.storagePath), jobIds };
   });
 
   if (!deletedResult) {
@@ -639,22 +655,15 @@ documentsRouter.delete('/:id', async (req: Request, res: Response) => {
   }
 
   const removed = await Promise.all(
-    deletedResult.map((filePath) => deleteStoredDocument(filePath))
+    deletedResult.paths.map((filePath) => deleteStoredDocument(filePath))
   );
-
-  // A job that read this document must not keep its saved steps.
-  await cancelJobsForDocument(
-    createProductionRuntime(),
-    authReq.user.userId,
-    parsedId.data
-  ).catch((error: Error) => {
-    console.error(`[langgraph-job] could not cancel jobs of a deleted document: ${error.name}`);
-  });
+  const jobDataRemoved = await removeJobDataOf(deletedResult.jobIds);
 
   res.json({
     deleted: true,
     documentId: parsedId.data,
     filesRemoved: removed.every(Boolean),
+    jobDataRemoved,
   });
 });
 
@@ -673,6 +682,7 @@ documentsRouter.delete(
       return;
     }
 
+    let jobIds: string[] = [];
     const storagePath = await withTenantDb(authReq.user.userId, async (tx) => {
       const [ver] = await tx
         .select()
@@ -700,6 +710,8 @@ documentsRouter.delete(
         );
 
       await scrubOrphanedCitations(tx, authReq.user.userId);
+      // Jobs do not record versions, so this is treated like deleting the document.
+      jobIds = await scrubJobsOfDocument(tx, authReq.user.userId, docId.data);
 
       // If the deleted version was active, promote the most recent ready version or clear activeVersionId
       if (ver.isActive) {
@@ -742,6 +754,7 @@ documentsRouter.delete(
     }
 
     const filesRemoved = await deleteStoredDocument(storagePath);
-    res.json({ deleted: true, versionId: versionId.data, filesRemoved });
+    const jobDataRemoved = await removeJobDataOf(jobIds);
+    res.json({ deleted: true, versionId: versionId.data, filesRemoved, jobDataRemoved });
   }
 );

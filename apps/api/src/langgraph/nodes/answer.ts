@@ -9,15 +9,15 @@ import { findWeaklySupportedClaims } from '../../services/claim-check.js';
 import {
   ANSWER_CONTEXT_MAX_TOKENS,
   ANSWER_CONTEXT_MAX_TOKENS_EVERY_ITEM,
-  ANSWER_TIMEOUT_MS,
   MAX_CHECKED_PASSAGE_CHARS,
 } from '../config.js';
 import { pluralize, type HelperCaller, type RagGraphDeps } from '../context.js';
 import { fitEvidenceToBudget, numberCitations } from '../evidence.js';
-import { CLAIM_CHECK_SYSTEM_PROMPT, buildFactNotes } from '../prompts.js';
+import { CLAIM_CHECK_SYSTEM_PROMPT, DEGRADED_NOTICE, buildFactNotes } from '../prompts.js';
 import { claimCheckSchema } from '../schemas.js';
 import type { State, Update } from '../state.js';
-import { buildPromptTurns } from './prompt.js';
+import { buildGroundedMessages } from '../../services/prompt-builder.js';
+import { writeAnswer } from './write.js';
 
 export function generateNode(deps: RagGraphDeps) {
   return async (state: State): Promise<Update> => {
@@ -25,66 +25,58 @@ export function generateNode(deps: RagGraphDeps) {
     const budget = state.wantsEveryItem
       ? ANSWER_CONTEXT_MAX_TOKENS_EVERY_ITEM
       : ANSWER_CONTEXT_MAX_TOKENS;
+    // A whole small document set is sent exactly as retrieval built it, so
+    // the provider's cache of the previous turn still matches.
+    const whole = state.isFullContext && state.fullContextBlock !== '';
     const fit = fitEvidenceToBudget(state.evidence, state.facts, budget);
-    const citations = numberCitations(fit.kept);
-    const contextBlock = buildSandboxedContext(citations);
+    const citations = whole ? state.evidence.map((p) => p.item) : numberCitations(fit.kept);
+    const contextBlock = whole ? state.fullContextBlock : buildSandboxedContext(citations);
+    const contextTokens = whole ? fit.tokensBefore : fit.tokensAfter;
 
     if (!isRetry) {
-      if (fit.cut.length > 0) {
+      if (!whole && fit.cut.length > 0) {
         // Counts only: what was cut is never logged.
         console.info(
           `[langgraph] trimmed evidence passagesCut=${fit.cut.length} passagesKept=${fit.kept.length} tokensBefore=${fit.tokensBefore} tokensAfter=${fit.tokensAfter}`
         );
       }
-      const documents = new Set(fit.kept.map((p) => p.item.documentId)).size;
+      const documents = new Set(citations.map((p) => p.documentId)).size;
       deps.onStep({
         id: 'retrieve',
         label: 'Document search',
-        detail: `Picked ${pluralize(fit.kept.length, 'passage')} from ${pluralize(documents, 'document')} (${fit.tokensAfter.toLocaleString('en-US')} tokens). Ran ${pluralize(state.searched.length, 'search')}${state.rounds > 0 ? ` in ${state.rounds + 1} rounds` : ''}.`,
+        detail: whole
+          ? `Short enough to read in full (${contextTokens.toLocaleString('en-US')} tokens).`
+          : `Picked the ${pluralize(citations.length, 'best passage')} from ${pluralize(documents, 'document')} (${contextTokens.toLocaleString('en-US')} tokens${state.wasReranked ? ', reranked' : ''}).${state.searched.length > 1 ? ` Ran ${state.searched.length} searches to cover every part of the question.` : ''}`,
         status: 'done',
         durationMs: state.retrievalMs,
       });
       deps.onCitations(citations, state.confidence);
     }
 
-    const started = Date.now();
-    deps.onStep(
-      deps.answerThinks
-        ? { id: 'think', label: 'Thinking', detail: '', status: 'running' }
-        : { id: 'generate', label: 'Answer', detail: 'Writing the answer.', status: 'running' }
+    const notes = buildFactNotes(
+      state.facts.filter((f) => f.status === 'missing').map((f) => f.fact),
+      state.facts.filter((f) => f.status === 'conflicting').map((f) => f.fact)
     );
-    const result = await deps.answerer.generate({
+    const result = await writeAnswer(deps, {
       system: GROUNDED_SYSTEM_PROMPT,
-      turns: buildPromptTurns({
+      messages: buildGroundedMessages({
         history: deps.history,
         contextBlock,
-        question: deps.question,
-        notes: buildFactNotes(
-          state.facts.filter((f) => f.status === 'missing').map((f) => f.fact),
-          state.facts.filter((f) => f.status === 'conflicting').map((f) => f.fact)
-        ),
+        isFullContext: whole,
+        userQuery: notes ? `${deps.question}\n\n${notes}` : deps.question,
       }),
-      signal: AbortSignal.any([deps.signal, AbortSignal.timeout(ANSWER_TIMEOUT_MS)]),
-      onText: deps.onText,
-      onReasoning: deps.onReasoning,
-    });
-    deps.ledger.record('generate', deps.answerer.modelId, result.usage);
-
-    if (deps.answerThinks) {
-      deps.onStep({ id: 'think', label: 'Thinking', detail: '', status: 'done', durationMs: Date.now() - started });
-    }
-    deps.onStep({
-      id: 'generate',
-      label: 'Answer',
-      detail: 'Written from the passages found.',
-      status: 'done',
-      durationMs: Date.now() - started,
+      cacheScope: state.contextKey ?? deps.cacheScope,
     });
     const isEmpty = result.text.trim().length === 0;
+    // Said once, at the end of an answer that read only the best passages.
+    const suffix = state.degraded && !isEmpty ? `\n\n${DEGRADED_NOTICE}` : '';
+    if (suffix) {
+      deps.onText(suffix);
+    }
     return {
       citations,
-      contextTokens: fit.tokensAfter,
-      answer: result.text,
+      contextTokens,
+      answer: `${result.text}${suffix}`,
       reasoning: result.reasoning,
       finishReason: result.finishReason,
       emptyRetries: isEmpty ? state.emptyRetries + 1 : state.emptyRetries,

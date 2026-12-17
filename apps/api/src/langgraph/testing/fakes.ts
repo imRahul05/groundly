@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import type { ModelMessage } from 'ai';
 import type { z } from 'zod';
 import {
   CHUNK_TYPES,
   CONFIDENCE_LEVELS,
   MODEL_IDS,
   type CitationItem,
+  type ConfidenceLevel,
   type TraceStep,
 } from '@groundly/shared';
 import type { RagGraphDeps } from '../context.js';
@@ -16,7 +18,6 @@ import {
   type DocumentAccess,
   type HelperModel,
   type ModelUsage,
-  type PromptTurn,
   type RetrievalResult,
   type StructuredCall,
   type StructuredResult,
@@ -88,7 +89,7 @@ export class FakeHelper implements HelperModel {
       throw new Error(`no script for ${call.name}`);
     }
     return {
-      data: call.schema.parse(script(call.prompt, this.calls[call.name] ?? 0)),
+      data: call.schema.parse(withDefaults(call.name, script(call.prompt, this.calls[call.name] ?? 0))),
       usage: HELPER_USAGE,
     };
   }
@@ -96,17 +97,32 @@ export class FakeHelper implements HelperModel {
 
 export class FakeAnswerer implements AnswerModel {
   modelId: string = ANSWER_ID;
-  requests: PromptTurn[][] = [];
+  /** What the model was sent, as plain role and text, whatever the message shape. */
+  requests: { role: string; text: string }[][] = [];
+  cacheScopes: string[] = [];
+  messageLists: ModelMessage[][] = [];
   systems: string[] = [];
   text = 'The fee is five dollars [1].';
   texts: string[] = [];
   async generate(call: {
     system: string;
-    turns: PromptTurn[];
+    messages: ModelMessage[];
+    cacheScope: string;
     signal: AbortSignal;
     onText?: (delta: string) => void;
+    onReasoning?: (delta: string) => void;
   }): Promise<AnswerResult> {
-    this.requests.push(call.turns);
+    this.messageLists.push(call.messages);
+    this.cacheScopes.push(call.cacheScope);
+    this.requests.push(
+      call.messages.map((m) => ({
+        role: m.role,
+        text:
+          typeof m.content === 'string'
+            ? m.content
+            : m.content.map((part) => (part.type === 'text' ? part.text : '')).join(''),
+      }))
+    );
     this.systems.push(call.system);
     const text = this.texts.shift() ?? this.text;
     for (const word of text.split(/(?<= )/)) {
@@ -135,11 +151,16 @@ export interface Harness {
   /** Everything the client would see, in order. */
   events: string[];
   queries: string[];
+  /** The extra searches each retrieval was given. */
+  planned: string[][];
 }
 
 /** A graph run with fake models; `retrieve` answers each query from a script. */
 export function harness(options: {
   retrieve: (query: string, call: number) => CitationItem[];
+  /** Retrieval confidence; anything but high is a sign of a gap. */
+  confidence?: ConfidenceLevel;
+  emptyExtraSearches?: number;
   overrides?: Partial<RagGraphDeps>;
 }): Harness {
   const helper = new FakeHelper();
@@ -150,11 +171,16 @@ export function harness(options: {
   const steps: TraceStep[] = [];
   const events: string[] = [];
   const queries: string[] = [];
+  const planned: string[][] = [];
   const deps: RagGraphDeps = {
     question: 'What is the fee?',
     history: { turns: [], skippedCount: 0 },
     outline: 'Contract: Fees; Termination',
     documentTitles: ['Contract'],
+    cacheScope: 'conversation-1',
+    plainFirstQuestion: false,
+    helperLabel: 'Helper',
+    answerLabel: 'Answerer',
     helper,
     looker,
     answerer,
@@ -163,11 +189,20 @@ export function harness(options: {
       queries.push(request.query);
       const citations = options.retrieve(request.query, queries.length);
       events.push(`retrieve:${request.query}`);
+      const plan = await request.plan;
+      planned.push(plan.searches);
       return {
         citations,
         shouldAbstain: citations.length === 0,
-        confidence: CONFIDENCE_LEVELS.HIGH,
+        confidence: options.confidence ?? CONFIDENCE_LEVELS.HIGH,
         activeDocumentCount: 1,
+        contextBlock: '',
+        contextChunkTokens: 0,
+        isFullContext: false,
+        contextKey: null,
+        wasReranked: false,
+        searchCount: 1 + plan.searches.length,
+        emptyExtraSearches: options.emptyExtraSearches ?? 0,
       };
     },
     documents: NO_DOCUMENTS,
@@ -183,6 +218,8 @@ export function harness(options: {
     ...options.overrides,
   };
   helper.scripts.plan = () => ({
+    action: 'retrieve',
+    reply: '',
     question: 'What is the fee?',
     searches: [],
     requiredFacts: ['the fee'],
@@ -201,7 +238,7 @@ export function harness(options: {
       },
     ],
   });
-  return { deps, helper, looker, answerer, ledger, steps, events, queries };
+  return { deps, helper, looker, answerer, ledger, steps, events, queries, planned };
 }
 
 export { NO_USAGE };
@@ -311,4 +348,9 @@ export function workerOutput(
     ownTitle: extra.ownTitle ?? '',
     parties: extra.parties ?? [],
   };
+}
+
+/** Plans written before routing existed get the defaults a plain question has. */
+function withDefaults(name: string, output: object): object {
+  return name === 'plan' ? { action: 'retrieve', reply: '', ...output } : output;
 }

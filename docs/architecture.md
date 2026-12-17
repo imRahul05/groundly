@@ -14,13 +14,16 @@ flowchart TB
     Db[("PostgreSQL (Neon) — pgvector HNSW + GIN tsvector + FORCE RLS")]
     S3[("Neon Object Storage (S3-Compatible, Private per-user keys)")]
     Llama["LlamaParse v2 (Push Webhooks in Prod / 1s Polling Locally)"]
+    Graph["LangGraph (steps of a chat turn, long jobs)"]
     LLM["Vercel AI SDK (Gemini / OpenAI / Anthropic) + Deepgram nova-3"]
 
     Web --> Proxy --> Api
     Api --> Db
     Api --> S3
     Api <--> Llama
-    Api --> LLM
+    Api --> Graph
+    Graph --> LLM
+    Graph --> Db
 ```
 
 ---
@@ -89,24 +92,48 @@ stateDiagram-v2
 
 ---
 
-## 4. Hybrid Grounded RAG & Security Pipeline
+## 4. How a Question Is Answered
+
+LangGraph runs the steps (`apps/api/src/langgraph/graph.ts`). The Vercel AI SDK makes every model call (`langgraph/models.ts`), so the steps are the same for Gemini, Claude and GPT. A cheap helper model plans and checks; the model the user picked writes the answer.
+
+```mermaid
+flowchart TB
+    Q["Question"] --> Start["Plan + first search at the same time"]
+    Start -- "Greeting or refusal" --> Reply["Short reply, no search"]
+    Start -- "One topic" --> Gap{"Evidence found?"}
+    Gate{"Same facts from every document?"}
+    Start -- "Every document" --> Gate
+    Gap -- "None" --> Abstain["Abstain, no answer is generated"]
+    Gap -- "Something looks missing" --> Assess["List found and missing facts, search again (max 2 rounds)"]
+    Assess --> Write["Write the answer (streamed)"]
+    Gap -- "Yes" --> Write
+    Gate -- "Up to 25 documents" --> Workers["Read each document separately, 4 at a time"]
+    Gate -- "More than 25" --> Fewer["Ask for fewer documents"]
+    Gate -- "Free allowance too low" --> Gap
+    Workers --> Second["Second look at 'not stated' by the chosen model"]
+    Second --> Compute["Code verifies quotes, adds up and ranks"]
+    Compute --> Write
+    Write --> Check["Claim, citation and number checks"]
+```
+
+- **Two paths, one engine:** The short path costs one plan, one search and one answer. Only questions that need the same facts from several documents pay for reading each one.
+- **Evidence is never dropped:** The gap check judges facts ("is the start date stated?"), not passages. It can add evidence but cannot remove any.
+- **One worker per document:** Each worker fills a fixed form and must quote the text or say "not stated". Code checks the quote against the document. Totals, rankings and end dates are computed in code, and a partial total is labelled as partial.
+- **Long jobs** (`/api/jobs`, up to 200 documents): the same workers, with an approval step that shows the estimated cost. Progress is saved in Postgres after each document, so a restarted server continues where it stopped. Saved progress is deleted when the job ends. There is no screen for jobs yet.
+
+Inside each search:
 
 ```mermaid
 flowchart LR
-    Q["User Question"] --> E["Embed Query (1536d)"]
-    Q --> Plan["Search plan (section names, up to 8 extra searches)"]
-    Plan --> E
-    Plan --> L
+    Q["Question + up to 8 planned searches"] --> E["Embed (1536d)"]
     E --> V["pgvector HNSW Top-K"]
     Q --> L["Postgres tsvector GIN Top-K"]
     V --> RRF["Reciprocal Rank Fusion (RRF)"]
     L --> RRF
-    RRF --> Gate{"Evidence Floor Met?"}
-    Gate -- "No" --> Abstain["Abstain (0 LLM Tokens)"]
-    Gate -- "Yes" --> Complete["Complete small sections and short documents"]
+    RRF --> Floor{"Evidence Floor Met?"}
+    Floor -- "No" --> Abstain["No evidence"]
+    Floor -- "Yes" --> Complete["Complete small sections and short documents"]
     Complete --> Sandbox["Nonce XML Sandbox (<untrusted_document_chunk nonce='...'>)"]
-    Sandbox --> Stream["Vercel AI SDK Stream (CoT + Cited Answer)"]
-    Stream --> Verify["Post-Generation Citation & Number Verifier"]
 ```
 
 - **Search Plan:** A small model reads the question and the section names and writes one extra search per missing fact, in the document's own terms. Each extra search keeps its best passage.
@@ -120,5 +147,5 @@ flowchart LR
 ## 5. Multi-Tenant Isolation (PostgreSQL RLS) & Auth
 
 - **Authentication:** Google OAuth via **Neon Managed Better Auth** (`@neondatabase/auth`), issuing short-lived Ed25519 JWTs verified by Express against Neon's public JWKS endpoint.
-- **Database-Engine Isolation:** Every tenant route runs inside `withTenantDb(userId, tx => ...)`, executing `SELECT set_config('app.current_user_id', $1, true)` inside the transaction. All 6 tenant tables enforce `FORCE ROW LEVEL SECURITY` using a `NOBYPASSRLS` application role (`apps/api/src/__tests__/storage-rls.test.ts` verifies cross-tenant isolation against live Postgres even without a `WHERE user_id` clause).
+- **Database-Engine Isolation:** Every tenant route runs inside `withTenantDb(userId, tx => ...)`, executing `SELECT set_config('app.current_user_id', $1, true)` inside the transaction. All 7 tenant tables enforce `FORCE ROW LEVEL SECURITY` using a `NOBYPASSRLS` application role (`apps/api/src/__tests__/storage-rls.test.ts` verifies cross-tenant isolation against live Postgres even without a `WHERE user_id` clause).
 - **BYOK Key Vault:** Supports **Encrypted at rest (AES-256-GCM)** or **Session-only (browser memory header, never persisted to DB)** with 1-click deletion, plus an optional server-side `DEMO_GOOGLE_API_KEY`.

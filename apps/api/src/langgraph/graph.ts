@@ -4,6 +4,7 @@ import { CONFIDENCE_LEVELS, type CitationItem, type ConfidenceLevel } from '@gro
 import {
   GRAPH_RECURSION_LIMIT,
   MAX_EMPTY_RETRIES,
+  MAX_SEARCH_QUERIES,
   WORKER_CONCURRENCY,
   ANSWER_TIMEOUT_MS,
 } from './config.js';
@@ -12,8 +13,9 @@ import { RagState, type Outcome, type State, type Update } from './state.js';
 import { streamEventSchema } from './stream.js';
 import { assessNode } from './nodes/assess.js';
 import { abstainNode, checkNode, generateNode } from './nodes/answer.js';
-import { planNode } from './nodes/plan.js';
-import { retrieveNode } from './nodes/retrieve.js';
+import { startNode } from './nodes/start.js';
+import { retrieveNode, searchNode } from './nodes/retrieve.js';
+import { createReadProgress } from './eachdoc/progress.js';
 import { gateNode, listDocumentsNode, secondLookNode, synthesiseNode, workerNode, WorkerInputState, type WorkerInput } from './eachdoc/nodes.js';
 import type { AnswerFinishReason } from './ports.js';
 
@@ -39,13 +41,17 @@ export interface RagGraphResult {
   secondLooks: number;
   secondLookFinds: number;
   retrievalMs: number;
+  /** What to say for a greeting, a refusal or a question over too many documents. */
+  reply: string;
+  /** The each-document read did not fit the free allowance; the best passages were used. */
+  degraded: boolean;
 }
 
 /**
  * Corrective RAG for focused questions:
  *
- *   plan -> retrieve -> assess -> (retrieve for missing facts, 2 rounds) ->
- *   generate (streamed) -> check
+ *   start (plan + first search) -> [assess -> retrieve for missing facts, only
+ *   when the evidence shows a gap] -> generate (streamed) -> check
  *
  * Evidence only grows; the assessor judges facts and never removes passages.
  */
@@ -63,12 +69,23 @@ export function buildRagGraph(deps: RagGraphDeps) {
         onReasoning: (delta) => config.writer?.({ kind: 'reasoning', delta }),
       })(state);
 
-  const afterPlan = (state: State): 'retrieve' | 'list_documents' =>
-    state.scope === 'each_document' ? 'list_documents' : 'retrieve';
-  /** One worker per document; LangGraph runs them with limited concurrency. */
-  const fanOut = (state: State): Send[] | 'abstain' | typeof END => {
-    if (state.outcome === 'needs_job') {
+  const progress = createReadProgress(deps);
+  const afterStart = (state: State): 'list_documents' | 'generate' | 'assess' | 'abstain' | typeof END => {
+    if (state.outcome === 'greeting' || state.outcome === 'refused') {
       return END;
+    }
+    if (state.scope === 'each_document') {
+      return 'list_documents';
+    }
+    return afterRetrieve(state);
+  };
+  /** One worker per document; LangGraph runs them with limited concurrency. */
+  const fanOut = (state: State): Send[] | 'abstain' | 'search' | typeof END => {
+    if (state.outcome === 'too_many_documents') {
+      return END;
+    }
+    if (state.degraded) {
+      return 'search';
     }
     if (state.documents.length === 0) {
       return 'abstain';
@@ -77,12 +94,22 @@ export function buildRagGraph(deps: RagGraphDeps) {
       (document): Send => new Send('worker', { document, fields: state.fields } satisfies WorkerInput)
     );
   };
+  /** Cheap by default: the assessment runs only when the evidence shows a gap. */
   const afterRetrieve = (state: State): 'assess' | 'generate' | 'abstain' => {
     if (state.zeroEvidence || state.evidence.length === 0) {
       return 'abstain';
     }
+    if (state.rounds === 0) {
+      const hasGap =
+        state.confidence !== CONFIDENCE_LEVELS.HIGH ||
+        state.emptyExtraSearches > 0 ||
+        // More facts than searches: some were never looked for.
+        state.facts.length > MAX_SEARCH_QUERIES ||
+        state.degraded && state.facts.length > 1;
+      return hasGap ? 'assess' : 'generate';
+    }
     // A round that found nothing new would only repeat the assessment.
-    return state.rounds > 0 && state.newPassageCount === 0 ? 'generate' : 'assess';
+    return state.newPassageCount === 0 ? 'generate' : 'assess';
   };
   const afterAssess = (state: State): 'retrieve' | 'generate' =>
     state.searches.length > 0 ? 'retrieve' : 'generate';
@@ -92,20 +119,22 @@ export function buildRagGraph(deps: RagGraphDeps) {
       : 'check';
 
   return new StateGraph(RagState)
-    .addNode('plan', planNode(deps, callHelper), { timeout: NODE_TIMEOUT_MS })
+    .addNode('start', startNode(deps, callHelper), { timeout: NODE_TIMEOUT_MS })
+    .addNode('search', searchNode(deps), { timeout: NODE_TIMEOUT_MS })
     .addNode('retrieve', retrieveNode(deps), { timeout: NODE_TIMEOUT_MS })
     .addNode('assess', assessNode(deps, callHelper), { timeout: NODE_TIMEOUT_MS })
     .addNode('generate', streaming(generateNode), { timeout: NODE_TIMEOUT_MS })
     .addNode('check', checkNode(deps, callHelper), { timeout: NODE_TIMEOUT_MS })
-    .addNode('list_documents', listDocumentsNode(deps), { timeout: NODE_TIMEOUT_MS })
-    .addNode('worker', workerNode(deps, callHelper), { input: WorkerInputState, timeout: NODE_TIMEOUT_MS })
+    .addNode('list_documents', listDocumentsNode(deps, progress), { timeout: NODE_TIMEOUT_MS })
+    .addNode('worker', workerNode(deps, callHelper, progress), { input: WorkerInputState, timeout: NODE_TIMEOUT_MS })
     .addNode('second_look', secondLookNode(deps, callLooker), { timeout: NODE_TIMEOUT_MS })
     .addNode('gate', gateNode(deps))
     .addNode('synthesise', streaming(synthesiseNode), { timeout: NODE_TIMEOUT_MS })
     .addNode('abstain', abstainNode(deps))
-    .addEdge(START, 'plan')
-    .addConditionalEdges('plan', afterPlan, ['retrieve', 'list_documents'])
-    .addConditionalEdges('list_documents', fanOut, ['worker', 'abstain', END])
+    .addEdge(START, 'start')
+    .addConditionalEdges('start', afterStart, ['list_documents', 'assess', 'generate', 'abstain', END])
+    .addConditionalEdges('list_documents', fanOut, ['worker', 'abstain', 'search', END])
+    .addConditionalEdges('search', afterRetrieve, ['assess', 'generate', 'abstain'])
     .addEdge('worker', 'second_look')
     .addEdge('second_look', 'gate')
     .addEdge('gate', 'synthesise')
@@ -162,5 +191,7 @@ export async function runRagGraph(deps: RagGraphDeps): Promise<RagGraphResult> {
     secondLooks: final.secondLooks,
     secondLookFinds: final.secondLookFinds,
     retrievalMs: final.retrievalMs,
+    reply: final.reply,
+    degraded: final.degraded,
   };
 }

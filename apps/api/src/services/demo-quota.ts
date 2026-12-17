@@ -69,6 +69,19 @@ export async function assertDemoChatAllowed(userId: string): Promise<void> {
   }
 }
 
+/** Tokens the user may still spend on the shared key. */
+export async function getRemainingDemoTokens(userId: string): Promise<number> {
+  const used = await withTenantDb(userId, async (tx) => {
+    const [row] = await tx
+      .select({ demoTokensUsed: users.demoTokensUsed })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return row?.demoTokensUsed ?? 0;
+  });
+  return Math.max(0, env.DEMO_MAX_TOKENS_PER_USER - used);
+}
+
 export function estimateDemoReservation(contextChunkTokens: number): number {
   return Math.max(0, Math.round(contextChunkTokens)) + RESERVATION_OVERHEAD_TOKENS;
 }

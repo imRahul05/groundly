@@ -23,6 +23,8 @@ const FIELDS = [
 
 function eachDocumentPlan() {
   return {
+    action: 'retrieve' as const,
+    reply: '',
     question: 'Which of my contracts is most expensive per year?',
     searches: [],
     requiredFacts: [],
@@ -265,8 +267,11 @@ describe('each-document questions', () => {
 
     const result = await runRagGraph(t.deps);
 
-    expect(result.outcome).toBe('needs_job');
+    expect(result.outcome).toBe('too_many_documents');
     expect(result.documentCount).toBe(MAX_CHAT_DOCUMENTS + 1);
+    expect(result.reply).toContain(`${MAX_CHAT_DOCUMENTS + 1} documents`);
+    expect(result.reply).toContain(`at most ${MAX_CHAT_DOCUMENTS}`);
+    expect(result.reply.toLowerCase()).not.toContain('job');
     expect(t.helper.calls.worker).toBeUndefined();
     expect(t.answerer.requests).toHaveLength(0);
   });

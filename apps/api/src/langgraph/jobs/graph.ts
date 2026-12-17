@@ -49,12 +49,14 @@ export function buildJobGraph(deps: JobGraphDeps, checkpointer: BaseCheckpointSa
   const noop = (): void => undefined;
   const chatDeps = (question: string): Pick<
     RagGraphDeps,
-    | 'documents' | 'answerer' | 'answerThinks' | 'history' | 'question' | 'ledger'
+    | 'documents' | 'answerer' | 'answerThinks' | 'answerLabel' | 'cacheScope' | 'history' | 'question' | 'ledger'
     | 'onStep' | 'onCitations' | 'onText' | 'onReasoning' | 'signal'
   > => ({
     documents: deps.documents,
     answerer: deps.answerer,
     answerThinks: deps.answerThinks,
+    answerLabel: deps.answerer.modelId,
+    cacheScope: 'job',
     history: { turns: [], skippedCount: 0 },
     question,
     ledger: deps.ledger,

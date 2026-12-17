@@ -1,13 +1,15 @@
 import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
-import { db, withTenantDb } from '../db/client.js';
-import { documentVersions, users } from '../db/schema.js';
+import { db } from '../db/client.js';
+import { users } from '../db/schema.js';
 import {
   forgetSyncedUser,
   requireAuth,
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
-import { saveDemoUsageForDeletedAccount } from '../services/demo-quota.js';
+import { sendRouteError } from '../lib/errors.js';
+import { deleteAccountData } from '../services/account-deletion.js';
+import { createProductionRuntime } from '../langgraph/jobs/runtime.js';
 import { deleteStoredDocument } from '../services/storage.js';
 
 export const accountRouter = Router();
@@ -46,20 +48,12 @@ accountRouter.get('/me', async (req: Request, res: Response) => {
 
 accountRouter.delete('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
-
-  const filePaths = await withTenantDb(authReq.user.userId, async (tx) => {
-    const versions = await tx
-      .select({ storagePath: documentVersions.storagePath })
-      .from(documentVersions)
-      .where(eq(documentVersions.userId, authReq.user.userId));
-    await saveDemoUsageForDeletedAccount(tx, authReq.user.userId);
-    await tx.delete(users).where(eq(users.id, authReq.user.userId));
-    return versions.map((v) => v.storagePath);
-  });
-
-  forgetSyncedUser(authReq.user.userId);
-
-  await Promise.all(filePaths.map((p) => deleteStoredDocument(p)));
-
-  res.json({ deleted: true });
+  try {
+    const filePaths = await deleteAccountData(authReq.user.userId, createProductionRuntime());
+    forgetSyncedUser(authReq.user.userId);
+    await Promise.all(filePaths.map((p) => deleteStoredDocument(p)));
+    res.json({ deleted: true });
+  } catch (error) {
+    sendRouteError(res, error, 'Could not delete your account');
+  }
 });
