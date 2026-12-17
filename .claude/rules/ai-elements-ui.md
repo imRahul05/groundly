@@ -15,4 +15,4 @@
 - **Colour**: stage, cited-passage and warning colours come from the muted `--stage-*`, `--cite*` and `--warn*` tokens in `globals.css`. No green as an accent; colour only on the running stage, the cited highlight and warnings.
 - **Meter and Ask next**: the token meter shows four plain lines and the rest under "Details"; no tokens or prices inside answers. "Ask next" is built from `lib/ask-next.ts` with no model call.
 - **Touch targets**: controls on phones are at least 44px (`max-sm:min-h-11`); keep citation chips as they are.
-
+- **Account windows**: the profile menu opens API keys, Usage, Appearance, Quick start and Shortcuts as their own windows; Usage and Appearance are loaded on demand. Usage reads `GET /api/account/usage` only while open (`useUsageSummary`), numbers and model ids only. Theme changes go through `useThemeSwitch` so every switch uses the same transition.

@@ -23,6 +23,8 @@ interface WorkspaceSidebarProps {
   /** Shared-key allowance; null unless the chosen model runs on it. */
   allowance: DemoTokenQuota | null;
   onOpenKeys: () => void;
+  onOpenUsage: () => void;
+  onOpenAppearance: () => void;
   user: { email: string; name: string };
   onOpenGuide: () => void;
   onOpenShortcuts: () => void;
@@ -42,6 +44,8 @@ export function WorkspaceSidebar({
   onNavigate,
   allowance,
   onOpenKeys,
+  onOpenUsage,
+  onOpenAppearance,
   user,
   onOpenGuide,
   onOpenShortcuts,
@@ -179,6 +183,8 @@ export function WorkspaceSidebar({
           email={user.email}
           name={user.name}
           onOpenKeys={onOpenKeys}
+          onOpenUsage={onOpenUsage}
+          onOpenAppearance={onOpenAppearance}
           onOpenGuide={onOpenGuide}
           onOpenShortcuts={onOpenShortcuts}
           onLogout={onLogout}

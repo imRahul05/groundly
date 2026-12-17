@@ -65,9 +65,24 @@ import {
   CONVERSATIONS_QUERY_KEY,
   useConversations,
 } from '@/hooks/use-conversations';
+import { USAGE_QUERY_KEY } from '@/hooks/use-usage-summary';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { getErrorStatus } from '@/lib/api/http';
 import { LIBRARY_PATH, readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
+
+// Loaded only when their window is opened.
+const UsageDialog = dynamic(
+  () =>
+    import('@/components/workspace/usage-dialog').then((m) => m.UsageDialog),
+  { ssr: false }
+);
+const AppearanceDialog = dynamic(
+  () =>
+    import('@/components/workspace/appearance-dialog').then(
+      (m) => m.AppearanceDialog
+    ),
+  { ssr: false }
+);
 
 // Loaded only when the Library is opened.
 const DocumentLibrary = dynamic(
@@ -135,6 +150,8 @@ export function WorkspaceShell({
   const [isManualWelcomeOpen, setIsManualWelcomeOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [isUsageOpen, setIsUsageOpen] = useState(false);
+  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const router = useRouter();
   const isLibraryOpen = usePathname() === LIBRARY_PATH;
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -172,6 +189,8 @@ export function WorkspaceShell({
       }
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
+      // The Usage window reads fresh numbers the next time it opens.
+      void queryClient.invalidateQueries({ queryKey: USAGE_QUERY_KEY });
       if (activeConversationIdRef.current) {
         convs.invalidateConversationMessages(activeConversationIdRef.current);
       }
@@ -675,6 +694,8 @@ export function WorkspaceShell({
       onNavigate={() => setIsMobileSidebarOpen(false)}
       allowance={isUsingDemoModelKey ? demoTokenQuota : null}
       onOpenKeys={() => setIsVaultOpen(true)}
+      onOpenUsage={() => setIsUsageOpen(true)}
+      onOpenAppearance={() => setIsAppearanceOpen(true)}
       user={user}
       onOpenGuide={() => setIsManualWelcomeOpen(true)}
       onOpenShortcuts={() => setIsShortcutsOpen(true)}
@@ -883,9 +904,22 @@ export function WorkspaceShell({
         onNewChat={handleNewConversation}
         onOpenLibrary={() => router.push(LIBRARY_PATH)}
         onOpenKeys={() => setIsVaultOpen(true)}
+        onOpenUsage={() => setIsUsageOpen(true)}
+        onOpenAppearance={() => setIsAppearanceOpen(true)}
         onSelectConversation={handleSelectConversation}
         onOpenDocument={handleOpenDocument}
       />
+
+      {isUsageOpen && (
+        <UsageDialog
+          isOpen
+          onOpenChange={setIsUsageOpen}
+          allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+        />
+      )}
+      {isAppearanceOpen && (
+        <AppearanceDialog isOpen onOpenChange={setIsAppearanceOpen} />
+      )}
 
       <KeyboardShortcutsDialog
         isOpen={isShortcutsOpen}

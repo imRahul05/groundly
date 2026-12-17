@@ -3,7 +3,9 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import {
   FileText,
+  BarChart3,
   KeyRound,
+  MoonStar,
   Library,
   MessageSquare,
   Plus,
@@ -45,6 +47,8 @@ interface CommandPaletteProps {
   onNewChat: () => void;
   onOpenLibrary: () => void;
   onOpenKeys: () => void;
+  onOpenUsage: () => void;
+  onOpenAppearance: () => void;
   onSelectConversation: (conversationId: string) => void;
   onOpenDocument: (
     doc: Pick<DocumentItem, 'id' | 'title'>,
@@ -61,6 +65,8 @@ export function CommandPalette({
   onNewChat,
   onOpenLibrary,
   onOpenKeys,
+  onOpenUsage,
+  onOpenAppearance,
   onSelectConversation,
   onOpenDocument,
 }: CommandPaletteProps) {
@@ -88,6 +94,8 @@ export function CommandPalette({
       run: () => undefined,
     },
     { id: 'keys', group: 'Actions', label: 'API keys', icon: KeyRound, run: onOpenKeys },
+    { id: 'usage', group: 'Actions', label: 'Usage', icon: BarChart3, run: onOpenUsage },
+    { id: 'appearance', group: 'Actions', label: 'Appearance', icon: MoonStar, run: onOpenAppearance },
   ];
   const items: PaletteItem[] = [
     ...filterByQuery(
