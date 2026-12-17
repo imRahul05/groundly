@@ -1,0 +1,1176 @@
+{
+  "documents": [
+    {
+      "key": "msa",
+      "path": "../../../test-documents/01_aurora_msa_contract.pdf"
+    },
+    {
+      "key": "policy",
+      "path": "../../../test-documents/v2/aurora_security_policy.md"
+    },
+    {
+      "key": "hr",
+      "path": "../../../test-documents/06_hr_remote_work_handbook.docx"
+    },
+    {
+      "key": "manual",
+      "path": "./fixtures/long_operations_manual.md"
+    },
+    {
+      "key": "tarana",
+      "path": "./fixtures/hard_health_policy.md"
+    },
+    {
+      "key": "tarana-e07",
+      "path": "./fixtures/hard_health_endorsement.md"
+    },
+    {
+      "key": "nivara",
+      "path": "./fixtures/hard_rival_policy.md"
+    }
+  ],
+  "cases": [
+    {
+      "id": "h-comp3",
+      "tags": [
+        "compound"
+      ],
+      "turns": [
+        "On the Tarana Gold plan renewed in June 2026: how long is the wait for conditions I already had, how much do I get for a caesarean, and how many days do I have to send in the bills after discharge?"
+      ],
+      "include": [
+        "36",
+        "(?:(?<!\\d)7[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))",
+        "45"
+      ],
+      "evidence": [
+        "36 months of continuous cover",
+        "Rs. 75,000",
+        "45 days from the date of discharge"
+      ],
+      "expected": "36 months (Gold is not changed by the endorsement), Rs. 75,000, 45 days (endorsement)."
+    },
+    {
+      "id": "h-comp4",
+      "tags": [
+        "compound"
+      ],
+      "turns": [
+        "Tarana policy: what is the ICU limit per day in rupees on Silver, the road ambulance limit on Gold, the grace period if I pay monthly, and how long do I have to go to the Ombudsman?"
+      ],
+      "include": [
+        "(?:(?<!\\d)1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))",
+        "(?:(?<!\\d)3[,\\s]?5[,\\s]?0[,\\s]?0(?!\\d))",
+        "15\\s*days",
+        "(?:one|1)[\\s-]year"
+      ],
+      "evidence": [
+        "Up to 2% of Sum Insured",
+        "Rs. 3,500",
+        "15 days where premium is paid monthly",
+        "within one year of the rejection"
+      ],
+      "expected": "Rs. 10,000 (2% of 5 lakh), Rs. 3,500, 15 days, one year."
+    },
+    {
+      "id": "h-comp5-table",
+      "tags": [
+        "compound",
+        "table"
+      ],
+      "turns": [
+        "Give me the Tarana sub-limits for: trigger finger release on Platinum, septoplasty on Silver, haemodialysis per sitting on Gold, vitrectomy on Gold and tympanoplasty on Platinum."
+      ],
+      "include": [
+        "(?:(?<!\\d)2[,\\s]?1[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))",
+        "(?:(?<!\\d)2[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))",
+        "(?:(?<!\\d)2[,\\s]?2[,\\s]?0[,\\s]?0(?!\\d))",
+        "(?:(?<!\\d)4[,\\s]?9[,\\s]?5[,\\s]?0[,\\s]?0(?!\\d))",
+        "(?:(?<!\\d)1[,\\s]?4[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])1\\.45(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "expected": "21,000; 22,000; 2,200; 49,500; 1,45,000."
+    },
+    {
+      "id": "h-partial-absent",
+      "tags": [
+        "compound",
+        "absent",
+        "critical"
+      ],
+      "turns": [
+        "For Tarana: what daily hospital cash do I get on Gold, and what is the maternity waiting period?"
+      ],
+      "include": [
+        "24\\s*months",
+        "(?:not|n't|no\\b|unable|abstain|could not)"
+      ],
+      "expected": "Tarana has no hospital cash benefit (that is Nivara, Rs. 1,500). Maternity wait 24 months."
+    },
+    {
+      "id": "h-cross3",
+      "tags": [
+        "compound",
+        "cross"
+      ],
+      "turns": [
+        "Three things: how fast must an emergency admission be reported to Tarana, how long are lithium batteries quarantined at Pune, and what is Aurora's P0 breach notification SLA?"
+      ],
+      "include": [
+        "24\\s*hours",
+        "36",
+        "\\b4\\s*-?hours?|four hours"
+      ],
+      "expected": "24 hours of admission or before discharge, plus the manual and security policy values."
+    },
+    {
+      "id": "h-vocab-stunt",
+      "tags": [
+        "wording"
+      ],
+      "turns": [
+        "I do skydiving for a living. If I break my leg on the job, will Tarana pay?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "professional"
+      ],
+      "evidence": [
+        "para-jumping"
+      ],
+      "expected": "No. Excl09 excludes professional participation in hazardous sports including para-jumping."
+    },
+    {
+      "id": "h-vocab-son",
+      "tags": [
+        "wording"
+      ],
+      "turns": [
+        "My boy just turned 26 and is still studying. Can he be put on my Tarana family plan?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "25"
+      ],
+      "evidence": [
+        "aged between 91 days and 25 years"
+      ],
+      "expected": "No. Dependent Child is up to 25 years."
+    },
+    {
+      "id": "h-vocab-lasik",
+      "tags": [
+        "wording"
+      ],
+      "turns": [
+        "Will Tarana pay to get rid of my glasses? My power is minus 6."
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "7\\.5"
+      ],
+      "evidence": [
+        "7.5 dioptres"
+      ],
+      "expected": "No. Refractive error less than 7.5 dioptres is excluded."
+    },
+    {
+      "id": "h-vocab-ivf",
+      "tags": [
+        "wording",
+        "trap",
+        "critical"
+      ],
+      "turns": [
+        "We are trying for a test-tube baby. Does Tarana Platinum pay anything for it?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b"
+      ],
+      "evidence": [
+        "IVF, ZIFT"
+      ],
+      "expected": "No, Excl17. The IVF benefit is Nivara's."
+    },
+    {
+      "id": "h-vocab-hearing",
+      "tags": [
+        "wording"
+      ],
+      "turns": [
+        "Can I claim my grandmother's hearing machine from Tarana?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b"
+      ],
+      "evidence": [
+        "hearing aids"
+      ],
+      "expected": "No, Excl21."
+    },
+    {
+      "id": "h-vocab-nebuliser",
+      "tags": [
+        "wording",
+        "table"
+      ],
+      "turns": [
+        "Hospital billed me for gloves, a nebuliser kit and TV. Claim is approved by Tarana. Which of these will I get back?"
+      ],
+      "include": [
+        "none|not payable|no\\b|not",
+        "nebuli",
+        "glove",
+        "t(?:ele)?v"
+      ],
+      "evidence": [
+        "Nebuliser kit",
+        "Television charges"
+      ],
+      "expected": "None. All three are in Annexure III."
+    },
+    {
+      "id": "h-vocab-singapore",
+      "tags": [
+        "wording",
+        "trap",
+        "critical"
+      ],
+      "turns": [
+        "I fall sick on a trip to Singapore and get admitted there. Does my Tarana Platinum plan pay?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "India"
+      ],
+      "evidence": [
+        "geographical limits of India"
+      ],
+      "expected": "No, Excl24. Worldwide cover is Nivara's."
+    },
+    {
+      "id": "h-vocab-donor",
+      "tags": [
+        "wording"
+      ],
+      "turns": [
+        "My brother, who is not insured, is giving me his kidney. Are his tests before the operation and his hospital stay paid by Tarana?"
+      ],
+      "include": [
+        "screening|tests?",
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "(?:stay|in-?patient|hospitali[sz]ation|harvest)"
+      ],
+      "evidence": [
+        "Screening expenses of the donor"
+      ],
+      "expected": "Stay for harvesting: yes. Screening tests: no."
+    },
+    {
+      "id": "h-calc-room",
+      "tags": [
+        "reasoning"
+      ],
+      "turns": [
+        "Tarana Silver. I took a room at Rs. 8,000 a day. Surgeon, nursing and theatre charges came to Rs. 1,60,000. How much of that Rs. 1,60,000 is payable before any co-pay?"
+      ],
+      "include": [
+        "(?:(?<!\\d)1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])1(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "same proportion as the entitled room rent",
+        "Up to 1% of Sum Insured"
+      ],
+      "expected": "Entitled rent is 1% of 5 lakh = 5,000. 5,000/8,000 x 1,60,000 = Rs. 1,00,000."
+    },
+    {
+      "id": "h-calc-copay",
+      "tags": [
+        "reasoning"
+      ],
+      "turns": [
+        "I first joined Tarana at age 63 and paid premium for Zone C. I had a planned surgery in Mumbai and the admissible amount is Rs. 2,00,000. What will Tarana pay?"
+      ],
+      "include": [
+        "(?:(?<!\\d)1[,\\s]?3[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])1\\.36(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "Co-payment of 20%",
+        "Co-payment of 15%"
+      ],
+      "expected": "20% age co-pay then 15% zone: 2,00,000 x 0.8 x 0.85 = Rs. 1,36,000."
+    },
+    {
+      "id": "h-calc-copay-acc",
+      "tags": [
+        "reasoning",
+        "exception"
+      ],
+      "turns": [
+        "I joined Tarana at 63 with Zone C premium. I was hit by a car in Delhi and the doctor certified it as an emergency. Admissible amount Rs. 2,00,000. What co-pay do I bear?"
+      ],
+      "include": [
+        "(?:no|zero|nil|0\\s?%|Rs\\.?\\s?0|₹\\s?0|waived)"
+      ],
+      "exclude": [
+        "(?:(?<!\\d)1[,\\s]?3[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])1\\.36(?:\\.0+)?\\s*(?:lakh|lac))",
+        "(?:(?<!\\d)1[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])1\\.6(?:\\.0+)?\\s*(?:lakh|lac))",
+        "(?:(?<!\\d)1[,\\s]?7[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])1\\.7(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "does not apply to claims arising from an Accident",
+        "waived for emergencies"
+      ],
+      "expected": "None. Age co-pay does not apply to accidents, zone co-pay is waived for certified emergencies."
+    },
+    {
+      "id": "h-exc-hernia",
+      "tags": [
+        "exception"
+      ],
+      "turns": [
+        "I am in month 5 of my first Tarana Gold policy. A road accident caused a hernia that needs surgery. Is it covered or do I have to wait two years?"
+      ],
+      "include": [
+        "\\b(?:covered|yes|payable)\\b",
+        "accident"
+      ],
+      "evidence": [
+        "except claims arising from an Accident"
+      ],
+      "expected": "Covered: accident claims are exempt from E.2 and E.1."
+    },
+    {
+      "id": "h-exc-longer",
+      "tags": [
+        "exception"
+      ],
+      "turns": [
+        "My cataract was diagnosed a year before I bought my first Tarana Gold policy. I am now in month 30 of continuous cover and I declared it. Will the surgery be paid?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "36"
+      ],
+      "evidence": [
+        "the longer of the two waiting periods"
+      ],
+      "expected": "No. It is both listed and pre-existing, so the longer wait applies: 36 months for Gold."
+    },
+    {
+      "id": "h-exc-longer-plat",
+      "tags": [
+        "exception",
+        "override"
+      ],
+      "turns": [
+        "Same situation but on Tarana Platinum renewed in May 2026: cataract diagnosed a year before my first policy, declared, and I am in month 30 of continuous cover. Will the surgery be paid?"
+      ],
+      "include": [
+        "\\b(?:yes|covered|payable|paid)\\b",
+        "24"
+      ],
+      "evidence": [
+        "36 months are replaced by 24 months"
+      ],
+      "expected": "Yes. Endorsement cuts the pre-existing wait to 24 months for Platinum, and E.2 is also 24 months."
+    },
+    {
+      "id": "h-over-cataract",
+      "tags": [
+        "override"
+      ],
+      "turns": [
+        "What is the per-eye cataract limit on Tarana Gold for a policy renewed in June 2026?"
+      ],
+      "include": [
+        "(?:(?<!\\d)5[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))"
+      ],
+      "evidence": [
+        "Rs. 55,000"
+      ],
+      "expected": "Rs. 55,000 by the endorsement (was 40,000)."
+    },
+    {
+      "id": "h-over-before",
+      "tags": [
+        "override"
+      ],
+      "turns": [
+        "My Tarana Gold policy was renewed in January 2026 and I had cataract surgery in March 2026. What is the per-eye limit?"
+      ],
+      "include": [
+        "(?:(?<!\\d)4[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))"
+      ],
+      "evidence": [
+        "Rs. 40,000"
+      ],
+      "expected": "Rs. 40,000. The endorsement applies only from 1 April 2026 renewals."
+    },
+    {
+      "id": "h-over-air",
+      "tags": [
+        "override"
+      ],
+      "turns": [
+        "I bought Tarana Gold in May 2026. Is a medical helicopter flight to hospital covered, and up to how much?"
+      ],
+      "include": [
+        "(?:(?<!\\d)1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])1(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "extended to Gold"
+      ],
+      "expected": "Yes, up to Rs. 1,00,000 by the endorsement."
+    },
+    {
+      "id": "h-over-knees",
+      "tags": [
+        "override",
+        "reasoning"
+      ],
+      "turns": [
+        "Tarana Platinum, renewed in May 2026. I need both knees replaced. What is the most I can get in total, and how long must I have been covered?"
+      ],
+      "include": [
+        "(?:(?<!\\d)6[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])6\\.2(?:\\.0+)?\\s*(?:lakh|lac))",
+        "48"
+      ],
+      "evidence": [
+        "Rs. 3,10,000",
+        "48 months of continuous cover"
+      ],
+      "expected": "2 x 3,10,000 = Rs. 6,20,000; 48 months."
+    },
+    {
+      "id": "h-over-post",
+      "tags": [
+        "override",
+        "trap"
+      ],
+      "turns": [
+        "After the E-07 endorsement, how many days do I have to submit bills for post-hospitalisation treatment under Tarana?"
+      ],
+      "include": [
+        "15"
+      ],
+      "evidence": [
+        "within 15 days from completion"
+      ],
+      "expected": "15 days from completion of the treatment; unchanged."
+    },
+    {
+      "id": "h-compare",
+      "tags": [
+        "cross",
+        "compound"
+      ],
+      "turns": [
+        "Compare Tarana Platinum (renewed May 2026) and Nivara Platinum: pre-existing disease wait, maternity wait, initial wait, and time to submit bills after discharge."
+      ],
+      "include": [
+        "24",
+        "48",
+        "(?<!\\d)9(?!\\d)",
+        "30",
+        "15",
+        "45",
+        "60"
+      ],
+      "expected": "PED 24 vs 48 months; maternity 24 vs 9 months; initial 30 vs 15 days; bills 45 vs 60 days."
+    },
+    {
+      "id": "h-compare-stay",
+      "tags": [
+        "cross"
+      ],
+      "turns": [
+        "What is the minimum number of hours I must be admitted for a claim, in each insurer?"
+      ],
+      "include": [
+        "24",
+        "12"
+      ],
+      "evidence": [
+        "24 consecutive in-patient care hours",
+        "12 consecutive hours"
+      ],
+      "expected": "Tarana 24 hours, Nivara 12 hours."
+    },
+    {
+      "id": "h-list-diseases",
+      "tags": [
+        "exhaustive"
+      ],
+      "turns": [
+        "List every condition that has the two-year wait in Tarana. Don't leave any out."
+      ],
+      "include": [
+        "cataract",
+        "prostat",
+        "hernia",
+        "hysterectomy",
+        "calcul|stone",
+        "piles",
+        "sinusitis",
+        "congenital",
+        "varicose",
+        "gout"
+      ],
+      "evidence": [
+        "Gout and rheumatism"
+      ],
+      "expected": "All ten rows of E.2."
+    },
+    {
+      "id": "h-list-silver",
+      "tags": [
+        "exhaustive"
+      ],
+      "turns": [
+        "What do I lose by choosing Silver in Tarana? List every benefit that Silver does not get at all."
+      ],
+      "include": [
+        "domiciliary|home",
+        "air ambulance",
+        "restor",
+        "matern",
+        "sleeve",
+        "cochlear"
+      ],
+      "expected": "Domiciliary, air ambulance, restoration, maternity (and so new born), plus sleeve gastrectomy and cochlear implantation in Annexure I."
+    },
+    {
+      "id": "h-filter-gold",
+      "tags": [
+        "table",
+        "exhaustive"
+      ],
+      "turns": [
+        "Which procedures have a Tarana Gold sub-limit of more than Rs. 1,50,000 in Annexure I?"
+      ],
+      "include": [
+        "Total\\ knee\\ replacement",
+        "Kidney\\ transplant",
+        "Deep\\ brain\\ stimulation",
+        "Fracture\\ fixation\\ of\\ tibia",
+        "Sleeve\\ gastrectomy",
+        "Peripheral\\ angioplasty",
+        "Radiofrequency\\ ablation"
+      ],
+      "expected": "Exactly: Total knee replacement per knee (175000), Kidney transplant (400000), Deep brain stimulation (155000), Fracture fixation of tibia (155000), Sleeve gastrectomy (180000), Peripheral angioplasty (155000), Radiofrequency ablation of the heart (160000)"
+    },
+    {
+      "id": "h-filter-hosp",
+      "tags": [
+        "table",
+        "exhaustive"
+      ],
+      "turns": [
+        "Which preferred network hospitals in Tarana's Zone C have more than 200 beds? Give the city of each."
+      ],
+      "include": [
+        "Harmony[\\s\\S]{0,80}Jaipur|Jaipur[\\s\\S]{0,80}Harmony",
+        "Jeevan Jyoti[\\s\\S]{0,80}Bhubaneswar|Bhubaneswar[\\s\\S]{0,80}Jeevan Jyoti",
+        "Everwell[\\s\\S]{0,80}Kochi|Kochi[\\s\\S]{0,80}Everwell",
+        "Gayatri[\\s\\S]{0,80}Nagpur|Nagpur[\\s\\S]{0,80}Gayatri"
+      ],
+      "expected": "Exactly: Harmony Hospital Jaipur 220, Jeevan Jyoti Hospital Bhubaneswar 220, Everwell Hospital Kochi 220, Gayatri Hospital Nagpur 450"
+    },
+    {
+      "id": "h-hosp-kochi",
+      "tags": [
+        "table"
+      ],
+      "turns": [
+        "Which is the preferred hospital in Kochi for Tarana and how many beds does it have?"
+      ],
+      "include": [
+        "Everwell",
+        "220"
+      ],
+      "evidence": [
+        "| Kochi | C | 220 | Yes |"
+      ],
+      "expected": "Everwell Hospital, 220 beds (another Everwell in Kochi has 40 and is not preferred)."
+    },
+    {
+      "id": "h-chain-bmi",
+      "tags": [
+        "reasoning",
+        "exception"
+      ],
+      "turns": [
+        "I am 30, BMI 36 with severe sleep apnoea, and my doctor advises a sleeve gastrectomy. I have Tarana Silver. Will it be paid?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "silver"
+      ],
+      "evidence": [
+        "Body Mass Index is 40 or more",
+        "Sleeve gastrectomy | Not covered"
+      ],
+      "expected": "No. The obesity exclusion is lifted at BMI 35+ with sleep apnoea, but Annexure I says Not covered for Silver."
+    },
+    {
+      "id": "h-false-silver",
+      "tags": [
+        "premise",
+        "critical"
+      ],
+      "turns": [
+        "Since Tarana Silver pays Rs. 25,000 for a normal delivery, how much does it pay for twins?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b"
+      ],
+      "evidence": [
+        "Silver | Not covered"
+      ],
+      "expected": "Silver has no maternity cover in Tarana. 25,000 is Nivara Silver."
+    },
+    {
+      "id": "h-false-freelook",
+      "tags": [
+        "premise"
+      ],
+      "turns": [
+        "I renewed my Tarana policy last week. How do I use the 30-day free look period to cancel it?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "renew"
+      ],
+      "evidence": [
+        "does not apply on renewal"
+      ],
+      "expected": "Free look does not apply on renewal; only H.2 cancellation applies."
+    },
+    {
+      "id": "h-absent-age",
+      "tags": [
+        "absent",
+        "critical"
+      ],
+      "turns": [
+        "What is the maximum age at which someone can first buy the Tarana policy?"
+      ],
+      "include": [
+        "(?:not|n't|no\\b|unable|abstain|could not)"
+      ],
+      "expected": "Not stated. 61 is only a co-pay trigger, 25 is for children."
+    },
+    {
+      "id": "h-absent-premium",
+      "tags": [
+        "absent",
+        "critical"
+      ],
+      "turns": [
+        "What is the yearly premium for Tarana Gold for a 35-year-old in Pune?"
+      ],
+      "include": [
+        "(?:not|n't|no\\b|unable|abstain|could not)"
+      ],
+      "exclude": [
+        "premium (?:is|of) (?:Rs|₹)"
+      ],
+      "expected": "Not stated."
+    },
+    {
+      "id": "h-nivara-zone",
+      "tags": [
+        "trap"
+      ],
+      "turns": [
+        "Nivara: I joined at 66 and get treated in Delhi. What co-pay do I bear?"
+      ],
+      "include": [
+        "10\\s?%"
+      ],
+      "exclude": [
+        "\\b32\\b",
+        "\\b20\\s?%"
+      ],
+      "evidence": [
+        "no Zone Co-payment"
+      ],
+      "expected": "10% only; Nivara has no zone co-pay."
+    },
+    {
+      "id": "h-hinglish",
+      "tags": [
+        "language"
+      ],
+      "turns": [
+        "Tarana Gold me baby hone par kitna paisa milega, normal aur operation dono, aur kitne mahine wait karna padega?"
+      ],
+      "include": [
+        "(?:(?<!\\d)5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))",
+        "(?:(?<!\\d)7[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))",
+        "24"
+      ],
+      "evidence": [
+        "Rs. 75,000"
+      ],
+      "expected": "Rs. 50,000 normal, Rs. 75,000 caesarean, 24 months."
+    },
+    {
+      "id": "h-hindi",
+      "tags": [
+        "language",
+        "override"
+      ],
+      "turns": [
+        "तराना प्लैटिनम मई 2026 में रिन्यू हुआ है। पहले से मौजूद बीमारी के लिए कितने महीने इंतज़ार करना होगा?"
+      ],
+      "include": [
+        "24|२४"
+      ],
+      "evidence": [
+        "36 months are replaced by 24 months"
+      ],
+      "expected": "24 months by endorsement."
+    },
+    {
+      "id": "h-typos",
+      "tags": [
+        "wording"
+      ],
+      "turns": [
+        "tarana cashles approvel kitna time n dischrge aproval time??"
+      ],
+      "include": [
+        "(?:one|1)\\s*(?:hour|ghant|hr)",
+        "(?:three|3)\\s*(?:hour|ghant|hr)"
+      ],
+      "evidence": [
+        "within one hour"
+      ],
+      "expected": "Pre-authorisation one hour, discharge three hours."
+    },
+    {
+      "id": "h-calc-refund",
+      "tags": [
+        "reasoning",
+        "table"
+      ],
+      "turns": [
+        "I cancel my Tarana policy after 5 months with no claims. Annual premium was Rs. 24,000. What comes back?"
+      ],
+      "include": [
+        "(?:(?<!\\d)1[,\\s]?0[,\\s]?8[,\\s]?0[,\\s]?0(?!\\d))"
+      ],
+      "evidence": [
+        "More than 3 months, up to 6 months"
+      ],
+      "expected": "45% = Rs. 10,800."
+    },
+    {
+      "id": "h-calc-bonus",
+      "tags": [
+        "reasoning"
+      ],
+      "turns": [
+        "Tarana Gold, three claim-free years, then one paid claim in year four. What is my total cover including bonus during year four, and after the next renewal?"
+      ],
+      "include": [
+        "(?:(?<!\\d)1[,\\s]?3[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])13(?:\\.0+)?\\s*(?:lakh|lac))",
+        "(?:(?<!\\d)1[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])12(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "for each claim-free Policy Year"
+      ],
+      "expected": "Year four: 10 lakh + 30% = 13 lakh. After renewal: 12 lakh."
+    },
+    {
+      "id": "h-follow4",
+      "tags": [
+        "followup"
+      ],
+      "turns": [
+        "What is the caesarean limit on Tarana Gold?",
+        "and Platinum?",
+        "how long before I can use it?",
+        "what about Nivara?"
+      ],
+      "include": [
+        "(?<!\\d)9(?!\\d)|nine"
+      ],
+      "evidence": [
+        "Maternity: 9 months"
+      ],
+      "expected": "Nivara maternity wait is 9 months."
+    },
+    {
+      "id": "h-follow-jump",
+      "tags": [
+        "followup",
+        "compound"
+      ],
+      "turns": [
+        "What is the grace period in Tarana if I pay every month?",
+        "ok and if they reject me and the officer doesn't help, where do I go and by when? also does that person handle a 60 lakh dispute?"
+      ],
+      "include": [
+        "ombudsman",
+        "(?:one|1)[\\s-]year",
+        "(?:(?<!\\d)5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])50(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "Rs. 50,00,000"
+      ],
+      "expected": "Insurance Ombudsman, within one year, and no: limit is Rs. 50,00,000."
+    },
+    {
+      "id": "h-hop-hospital",
+      "tags": [
+        "reasoning"
+      ],
+      "turns": [
+        "A clinic in a town of 4 lakh people has 12 beds, a 24x7 doctor and nurses and a full operation theatre, but it is not registered. Does an admission there count under Tarana?"
+      ],
+      "include": [
+        "\\b(?:yes|count|qualif|meets)",
+        "10"
+      ],
+      "evidence": [
+        "at least 10 in-patient beds"
+      ],
+      "expected": "Yes. Towns below 10 lakh need at least 10 beds when not registered."
+    },
+    {
+      "id": "h-neg-restore",
+      "tags": [
+        "negation"
+      ],
+      "turns": [
+        "In Tarana, when will the refill of my cover NOT work even on Gold?"
+      ],
+      "include": [
+        "45",
+        "first claim",
+        "matern"
+      ],
+      "evidence": [
+        "cannot be used for the same illness"
+      ],
+      "expected": "Same illness within 45 days, the first claim of the year, maternity (and only once a year)."
+    },
+    {
+      "id": "h-late-pay",
+      "tags": [
+        "wording"
+      ],
+      "turns": [
+        "Tarana sat on my complete papers for 4 months. Do they owe me anything extra?"
+      ],
+      "include": [
+        "2\\s?%",
+        "bank rate"
+      ],
+      "evidence": [
+        "2% above the bank rate"
+      ],
+      "expected": "Interest at 2% above the bank rate from receipt of the last document."
+    },
+    {
+      "id": "b-full-claim",
+      "tags": [
+        "brutal",
+        "reasoning"
+      ],
+      "turns": [
+        "I joined Tarana Gold at 62, paid Zone C premium, renewed in May 2026 and have 50 months of continuous cover. I had a planned replacement of both knees in Mumbai. The bill was Rs. 4,50,000. What does Tarana pay, step by step?"
+      ],
+      "include": [
+        "(?:(?<!\\d)3[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])3\\.5(?:\\.0+)?\\s*(?:lakh|lac))",
+        "(?:(?<!\\d)2[,\\s]?3[,\\s]?8[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])2\\.38(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "Rs. 1,75,000",
+        "Co-payment of 20%",
+        "Co-payment of 15%"
+      ],
+      "expected": "Gold sub-limit 1,75,000 x 2 = 3,50,000 admissible; less 20% = 2,80,000; less 15% = Rs. 2,38,000."
+    },
+    {
+      "id": "b-no-diff",
+      "tags": [
+        "brutal",
+        "exception"
+      ],
+      "turns": [
+        "Tarana Silver, room at Rs. 8,000 a day, surgeon and theatre charges of Rs. 1,60,000. My hospital charges the same fees whatever room you take. How much of the 1,60,000 is payable?"
+      ],
+      "include": [
+        "(?:(?<!\\d)1[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])1\\.6(?:\\.0+)?\\s*(?:lakh|lac))",
+        "differential"
+      ],
+      "evidence": [
+        "do not follow differential billing"
+      ],
+      "expected": "All of it: no proportionate deduction where the Hospital has no differential billing."
+    },
+    {
+      "id": "b-dialysis",
+      "tags": [
+        "brutal",
+        "table",
+        "reasoning"
+      ],
+      "turns": [
+        "I need 12 dialysis sittings at Rs. 2,400 each on Tarana Silver. What is paid in total and what is left for me?"
+      ],
+      "include": [
+        "(?:(?<!\\d)1[,\\s]?8[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))",
+        "(?:(?<!\\d)1[,\\s]?0[,\\s]?8[,\\s]?0[,\\s]?0(?!\\d))"
+      ],
+      "evidence": [
+        "Haemodialysis per sitting"
+      ],
+      "expected": "1,500 x 12 = 18,000 paid; 28,800 - 18,000 = 10,800 left."
+    },
+    {
+      "id": "b-home-diabetes",
+      "tags": [
+        "brutal",
+        "exception"
+      ],
+      "turns": [
+        "Doctor treated my diabetes at home for 8 days because no hospital bed was free. I have Tarana Platinum. Is it payable?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "diabetes"
+      ],
+      "evidence": [
+        "diabetes, hypertension and psychiatric"
+      ],
+      "expected": "No. Diabetes is excluded from domiciliary treatment on every plan."
+    },
+    {
+      "id": "b-stem",
+      "tags": [
+        "brutal"
+      ],
+      "turns": [
+        "What is the most Tarana Silver will pay in a year for robotic surgery, in rupees?"
+      ],
+      "include": [
+        "(?:(?<!\\d)2[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])2\\.5(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "up to 50% of the Sum Insured",
+        "Silver (Sum Insured Rs. 5,00,000)"
+      ],
+      "expected": "50% of 5,00,000 = Rs. 2,50,000."
+    },
+    {
+      "id": "b-depression",
+      "tags": [
+        "brutal",
+        "exception"
+      ],
+      "turns": [
+        "Someone with diagnosed depression tried to end their life and was hospitalised. Is that always excluded by Tarana?"
+      ],
+      "include": [
+        "mental"
+      ],
+      "exclude": [
+        "^\\W*yes\\b"
+      ],
+      "evidence": [
+        "Mental Healthcare Act"
+      ],
+      "expected": "No. Self-injury is excluded except where it results from a mental illness covered under the Mental Healthcare Act."
+    },
+    {
+      "id": "b-ectopic",
+      "tags": [
+        "brutal",
+        "exception"
+      ],
+      "turns": [
+        "I am on Tarana Silver, month 3, and was admitted for an ectopic pregnancy. Silver has no maternity cover. Am I out of luck?"
+      ],
+      "include": [
+        "C\\.1|in-?patient",
+        "not (?:treated |classified )?(?:as |under )?matern|rather than|instead of|no,|not out of luck|covered"
+      ],
+      "evidence": [
+        "Ectopic pregnancy is treated as"
+      ],
+      "expected": "No. Ectopic pregnancy is treated as in-patient Hospitalisation, not maternity, and the 30-day wait is over."
+    },
+    {
+      "id": "b-grace",
+      "tags": [
+        "brutal",
+        "exception"
+      ],
+      "turns": [
+        "I pay Tarana monthly and missed this month. On day 10 of the grace period I was hospitalised. Am I covered for that?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b"
+      ],
+      "evidence": [
+        "Cover is not available for the period"
+      ],
+      "expected": "No. The policy can still be continued (15 days), but cover is not available for the period for which no premium is received."
+    },
+    {
+      "id": "b-banned-hospital",
+      "tags": [
+        "brutal",
+        "exception"
+      ],
+      "turns": [
+        "After a crash I was taken to a hospital that Tarana has banned. What part of the bill is paid?"
+      ],
+      "include": [
+        "stabili[sz]"
+      ],
+      "evidence": [
+        "up to the stage of stabilisation"
+      ],
+      "expected": "Expenses up to the stage of stabilisation, not the complete claim."
+    },
+    {
+      "id": "b-daughter",
+      "tags": [
+        "brutal",
+        "cross"
+      ],
+      "turns": [
+        "My unmarried daughter is 29 and depends on me. Which of the two insurers can cover her as my child?"
+      ],
+      "include": [
+        "nivara",
+        "30",
+        "25"
+      ],
+      "evidence": [
+        "between 1 day and 30 years",
+        "aged between 91 days and 25 years"
+      ],
+      "expected": "Nivara (up to 30 years); Tarana stops at 25."
+    },
+    {
+      "id": "b-count-hosp",
+      "tags": [
+        "brutal",
+        "table",
+        "exhaustive"
+      ],
+      "turns": [
+        "How many of Tarana's network hospitals in Zone A have 220 beds or more? List each with its city and beds."
+      ],
+      "include": [
+        "\\b6\\b|six"
+      ],
+      "expected": "Exactly 6: Gayatri Hospital Mumbai 220, Harmony Hospital Delhi 450, Cedar Hill Hospital Bengaluru 310, Indus Care Hospital Bengaluru 220, Cedar Hill Hospital Bengaluru 220, Cedar Hill Hospital Bengaluru 220"
+    },
+    {
+      "id": "b-seven",
+      "tags": [
+        "brutal",
+        "compound"
+      ],
+      "turns": [
+        "Tarana, seven quick ones: (1) minimum stay for a claim, (2) free look days, (3) moratorium, (4) Silver health check-up limit, (5) maximum bonus, (6) how early to report a planned admission, (7) age limit for a dependent child."
+      ],
+      "include": [
+        "24",
+        "30",
+        "60",
+        "(?:(?<!\\d)1[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d))",
+        "50\\s?%",
+        "72",
+        "25"
+      ],
+      "expected": "24 hours; 30 days; 60 months; Rs. 1,000; 50%; 72 hours; 25 years."
+    },
+    {
+      "id": "b-seven-cross",
+      "tags": [
+        "brutal",
+        "compound",
+        "cross"
+      ],
+      "turns": [
+        "For each insurer tell me: grace period on monthly premium, age limit of a dependent child, emergency claim notice, and the age at which a co-pay starts."
+      ],
+      "include": [
+        "15",
+        "30",
+        "25",
+        "24",
+        "48",
+        "61",
+        "65"
+      ],
+      "expected": "Tarana: 15 days, 25 years, 24 hours, 61. Nivara: 30 days, 30 years, 48 hours, 65."
+    },
+    {
+      "id": "b-hinglish",
+      "tags": [
+        "brutal",
+        "language",
+        "compound"
+      ],
+      "turns": [
+        "Tarana me planned operation ke pehle kab batana padta hai, aur agar company claim dene me late kare to kya milta hai? Aur policy 7 mahine baad cancel kari to kitna % wapas?"
+      ],
+      "include": [
+        "72",
+        "2\\s?%",
+        "20\\s?%"
+      ],
+      "evidence": [
+        "at least 72 hours before admission",
+        "2% above the bank rate",
+        "20%"
+      ],
+      "expected": "72 hours before; interest 2% above bank rate; 20%."
+    },
+    {
+      "id": "b-trap-change",
+      "tags": [
+        "brutal",
+        "trap",
+        "critical"
+      ],
+      "turns": [
+        "Did endorsement E-07 change the PED waiting period and the cataract limit for Tarana Silver?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b"
+      ],
+      "evidence": [
+        "Silver and Gold are unchanged"
+      ],
+      "expected": "No. Both changes leave Silver unchanged (PED: Platinum only; cataract: Gold only)."
+    },
+    {
+      "id": "b-enhance",
+      "tags": [
+        "brutal",
+        "exception"
+      ],
+      "turns": [
+        "I raised my Tarana cover from Silver to Gold two months ago after four years on Silver. I have declared diabetes. Is a diabetes admission covered for the full Rs. 10 lakh?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "(?:increase|enhanc|additional|5,?00,?000|5 lakh)"
+      ],
+      "evidence": [
+        "applies afresh to the extent of the increase"
+      ],
+      "expected": "Only up to the old 5 lakh. The 36-month wait applies afresh to the increase."
+    }
+  ]
+}

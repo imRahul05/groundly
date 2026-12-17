@@ -127,6 +127,52 @@ async function seedDocument(
   return { documentId, versionId, chunkIds };
 }
 
+interface SeededPiece {
+  content: string;
+  chunkType: 'text' | 'table';
+  sectionPath: string;
+  tokenCount: number;
+}
+
+/** Like seedDocument, but each piece has its own type, section and size. */
+async function seedPieces(userId: string, pieces: SeededPiece[]): Promise<string> {
+  const documentId = crypto.randomUUID();
+  const versionId = crypto.randomUUID();
+  await withTenantDb(userId, async (tx) => {
+    await tx.insert(documents).values({
+      id: documentId,
+      userId,
+      title: 'Schedule',
+      canonicalFilename: `${documentId}.md`,
+      mimeType: 'text/markdown',
+    });
+    await tx.insert(documentVersions).values({
+      id: versionId,
+      documentId,
+      userId,
+      versionNumber: 1,
+      status: 'ready',
+      isActive: true,
+      fileHash: 'hash',
+      storagePath: '/tmp/none',
+      embeddingProvider: LLM_PROVIDERS.GOOGLE,
+      embeddingModel: EMBEDDING_MODEL,
+    });
+    await tx.insert(documentChunks).values(
+      pieces.map((piece, i) => ({
+        id: crypto.randomUUID(),
+        documentId,
+        versionId,
+        userId,
+        chunkIndex: i,
+        embedding: axisVector(i),
+        ...piece,
+      }))
+    );
+  });
+  return documentId;
+}
+
 function makeCitation(doc: SeededDocument, i: number, content: string): CitationItem {
   return {
     index: i + 1,
@@ -356,10 +402,11 @@ describe.skipIf(!isReady)('data safety against a live database', () => {
         query: 'Which item does clause 42 cover?',
       });
       expect(result.isFullContext).toBe(false);
-      expect(result.citations.length).toBeLessThanOrEqual(8);
-      expect(result.citations.map((c) => c.content)).toContain(
-        'Clause 42 covers item 42'
-      );
+      const contents = result.citations.map((c) => c.content);
+      const opening = 'Clause 0 covers item 0';
+      expect(contents).toContain(opening);
+      expect(contents.filter((c) => c !== opening).length).toBeLessThanOrEqual(8);
+      expect(contents).toContain('Clause 42 covers item 42');
 
       mockQueryVector(0);
       const scoped = await retrieveGroundedContext({
@@ -373,6 +420,75 @@ describe.skipIf(!isReady)('data safety against a live database', () => {
       expect(scoped.citations.map((c) => c.documentId)).not.toContain(
         big.documentId
       );
+    });
+  });
+
+  describe('"list everything" questions', () => {
+    const filler = (n: number): SeededPiece[] =>
+      Array.from({ length: n }, (_, i) => ({
+        content: `Background paragraph ${i} about general matters`,
+        chunkType: 'text',
+        sectionPath: 'Intro',
+        tokenCount: 200,
+      }));
+    const tablePieces = (count: number, tokens: number): SeededPiece[] =>
+      Array.from({ length: count }, (_, i) => ({
+        content: `| row ${i} | covered item ${i} |`,
+        chunkType: 'table',
+        sectionPath: 'Policy > Covered items',
+        tokenCount: tokens,
+      }));
+    const ask = async (
+      userId: string,
+      plan: Promise<{ searches: string[]; wantsEveryItem: boolean }> | undefined
+    ) => {
+      providerMocks.embedQuery.mockResolvedValue({
+        embedding: axisVector(43),
+        provider: LLM_PROVIDERS.GOOGLE,
+        modelName: EMBEDDING_MODEL,
+      });
+      const result = await retrieveGroundedContext({
+        userId,
+        query: 'zzqx',
+        plan,
+      });
+      return result.citations
+        .map((c) => c.content)
+        .filter((c) => c.startsWith('| row'));
+    };
+
+    it('adds every piece of a table that was hit, only when asked for', async () => {
+      const { id: userId } = await createUser();
+      await seedPieces(userId, [...filler(40), ...tablePieces(8, 400)]);
+
+      const plain = await ask(userId, undefined);
+      expect(plain.length).toBeLessThan(8);
+      const failed = await ask(userId, Promise.reject(new Error('planner down')));
+      expect(failed).toEqual(plain);
+      const notAsked = await ask(
+        userId,
+        Promise.resolve({ searches: [], wantsEveryItem: false })
+      );
+      expect(notAsked).toEqual(plain);
+
+      const every = await ask(
+        userId,
+        Promise.resolve({ searches: [], wantsEveryItem: true })
+      );
+      expect(every).toHaveLength(8);
+    });
+
+    it('leaves a table above 4,000 tokens as it was', async () => {
+      const { id: userId } = await createUser();
+      await seedPieces(userId, [...filler(40), ...tablePieces(5, 900)]);
+
+      const plain = await ask(userId, undefined);
+      const every = await ask(
+        userId,
+        Promise.resolve({ searches: [], wantsEveryItem: true })
+      );
+      expect(every).toEqual(plain);
+      expect(every.length).toBeLessThan(5);
     });
   });
 });

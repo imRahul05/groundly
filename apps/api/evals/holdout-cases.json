@@ -1,0 +1,291 @@
+{
+  "documents": [
+    {
+      "key": "lease",
+      "path": "./fixtures/holdout_office_lease.md"
+    }
+  ],
+  "cases": [
+    {
+      "id": "x-deposit",
+      "tags": [
+        "reasoning"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "What is the total security deposit in rupees?"
+      ],
+      "include": [
+        "(?:(?<!\\d)4[,\\s]?0[,\\s]?2[,\\s]?1[,\\s]?4[,\\s]?4[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])402\\.144(?:\\.0+)?\\s*(?:lakh|lac)|4\\.02\\d*\\s*(?:crore|cr))"
+      ],
+      "expected": "42,600 x 118 x 8 = Rs. 4,02,14,400."
+    },
+    {
+      "id": "x-rise",
+      "tags": [
+        "reasoning"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "What will we pay per square foot after the first rent increase, and from what date?"
+      ],
+      "include": [
+        "135\\.7",
+        "July 2028|1/7/2028|01/07/2028"
+      ],
+      "expected": "Rs. 135.70 from 1 July 2028."
+    },
+    {
+      "id": "x-comp3",
+      "tags": [
+        "compound"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "How long are we stuck before we can leave, what happens if we overstay at the end, and how much of the space can we rent to another company?"
+      ],
+      "include": [
+        "42",
+        "twice|double|2x",
+        "40\\s?%"
+      ],
+      "expected": "42 months; twice the last rent from the 16th day; up to 40% with consent."
+    },
+    {
+      "id": "x-comp4",
+      "tags": [
+        "compound"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "Who pays for: lift repairs, stamp duty, the city fee for our sign outside, and the tax on rent?"
+      ],
+      "include": [
+        "lessor",
+        "equal|50|half|shared",
+        "lessee"
+      ],
+      "expected": "Lessor; shared equally; Lessee; Lessee."
+    },
+    {
+      "id": "x-leak",
+      "tags": [
+        "wording"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "The ceiling is dripping and the landlord is ignoring us. What can we do?"
+      ],
+      "include": [
+        "72",
+        "set.?off|deduct|against rent"
+      ],
+      "expected": "After 72 hours repair it and set the cost off against rent."
+    },
+    {
+      "id": "x-ac",
+      "tags": [
+        "reasoning"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "We need AC on both floors until 5 pm this Saturday. What does it cost?"
+      ],
+      "include": [
+        "(?:(?<!\\d)2[,\\s]?5[,\\s]?2[,\\s]?0[,\\s]?0(?!\\d))"
+      ],
+      "expected": "3 hours x 2 floors x 4,200 = Rs. 25,200."
+    },
+    {
+      "id": "x-inventory",
+      "tags": [
+        "table",
+        "exhaustive"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "Which handed-over items need repair? List all of them with quantities."
+      ],
+      "include": [
+        "Smoke detector",
+        "Toilet cubicle",
+        "Electrical panel",
+        "CCTV",
+        "Blind motor",
+        "Fresh air fan",
+        "Riser valve"
+      ],
+      "expected": "Seven items: smoke detector 10, toilet cubicle 6, electrical panel 4, CCTV 25, blind motor 21, fresh air fan 19, riser valve 17."
+    },
+    {
+      "id": "x-absent-pets",
+      "tags": [
+        "absent",
+        "critical"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "Can employees bring dogs to the office?"
+      ],
+      "include": [
+        "(?:not|n't|no\\b|unable|abstain|could not)"
+      ],
+      "expected": "Not stated."
+    },
+    {
+      "id": "x-absent-ev",
+      "tags": [
+        "absent",
+        "critical",
+        "compound"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "How much is an extra car park per month, and what does EV charging cost?"
+      ],
+      "include": [
+        "(?:(?<!\\d)6[,\\s]?5[,\\s]?0[,\\s]?0(?!\\d))",
+        "(?:not|n't|no\\b|unable|abstain|could not)"
+      ],
+      "expected": "Rs. 6,500; EV charging is not mentioned."
+    },
+    {
+      "id": "x-quake",
+      "tags": [
+        "wording",
+        "exception"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "An earthquake wrecks the office in month 10 and it is still unusable after 7 months. Are we stuck because of the lock-in?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "180"
+      ],
+      "expected": "No. After 180 days the Lessee may end it even during lock-in."
+    },
+    {
+      "id": "x-paint",
+      "tags": [
+        "wording"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "We want to repaint and add partitions for Rs. 6 lakh. Do we need the owner's permission?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b"
+      ],
+      "expected": "No, non-structural below Rs. 10,00,000 needs no consent."
+    },
+    {
+      "id": "x-false-deposit",
+      "tags": [
+        "premise"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "Since the deposit is six months of rent, when do we get it back?"
+      ],
+      "include": [
+        "eight|8",
+        "15"
+      ],
+      "expected": "It is eight months; refunded within 15 days of handover."
+    },
+    {
+      "id": "x-cam",
+      "tags": [
+        "reasoning"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "If actual maintenance comes to Rs. 20 per square foot against the estimate, what is the most the landlord can recover per square foot?"
+      ],
+      "include": [
+        "18\\.9"
+      ],
+      "expected": "8% cap over 17.50 = Rs. 18.90."
+    },
+    {
+      "id": "x-monthly",
+      "tags": [
+        "reasoning",
+        "compound"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "What is our total monthly bill for rent plus estimated maintenance, before tax?"
+      ],
+      "include": [
+        "(?:(?<!\\d)5[,\\s]?7[,\\s]?7[,\\s]?2[,\\s]?3[,\\s]?0[,\\s]?0(?!\\d)|(?<![\\d.])57\\.723(?:\\.0+)?\\s*(?:lakh|lac))"
+      ],
+      "expected": "(118 + 17.50) x 42,600 = Rs. 57,72,300."
+    },
+    {
+      "id": "x-overstay10",
+      "tags": [
+        "exception"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "If we leave 10 days after the lease ends, do we pay double rent?"
+      ],
+      "include": [
+        "\\b(?:no|not|cannot|isn't|doesn't|won't|never|excluded|nahi|unpaid)\\b",
+        "16"
+      ],
+      "expected": "No. Double rent starts from the 16th day."
+    },
+    {
+      "id": "x-default",
+      "tags": [
+        "compound",
+        "wording"
+      ],
+      "scope": [
+        "lease"
+      ],
+      "turns": [
+        "We missed two months of rent. How long do we have to fix it, what notice follows, and how much of the deposit do we lose?"
+      ],
+      "include": [
+        "30",
+        "15",
+        "three|3"
+      ],
+      "expected": "30 days to cure after notice; a further 15 days; three months of the deposit."
+    }
+  ]
+}

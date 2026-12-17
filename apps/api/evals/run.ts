@@ -18,6 +18,7 @@ const baseUrl = process.env.EVAL_BASE_URL ?? 'http://localhost:4000';
 const modelId = process.env.EVAL_MODEL ?? 'gemini-4-hydrogen';
 const secondModelId = process.env.EVAL_SECOND_MODEL ?? 'gemini-3.5-flash-lite';
 const label = process.env.EVAL_LABEL ?? 'run';
+const suiteFile = process.env.EVAL_SUITE ?? 'cases.json';
 const only = process.env.EVAL_ONLY?.split(',');
 const retrievalOnly = process.env.EVAL_RETRIEVAL_ONLY === '1';
 const delayMs = Number(process.env.EVAL_DELAY_MS ?? 0);
@@ -34,6 +35,8 @@ const suiteSchema = z.object({
       include: z.array(z.string()).default([]),
       exclude: z.array(z.string()).default([]),
       evidence: z.array(z.string()).default([]),
+      /** The right answer in words, for a person judging the results. */
+      expected: z.string().optional(),
       noCitations: z.boolean().optional(),
       switchModel: z.boolean().optional(),
       /** Chart types that fit; an empty list means a chart would be wrong. */
@@ -155,7 +158,7 @@ function readSuggestedChart(text: string): string | null {
 }
 
 const suite = suiteSchema.parse(
-  JSON.parse(await fs.readFile(path.join(here, 'cases.json'), 'utf8'))
+  JSON.parse(await fs.readFile(path.join(here, suiteFile), 'utf8'))
 );
 
 const health = await fetch(`${baseUrl}/api/account/me`);
@@ -202,7 +205,7 @@ for (const testCase of suite.cases) {
     if (testCase.chart.length === 0 ? chart !== null : !isExpected) failures.push(`chart: ${chart ?? 'none'}`);
   }
   if (testCase.noCitations && passages.length > 0) failures.push('searched for small talk');
-  results.push({ id: testCase.id, tags: testCase.tags, pass: failures.length === 0, failures, tokens, cached, uncited, chart, ms: last.ms, retrieved: missed.length === 0, hasEvidence: testCase.evidence.length > 0, text });
+  results.push({ id: testCase.id, tags: testCase.tags, pass: failures.length === 0, failures, tokens, cached, uncited, chart, ms: last.ms, retrieved: missed.length === 0, hasEvidence: testCase.evidence.length > 0, question: testCase.turns.at(-1), expected: testCase.expected, text });
   console.log(`${failures.length === 0 ? 'PASS' : 'FAIL'} ${testCase.id} ${tokens}tok ${last.ms}ms ${failures.join('; ')}`);
 }
 

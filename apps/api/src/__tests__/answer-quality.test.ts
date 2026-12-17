@@ -255,3 +255,37 @@ describe('chunk boundaries', () => {
     }
   });
 });
+
+describe('buildSandboxedContext: section roots and versions', () => {
+  const at = (path: string, index: number, o: Partial<CitationItem> = {}) => ({
+    ...makeCitation(`[Section: ${path}]\nBody ${index}`, index),
+    ...o,
+  });
+
+  it('keeps the full path on the first passage and drops a repeated root after it', () => {
+    const context = buildSandboxedContext(
+      [
+        at('Policy > Part A > Fees', 1),
+        at('Policy > Part B > Notice', 2),
+        at('Policy', 3),
+        at('Other > Part C', 4),
+        at('Policy > Part A > Fees', 5, { documentId: 'doc-2' }),
+      ],
+      'n'
+    );
+    expect(context).toContain('[Section: Policy > Part A > Fees]\nBody 1');
+    expect(context).toContain('[Section: Part B > Notice]\nBody 2');
+    expect(context).toContain('[Section: Policy]\nBody 3');
+    expect(context).toContain('[Section: Other > Part C]\nBody 4');
+    expect(context).toContain('[Section: Policy > Part A > Fees]\nBody 5');
+  });
+
+  it('writes the version only above 1', () => {
+    const context = buildSandboxedContext(
+      [at('A', 1), at('A', 2, { versionNumber: 3 })],
+      'n'
+    );
+    expect(context).toContain('document="Agreement" page="1"');
+    expect(context).toContain('document="Agreement" version="v3" page="1"');
+  });
+});

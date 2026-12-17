@@ -629,6 +629,87 @@ export async function generateQueryEmbedding(
   return fresh;
 }
 
+/**
+ * Embeds several search queries in one provider call, with the same provider,
+ * model and cache as `generateQueryEmbedding`, so vectors are comparable.
+ */
+export async function generateQueryEmbeddings(
+  userId: string,
+  queries: string[],
+  preferredProvider?: LlmProvider | null,
+  sessionOverrides?: SessionKeyOverrides,
+  abortSignal?: AbortSignal
+): Promise<{
+  embeddings: number[][];
+  provider: LlmProvider;
+  modelName: string;
+}> {
+  const resolved = await resolveEmbeddingProvider(
+    userId,
+    preferredProvider,
+    sessionOverrides,
+    { strictPreferred: Boolean(preferredProvider) }
+  );
+  const keys = queries.map((q) =>
+    queryEmbeddingCacheKey(userId, resolved.modelName, q)
+  );
+  const vectors: (number[] | undefined)[] = keys.map((k) =>
+    queryEmbeddingCache.get(k)
+  );
+  const missing = queries.flatMap((q, i) => (vectors[i] ? [] : [i]));
+
+  if (missing.length > 0) {
+    const values = missing.map((i) => queries[i] ?? '');
+    const { embeddings } = await withEmbeddingRetry(
+      () =>
+        resolved.provider === LLM_PROVIDERS.GOOGLE
+          ? embedMany({
+              model: createGoogleGenerativeAI({
+                apiKey: resolved.apiKey,
+              }).embeddingModel(EMBEDDING_MODEL_IDS.GOOGLE),
+              values,
+              ...(abortSignal ? { abortSignal } : {}),
+              providerOptions: {
+                google: {
+                  outputDimensionality: EMBEDDING_DIMENSION,
+                  taskType: 'RETRIEVAL_QUERY',
+                },
+              },
+            })
+          : embedMany({
+              model: createOpenAI({
+                apiKey: resolved.apiKey,
+              }).embeddingModel(EMBEDDING_MODEL_IDS.OPENAI),
+              values,
+              ...(abortSignal ? { abortSignal } : {}),
+              providerOptions: { openai: { dimensions: EMBEDDING_DIMENSION } },
+            }),
+      abortSignal
+    );
+    missing.forEach((queryIndex, n) => {
+      const vector = embeddings[n];
+      if (vector) {
+        vectors[queryIndex] = vector;
+        if (queryEmbeddingCache.size >= QUERY_EMBEDDING_CACHE_SIZE) {
+          const oldest = queryEmbeddingCache.keys().next().value;
+          if (oldest !== undefined) queryEmbeddingCache.delete(oldest);
+        }
+        queryEmbeddingCache.set(keys[queryIndex] ?? '', vector);
+      }
+    });
+  }
+
+  const complete = vectors.filter((v): v is number[] => v !== undefined);
+  if (complete.length !== queries.length) {
+    throw new Error('Query embedding batch returned too few vectors.');
+  }
+  return {
+    embeddings: complete,
+    provider: resolved.provider,
+    modelName: resolved.modelName,
+  };
+}
+
 async function requestQueryEmbedding(
   resolved: { provider: LlmProvider; apiKey: string; modelName: string },
   query: string,

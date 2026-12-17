@@ -94,17 +94,23 @@ stateDiagram-v2
 ```mermaid
 flowchart LR
     Q["User Question"] --> E["Embed Query (1536d)"]
+    Q --> Plan["Search plan (section names, up to 8 extra searches)"]
+    Plan --> E
+    Plan --> L
     E --> V["pgvector HNSW Top-K"]
     Q --> L["Postgres tsvector GIN Top-K"]
     V --> RRF["Reciprocal Rank Fusion (RRF)"]
     L --> RRF
     RRF --> Gate{"Evidence Floor Met?"}
     Gate -- "No" --> Abstain["Abstain (0 LLM Tokens)"]
-    Gate -- "Yes" --> Sandbox["Nonce XML Sandbox (<untrusted_document_chunk nonce='...'>)"]
+    Gate -- "Yes" --> Complete["Complete small sections and short documents"]
+    Complete --> Sandbox["Nonce XML Sandbox (<untrusted_document_chunk nonce='...'>)"]
     Sandbox --> Stream["Vercel AI SDK Stream (CoT + Cited Answer)"]
     Stream --> Verify["Post-Generation Citation & Number Verifier"]
 ```
 
+- **Search Plan:** A small model reads the question and the section names and writes one extra search per missing fact, in the document's own terms. Each extra search keeps its best passage.
+- **Complete Context:** Short documents and small sections are added whole, so an exception or an order of steps next to a matching clause is not missed.
 - **Abstention Gate:** Short-circuits before invoking the LLM whenever retrieval falls below the similarity/RRF floor (`0` LLM tokens spent).
 - **Prompt Injection Defense:** Retrieved passages are wrapped in per-request random nonce XML tags, separated strictly from system instructions, with zero write/exec tool access and Markdown link/image sanitization.
 - **Post-Generation Verification:** Checks every `[N]` reference against the retrieved set and flags unverified numerical figures or uncited factual claims (`verified` / `partial` / `ungrounded`).
