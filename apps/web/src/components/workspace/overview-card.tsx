@@ -88,7 +88,7 @@ export function OverviewCard({
       id="overview-panel"
       aria-label="Overview"
       style={{ width }}
-      className="hidden min-h-0 shrink-0 flex-col pr-3 pb-3 lg:flex"
+      className="absolute top-1 right-3 z-20 hidden max-h-[calc(100%-1rem)] flex-col lg:flex"
     >
       <div className="animate-groundly-fade min-h-0 overflow-y-auto rounded-xl border border-border/70 bg-panel py-1.5 shadow-sm">
         <p className="px-3 pt-1 pb-1 text-[11.5px] text-muted-foreground">

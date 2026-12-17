@@ -13,6 +13,8 @@ import {
 } from '@/components/ui/tooltip';
 
 interface ChatToolbarProps {
+  /** Name of the open chat. */
+  title: string;
   /** The screen has room to dock the source panel. */
   isPanelDocked: boolean;
   isPanelOpen: boolean;
@@ -79,6 +81,7 @@ function ToolbarToggle({
 
 /** One quiet row at the top right of the chat. */
 export function ChatToolbar({
+  title,
   isPanelDocked,
   isPanelOpen,
   onTogglePanel,
@@ -105,7 +108,10 @@ export function ChatToolbar({
           className="hidden lg:inline-flex"
         />
       )}
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+      <h2 className="hidden min-w-0 flex-1 truncate text-sm font-semibold sm:block">
+        {title}
+      </h2>
+      <div className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2">
         <DocumentPicker
           documents={readyDocuments}
           selectedIds={selectedDocumentIds}

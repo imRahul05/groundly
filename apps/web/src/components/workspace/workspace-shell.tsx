@@ -80,8 +80,9 @@ import { cn } from '@/lib/utils';
 
 const SIDEBAR_STORAGE_KEY = 'groundly:sidebar-open';
 const OVERVIEW_STORAGE_KEY = 'groundly:overview-open';
-/** The floating Overview is narrower than a passage needs. */
-const OVERVIEW_MAX_WIDTH = 300;
+/** The Overview floats on the chat page; the text keeps clear of it and the gap around it. */
+const OVERVIEW_WIDTH = 288;
+const OVERVIEW_GAP = 12;
 
 // Loaded only when their settings section is opened.
 const UsagePanel = dynamic(
@@ -730,6 +731,10 @@ export function WorkspaceShell({
   const latestAnswer = getLatestAnswerContext(chat.messages);
   const isOverviewShown =
     isOverviewOpen && panel.isDocked && !panel.isPanelOpen && !isLibraryOpen;
+  const overviewInset = isOverviewShown ? OVERVIEW_WIDTH + OVERVIEW_GAP : 0;
+  const chatTitle =
+    convs.conversations.find((c) => c.id === activeConversationId)?.title ??
+    'New chat';
 
   const sidebarContent = (
     <WorkspaceSidebar
@@ -821,6 +826,7 @@ export function WorkspaceShell({
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <ChatToolbar
+              title={chatTitle}
               isPanelDocked={panel.isDocked}
               isPanelOpen={panel.isPanelOpen}
               onTogglePanel={panel.toggle}
@@ -834,11 +840,12 @@ export function WorkspaceShell({
               isOverviewOpen={isOverviewShown}
               onToggleOverview={handleToggleOverview}
             />
-            <div className="flex min-h-0 flex-1">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="relative flex min-h-0 flex-1 flex-col">
             <div className="relative flex min-h-0 flex-1 flex-col">
               <ScrollArea className="min-h-0 flex-1">
-                <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
+                {/* The page scrolls at full width; only its text makes room for the Overview. */}
+                <div style={{ paddingRight: overviewInset }}>
+                <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6">
                   <ChatThread
                     messages={chat.messages}
                     isStreaming={isStreaming}
@@ -864,12 +871,14 @@ export function WorkspaceShell({
                     endRef={bottomRef}
                   />
                 </div>
+                </div>
               </ScrollArea>
               {isAwayFromEnd && chat.messages.length > 0 && (
                 <button
                   type="button"
                   onClick={scrollToEnd}
-                  className="animate-groundly-fade absolute bottom-3 left-1/2 z-10 inline-flex h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-background/95 px-4 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-8 sm:px-3"
+                  style={{ left: `calc((100% - ${overviewInset}px) / 2)` }}
+                  className="animate-groundly-fade absolute bottom-3 z-10 inline-flex h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-background/95 px-4 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-8 sm:px-3"
                 >
                   <ArrowDown aria-hidden="true" className="size-3.5" />
                   {isStreaming ? 'Follow the answer' : 'Latest'}
@@ -877,8 +886,8 @@ export function WorkspaceShell({
               )}
             </div>
 
-            <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
-              <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
+            <div className="shrink-0" style={{ paddingRight: overviewInset }}>
+              <div className="mx-auto max-w-[calc(48rem+2rem)] space-y-2 px-3 pt-1 pb-3 sm:px-4">
                 <ComposerNotices
                   isFreeLimitReached={isDemoTokenExhausted}
                   failedTurn={isStreaming ? null : lastFailedPrompt}
@@ -920,10 +929,9 @@ export function WorkspaceShell({
                 </div>
               </div>
             </div>
-            </div>
-            {isOverviewShown && panel.dockedWidth !== null && (
+            {isOverviewShown && (
               <OverviewCard
-                width={Math.min(panel.dockedWidth, OVERVIEW_MAX_WIDTH)}
+                width={OVERVIEW_WIDTH}
                 overview={overview}
                 documents={docs.documents}
                 selectedDocumentIds={selectedDocIds}
