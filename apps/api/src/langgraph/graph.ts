@@ -1,5 +1,5 @@
 import './config.js';
-import { END, START, StateGraph, type LangGraphRunnableConfig } from '@langchain/langgraph';
+import { END, Send, START, StateGraph, type LangGraphRunnableConfig } from '@langchain/langgraph';
 import { CONFIDENCE_LEVELS, type CitationItem, type ConfidenceLevel } from '@groundly/shared';
 import {
   GRAPH_RECURSION_LIMIT,
@@ -14,6 +14,7 @@ import { assessNode } from './nodes/assess.js';
 import { abstainNode, checkNode, generateNode } from './nodes/answer.js';
 import { planNode } from './nodes/plan.js';
 import { retrieveNode } from './nodes/retrieve.js';
+import { gateNode, listDocumentsNode, synthesiseNode, workerNode, WorkerInputState, type WorkerInput } from './eachdoc/nodes.js';
 import type { AnswerFinishReason } from './ports.js';
 
 export type { RagGraphDeps } from './context.js';
@@ -60,7 +61,20 @@ export function buildRagGraph(deps: RagGraphDeps) {
         onReasoning: (delta) => config.writer?.({ kind: 'reasoning', delta }),
       })(state);
 
-  const afterPlan = (): 'retrieve' => 'retrieve';
+  const afterPlan = (state: State): 'retrieve' | 'list_documents' =>
+    state.scope === 'each_document' ? 'list_documents' : 'retrieve';
+  /** One worker per document; LangGraph runs them with limited concurrency. */
+  const fanOut = (state: State): Send[] | 'abstain' | typeof END => {
+    if (state.outcome === 'needs_job') {
+      return END;
+    }
+    if (state.documents.length === 0) {
+      return 'abstain';
+    }
+    return state.documents.map(
+      (document): Send => new Send('worker', { document, fields: state.fields } satisfies WorkerInput)
+    );
+  };
   const afterRetrieve = (state: State): 'assess' | 'generate' | 'abstain' => {
     if (state.zeroEvidence || state.evidence.length === 0) {
       return 'abstain';
@@ -81,9 +95,17 @@ export function buildRagGraph(deps: RagGraphDeps) {
     .addNode('assess', assessNode(deps, callHelper), { timeout: NODE_TIMEOUT_MS })
     .addNode('generate', streaming(generateNode), { timeout: NODE_TIMEOUT_MS })
     .addNode('check', checkNode(deps, callHelper), { timeout: NODE_TIMEOUT_MS })
+    .addNode('list_documents', listDocumentsNode(deps), { timeout: NODE_TIMEOUT_MS })
+    .addNode('worker', workerNode(deps, callHelper), { input: WorkerInputState, timeout: NODE_TIMEOUT_MS })
+    .addNode('gate', gateNode(deps))
+    .addNode('synthesise', streaming(synthesiseNode), { timeout: NODE_TIMEOUT_MS })
     .addNode('abstain', abstainNode(deps))
     .addEdge(START, 'plan')
-    .addConditionalEdges('plan', afterPlan, ['retrieve'])
+    .addConditionalEdges('plan', afterPlan, ['retrieve', 'list_documents'])
+    .addConditionalEdges('list_documents', fanOut, ['worker', 'abstain', END])
+    .addEdge('worker', 'gate')
+    .addEdge('gate', 'synthesise')
+    .addEdge('synthesise', 'check')
     .addConditionalEdges('retrieve', afterRetrieve, ['assess', 'generate', 'abstain'])
     .addConditionalEdges('assess', afterAssess, ['retrieve', 'generate'])
     .addConditionalEdges('generate', afterGenerate, ['generate', 'check'])

@@ -198,3 +198,87 @@ export function harness(options: {
 }
 
 export { NO_USAGE };
+
+export interface FakeDocument {
+  documentId: string;
+  title: string;
+  tokenCount: number;
+  passages: CitationItem[];
+}
+
+/** In-memory documents that count how each one was read. */
+export function memoryDocuments(docs: FakeDocument[]) {
+  const reads: { whole: string[]; searched: string[]; searchQueries: string[][] } = {
+    whole: [],
+    searched: [],
+    searchQueries: [],
+  };
+  const access: DocumentAccess = {
+    list: async () =>
+      docs.map((d) => ({ documentId: d.documentId, title: d.title, tokenCount: d.tokenCount })),
+    loadWhole: async (id) => {
+      reads.whole.push(id);
+      return docs.find((d) => d.documentId === id)?.passages ?? [];
+    },
+    searchWithin: async (id, queries) => {
+      reads.searched.push(id);
+      reads.searchQueries.push(queries);
+      return docs.find((d) => d.documentId === id)?.passages ?? [];
+    },
+    loadByIds: async (ids) =>
+      docs.flatMap((d) => d.passages).filter((p) => ids.includes(p.chunkId)),
+  };
+  return { access, reads };
+}
+
+export function fakeDocument(
+  title: string,
+  content: string,
+  tokenCount = 300
+): FakeDocument {
+  const id = `doc-${title.toLowerCase().replace(/\W+/g, '-')}`;
+  return {
+    documentId: id,
+    title,
+    tokenCount,
+    passages: [passage(content, { documentId: id, documentTitle: title })],
+  };
+}
+
+/** The shape the worker model returns for one field. */
+export function foundRecord(
+  field: string,
+  quote: string,
+  extra: Record<string, string | number | boolean> = {}
+) {
+  return {
+    field,
+    status: 'found' as const,
+    value: quote,
+    quote,
+    passageId: 1,
+    conditions: '',
+    effectiveDate: '',
+    hasNumber: false,
+    amount: 0,
+    currency: '',
+    period: 'other' as const,
+    ...extra,
+  };
+}
+
+export function notStatedRecord(field: string) {
+  return {
+    field,
+    status: 'not_stated' as const,
+    value: '',
+    quote: '',
+    passageId: 0,
+    conditions: '',
+    effectiveDate: '',
+    hasNumber: false,
+    amount: 0,
+    currency: '',
+    period: 'other' as const,
+  };
+}

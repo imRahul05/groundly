@@ -51,3 +51,4 @@ export const WORKER_PASSAGES_PER_FIELD = 4;
 export const WORKER_MAX_OUTPUT_TOKENS = 4_000;
 export const WORKER_TIMEOUT_MS = 60_000;
 export const WORKER_ATTEMPTS = 2;
+export const WORKER_MAX_PASSAGE_CHARS = 6_000;

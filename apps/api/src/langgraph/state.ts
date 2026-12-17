@@ -2,6 +2,8 @@ import { Annotation } from '@langchain/langgraph';
 import { CONFIDENCE_LEVELS, type CitationItem, type ConfidenceLevel } from '@groundly/shared';
 import { mergeEvidence, type EvidencePassage, type FactState } from './evidence.js';
 import type { AnswerFinishReason } from './ports.js';
+import type { DocumentResult } from './eachdoc/schemas.js';
+import type { DocumentInfo } from './ports.js';
 import type { FieldSpec } from './schemas.js';
 
 function last<T>(initial: T) {
@@ -45,6 +47,12 @@ export const RagState = Annotation.Root({
   stillMissing: last<string[]>([]),
   fields: last<FieldSpec[]>([]),
   documentCount: last(0),
+  documents: last<DocumentInfo[]>([]),
+  /** One result per document, added by the workers. */
+  results: Annotation<DocumentResult[]>({
+    reducer: (previous, next) => [...previous, ...next],
+    default: () => [],
+  }),
   /** Workers that had to run a second time. */
   workerRetries: Annotation<number>({
     reducer: (previous, next) => previous + next,
