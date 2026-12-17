@@ -1,6 +1,6 @@
 'use client';
 
-import type { FormEvent, KeyboardEvent } from 'react';
+import { useRef, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
   Loader2,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   getModelById,
+  type DemoTokenQuota,
   type KeyProvider,
   type ModelId,
   type ReasoningEffort,
@@ -26,6 +27,8 @@ import {
 import type { VoiceMode } from '@/hooks/use-voice-input';
 import { ModelSelector, ReasoningSelector } from './model-selector';
 import { ContextMeter } from './context-meter';
+import { MentionMenu, MENTION_LISTBOX_ID, mentionOptionId } from './mention-menu';
+import { useMention, type MentionOption } from '@/hooks/use-mention';
 
 interface PromptInputProps {
   value: string;
@@ -42,6 +45,9 @@ interface PromptInputProps {
   onOpenVault: () => void;
   scopedDocumentTitles: Array<{ id: string; title: string }>;
   onRemoveScopedDoc: (id: string) => void;
+  /** Documents that "@" can add to the limit. */
+  mentionOptions: MentionOption[];
+  onMentionDocument: (documentId: string) => void;
   isRecording: boolean;
   isTranscribing: boolean;
   voiceMode: VoiceMode;
@@ -50,8 +56,9 @@ interface PromptInputProps {
   hasDeepgramKey: boolean;
   onToggleVoice: () => void;
   contextUsage?: TokenUsageMetrics | null;
-  chatTotalTokens?: number;
-  chatTotalCostUsd?: number | null;
+  chatCostUsd?: number | null;
+  /** Shared-key allowance; null unless the chosen model runs on it. */
+  freeAllowance?: DemoTokenQuota | null;
 }
 
 function formatTimer(seconds: number): string {
@@ -75,6 +82,8 @@ export function PromptInput({
   onOpenVault,
   scopedDocumentTitles,
   onRemoveScopedDoc,
+  mentionOptions,
+  onMentionDocument,
   isRecording,
   isTranscribing,
   voiceMode,
@@ -83,10 +92,18 @@ export function PromptInput({
   hasDeepgramKey,
   onToggleVoice,
   contextUsage = null,
-  chatTotalTokens,
-  chatTotalCostUsd,
+  chatCostUsd = null,
+  freeAllowance = null,
 }: PromptInputProps) {
   const activeModel = getModelById(modelId);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const mention = useMention({
+    value,
+    onChange,
+    options: mentionOptions,
+    onPick: onMentionDocument,
+    textareaRef,
+  });
 
   function handleFormSubmit(event: FormEvent) {
     event.preventDefault();
@@ -99,6 +116,13 @@ export function PromptInput({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (mention.handleKeyDown(event)) {
+      return;
+    }
+    // Enter that confirms an input-method composition is not a send.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (!isStreaming && value.trim().length > 0) {
@@ -120,7 +144,7 @@ export function PromptInput({
   return (
     <form
       onSubmit={handleFormSubmit}
-      className={`rounded-2xl border bg-card shadow-sm transition-all ${
+      className={`relative rounded-2xl border bg-card shadow-sm transition-all ${
         isRecording
           ? 'border-red-500/60 ring-2 ring-red-500/15'
           : 'border-border/90 focus-within:border-foreground/40'
@@ -141,7 +165,7 @@ export function PromptInput({
               <button
                 type="button"
                 onClick={() => onRemoveScopedDoc(doc.id)}
-                className="rounded-full p-0.5 hover:bg-foreground/10"
+                className="rounded-full p-0.5 hover:bg-foreground/10 max-sm:-my-4 max-sm:p-4"
                 aria-label={`Remove ${doc.title} filter`}
               >
                 <X className="h-2.5 w-2.5" />
@@ -200,10 +224,35 @@ export function PromptInput({
         </div>
       )}
 
+      {mention.isOpen && (
+        <MentionMenu
+          options={mention.options}
+          activeIndex={mention.activeIndex}
+          left={mention.menuLeft}
+          onPick={mention.pick}
+        />
+      )}
+
       <Textarea
+        ref={textareaRef}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          mention.handleChange(e.target);
+        }}
+        onSelect={(e) => mention.handleSelect(e.currentTarget)}
+        onCompositionStart={mention.handleCompositionStart}
+        onCompositionEnd={(e) => mention.handleCompositionEnd(e.currentTarget)}
         onKeyDown={handleKeyDown}
+        role="combobox"
+        aria-label="Ask about your documents"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded={mention.isOpen}
+        aria-controls={mention.isOpen ? MENTION_LISTBOX_ID : undefined}
+        aria-activedescendant={
+          mention.isOpen ? mentionOptionId(mention.activeIndex) : undefined
+        }
         placeholder={
           isRecording
             ? 'Speak naturally — words appear live here…'
@@ -243,9 +292,8 @@ export function PromptInput({
 
           <ContextMeter
             usage={contextUsage}
-            chatTotalTokens={chatTotalTokens}
-            chatTotalCostUsd={chatTotalCostUsd}
-            compact
+            chatCostUsd={chatCostUsd}
+            allowance={freeAllowance}
           />
 
           <Tooltip>
@@ -257,7 +305,7 @@ export function PromptInput({
                   size="icon"
                   disabled={isTranscribing || isStreaming}
                   onClick={onToggleVoice}
-                  className={`relative size-9 rounded-full transition-all sm:size-8 ${
+                  className={`relative size-11 rounded-full transition-all sm:size-8 ${
                     isRecording
                       ? 'ring-4 ring-red-500/20'
                       : ''
@@ -289,7 +337,7 @@ export function PromptInput({
               size="icon"
               variant="secondary"
               onClick={onStop}
-              className="ml-1 size-9 rounded-full sm:ml-0 sm:size-8"
+              className="ml-1 size-11 rounded-full sm:ml-0 sm:size-8"
               aria-label="Stop generating"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
@@ -299,7 +347,7 @@ export function PromptInput({
               type="submit"
               size="icon"
               disabled={value.trim().length === 0}
-              className="ml-1 size-9 rounded-full sm:ml-0 sm:size-8"
+              className="ml-1 size-11 rounded-full sm:ml-0 sm:size-8"
               aria-label="Send message"
             >
               <ArrowUp className="h-4 w-4" />

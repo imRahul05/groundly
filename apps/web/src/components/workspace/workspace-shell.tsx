@@ -2,21 +2,9 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport } from 'ai';
+import { usePathname, useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  FileText,
-  HelpCircle,
-  KeyRound,
-  Loader2,
-  LogOut,
-  Menu,
-  RotateCcw,
-  ShieldAlert,
-  Sparkles,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ArrowDown, Menu, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DEFAULT_CHAT_MODEL_ID,
@@ -30,33 +18,44 @@ import {
   type DocumentVersionItem,
   type ModelId,
   type ReasoningEffort,
-  type TokenUsageMetrics,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { useFollowStream } from '@/hooks/use-follow-stream';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { ThemeToggle } from '@/components/ui/theme-toggle';
-import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
-import { DocumentSidebar } from '@/components/documents/document-sidebar';
+import dynamic from 'next/dynamic';
+import { CommandPalette } from '@/components/workspace/command-palette';
+import { useWorkspaceShortcuts } from '@/hooks/use-workspace-shortcuts';
+import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
+import { KeyboardShortcutsDialog } from '@/components/workspace/keyboard-shortcuts-dialog';
+import { DocumentViewer } from '@/components/documents/document-viewer';
+import { ChatToolbar } from '@/components/workspace/chat-toolbar';
 import {
-  DocumentViewer,
-  getCitationTarget,
-  type ViewerTarget,
-} from '@/components/documents/document-viewer';
+  createViewerFooter,
+  ViewerPanel,
+} from '@/components/workspace/viewer-panel';
+import {
+  findAnswerContext,
+  getLatestAnswerContext,
+} from '@/components/workspace/answer-sources';
+import { useViewerPanel } from '@/hooks/use-viewer-panel';
 import { WelcomeOnboardingDialog } from '@/components/workspace/welcome-onboarding-dialog';
-import { Activity } from '@/components/ai-elements/activity';
-import { ChatMessageItem } from '@/components/workspace/chat-message-item';
+import { ChatThread } from '@/components/workspace/chat-thread';
+import {
+  ComposerNotices,
+  isFreeLimitMessage,
+  type FailedTurn,
+} from '@/components/workspace/composer-notices';
+import { summarizeChatUsage } from '@/components/workspace/chat-usage';
+import { useScrollDistance } from '@/hooks/use-scroll-distance';
+import { createChatTransport } from '@/lib/chat-transport';
+import { readStoredFlag, writeStoredFlag } from '@/lib/safe-storage';
 import {
   extractConversationDocumentIds,
   extractConversationSettings,
   extractMessageView,
-  findModelLabel,
-  formatCompactQuota,
-  getAnswerModelId,
   mapPersistedToUiMessages,
   type GroundlyUIMessage,
 } from '@/components/workspace/chat-message-view';
@@ -66,11 +65,33 @@ import {
   CONVERSATIONS_QUERY_KEY,
   useConversations,
 } from '@/hooks/use-conversations';
+import { USAGE_QUERY_KEY } from '@/hooks/use-usage-summary';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { getErrorStatus } from '@/lib/api/http';
-import { readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
-import { buildSessionKeyHeaders } from '@/lib/session-keys';
-import { getNeonAuthBearerToken } from '@/lib/auth/client';
+import { LIBRARY_PATH, readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
+
+// Loaded only when their window is opened.
+const UsageDialog = dynamic(
+  () =>
+    import('@/components/workspace/usage-dialog').then((m) => m.UsageDialog),
+  { ssr: false }
+);
+const AppearanceDialog = dynamic(
+  () =>
+    import('@/components/workspace/appearance-dialog').then(
+      (m) => m.AppearanceDialog
+    ),
+  { ssr: false }
+);
+
+// Loaded only when the Library is opened.
+const DocumentLibrary = dynamic(
+  () =>
+    import('@/components/documents/document-library').then(
+      (module) => module.DocumentLibrary
+    ),
+  { ssr: false }
+);
 
 interface WorkspaceShellProps {
   user: AuthUser;
@@ -78,35 +99,25 @@ interface WorkspaceShellProps {
   onDeleteAccount: () => Promise<void>;
 }
 
-interface FailedTurnState {
-  prompt: string;
-  errorMessage: string;
+/** The server sends `{"error": "..."}`; show the sentence, not the JSON. */
+function readErrorReason(raw: string): string {
+  try {
+    const parsed: { error?: string } = JSON.parse(raw);
+    if (typeof parsed.error === 'string' && parsed.error) return parsed.error;
+  } catch {
+    // Not JSON: it is already a sentence.
+  }
+  return raw || 'Failed to generate grounded response';
+}
+
+function focusComposer(): void {
+  document
+    .querySelector<HTMLTextAreaElement>('#groundly-composer textarea')
+    ?.focus();
 }
 
 function getOnboardingStorageKey(userId: string): string {
   return `groundly:onboarding-seen:${userId}`;
-}
-
-function readOnboardingSeen(userId: string): boolean {
-  if (typeof window === 'undefined') {
-    return true;
-  }
-  try {
-    return window.localStorage.getItem(getOnboardingStorageKey(userId)) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markOnboardingSeen(userId: string): void {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  try {
-    window.localStorage.setItem(getOnboardingStorageKey(userId), '1');
-  } catch {
-    // Ignore storage quota / private mode failures
-  }
 }
 
 export function WorkspaceShell({
@@ -132,21 +143,20 @@ export function WorkspaceShell({
     string | null
   >(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
-  const [viewerTarget, setViewerTarget] = useState<ViewerTarget | null>(
-    null
-  );
   const [isVaultOpen, setIsVaultOpen] = useState(false);
   const [hasDismissedWelcome, setHasDismissedWelcome] = useState<boolean>(() =>
-    readOnboardingSeen(user.id)
+    readStoredFlag(getOnboardingStorageKey(user.id)) ?? false
   );
   const [isManualWelcomeOpen, setIsManualWelcomeOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [isUsageOpen, setIsUsageOpen] = useState(false);
+  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
+  const router = useRouter();
+  const isLibraryOpen = usePathname() === LIBRARY_PATH;
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [lastFailedPrompt, setLastFailedPrompt] =
-    useState<FailedTurnState | null>(null);
-  const [expandedCitationsIds, setExpandedCitationsIds] = useState<string[]>(
-    []
-  );
-  const [expandedUncitedIds, setExpandedUncitedIds] = useState<string[]>([]);
+    useState<FailedTurn | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const lastSubmittedPromptRef = useRef<string | null>(null);
@@ -154,46 +164,12 @@ export function WorkspaceShell({
   const activeLoadRequestRef = useRef(0);
   const pendingLoadIdRef = useRef<string | null>(null);
 
+  const panel = useViewerPanel(isLibraryOpen ? 'library' : 'chat');
   const vault = useKeys(true);
   const docs = useDocuments(true);
   const convs = useConversations(true);
 
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport({
-        api: '/api/chat',
-        credentials: 'include',
-        // The server loads earlier turns from the database, so only the
-        // newest user turn is sent. Keeps requests small in long chats.
-        prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => {
-          let lastUserIndex = -1;
-          for (let i = messages.length - 1; i >= 0; i--) {
-            if (messages[i]?.role === 'user') {
-              lastUserIndex = i;
-              break;
-            }
-          }
-          return {
-            body: {
-              ...body,
-              id,
-              messages:
-                lastUserIndex >= 0 ? messages.slice(lastUserIndex) : messages,
-              trigger,
-              messageId,
-            },
-          };
-        },
-        headers: async () => {
-          const bearer = await getNeonAuthBearerToken();
-          return {
-            ...buildSessionKeyHeaders(),
-            ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-          };
-        },
-      }),
-    []
-  );
+  const transport = useMemo(() => createChatTransport(), []);
 
   const chat = useChat<GroundlyUIMessage>({
     transport,
@@ -205,33 +181,46 @@ export function WorkspaceShell({
         setChatUrl(dataPart.data.id, 'replace');
       }
     },
-    onFinish: () => {
-      lastSubmittedPromptRef.current = null;
-      setLastFailedPrompt(null);
+    onFinish: ({ isError }) => {
+      // A failed turn keeps its prompt, so "Try again" can send it.
+      if (!isError) {
+        lastSubmittedPromptRef.current = null;
+        setLastFailedPrompt(null);
+      }
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
+      // The Usage window reads fresh numbers the next time it opens.
+      void queryClient.invalidateQueries({ queryKey: USAGE_QUERY_KEY });
       if (activeConversationIdRef.current) {
         convs.invalidateConversationMessages(activeConversationIdRef.current);
       }
     },
     onError: (err) => {
-      const message = err.message || 'Failed to generate grounded response';
-      toast.error(message);
-      if (message.toLowerCase().includes('demo token limit')) {
+      const message = readErrorReason(err.message);
+      if (isFreeLimitMessage(message)) {
         void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
-        setIsVaultOpen(true);
       }
-      if (lastSubmittedPromptRef.current) {
-        setLastFailedPrompt({
-          prompt: lastSubmittedPromptRef.current,
-          errorMessage: message,
-        });
-      }
+      setLastFailedPrompt({
+        prompt: lastSubmittedPromptRef.current ?? '',
+        errorMessage: message,
+      });
     },
   });
 
   const isStreaming =
     chat.status === 'submitted' || chat.status === 'streaming';
+  const { isAwayFromEnd, scrollToEnd } = useScrollDistance(
+    bottomRef,
+    chat.messages.length
+  );
+  useWorkspaceShortcuts({
+    onTogglePalette: () => setIsPaletteOpen((open) => !open),
+    onFocusComposer: () => {
+      if (isLibraryOpen) setChatUrl(activeConversationIdRef.current, 'push');
+      focusComposer();
+    },
+    onShowShortcuts: () => setIsShortcutsOpen(true),
+  });
   useFollowStream(bottomRef, isStreaming);
 
   const hasDeepgramKey = vault.isProviderReady(KEY_PROVIDERS.DEEPGRAM);
@@ -239,11 +228,6 @@ export function WorkspaceShell({
     vault.isProviderReady(KEY_PROVIDERS.GOOGLE) ||
     vault.isProviderReady(KEY_PROVIDERS.OPENAI) ||
     vault.isProviderReady(KEY_PROVIDERS.ANTHROPIC);
-
-  const allProviders = Object.values(KEY_PROVIDERS);
-  const readyProviderCount = allProviders.filter((p) =>
-    vault.isProviderReady(p)
-  ).length;
 
   // Removing a personal key can leave a model selected that needs one.
   const modelId = vault.isModelLocked(selectedModelId)
@@ -263,24 +247,10 @@ export function WorkspaceShell({
       !vault.sessionKeyFlags[activeModelProvider]
   );
   const demoTokenQuota = vault.demoTokenQuota;
-  const demoTokenPct = demoTokenQuota
-    ? Math.min(
-        100,
-        Math.round(
-          (demoTokenQuota.used / Math.max(demoTokenQuota.limit, 1)) * 100
-        )
-      )
-    : 0;
   const isDemoTokenExhausted = Boolean(
     isUsingDemoModelKey &&
       demoTokenQuota &&
       demoTokenQuota.used >= demoTokenQuota.limit
-  );
-  const isDemoTokenWarning = Boolean(
-    isUsingDemoModelKey &&
-      demoTokenQuota &&
-      !isDemoTokenExhausted &&
-      demoTokenPct >= 80
   );
 
   const isFirstTimeWorkspace =
@@ -292,7 +262,7 @@ export function WorkspaceShell({
     isManualWelcomeOpen || (!hasDismissedWelcome && isFirstTimeWorkspace);
 
   function handleDismissWelcome(openVaultAfter = false) {
-    markOnboardingSeen(user.id);
+    writeStoredFlag(getOnboardingStorageKey(user.id), true);
     setHasDismissedWelcome(true);
     setIsManualWelcomeOpen(false);
     if (openVaultAfter) {
@@ -314,62 +284,15 @@ export function WorkspaceShell({
     onError: (message) => toast.error(message),
   });
 
-  const { latestUsage, chatTotalTokens, chatTotalCostUsd } = useMemo<{
-    latestUsage: TokenUsageMetrics | null;
-    chatTotalTokens: number;
-    chatTotalCostUsd: number | null;
-  }>(() => {
-    let latest: TokenUsageMetrics | null = null;
-    let total = 0;
-    let cost: number | null = 0;
-    for (const msg of chat.messages) {
-      if (!msg) continue;
-      const view = extractMessageView(msg);
-      if (view.usage) {
-        latest = view.usage;
-        total += view.usage.totalTokens;
-        cost =
-          cost === null || view.usage.costUsd === undefined
-            ? null
-            : cost + view.usage.costUsd;
-      }
-    }
-    return {
-      latestUsage: latest,
-      chatTotalTokens: total,
-      chatTotalCostUsd: cost,
-    };
-  }, [chat.messages]);
+  const { latestUsage, chatCostUsd } = useMemo(
+    () => summarizeChatUsage(chat.messages),
+    [chat.messages]
+  );
 
-  /** Label of the new model, by id of the first answer it gave. */
-  const modelSwitches = useMemo(() => {
-    const switches = new Map<string, string>();
-    let previousId: string | null = null;
-    for (const msg of chat.messages) {
-      const answerModelId: string | null =
-        msg.role === 'assistant' ? getAnswerModelId(extractMessageView(msg)) : null;
-      if (!answerModelId) continue;
-      const label = findModelLabel(answerModelId);
-      if (previousId && previousId !== answerModelId && label) {
-        switches.set(msg.id, label);
-      }
-      previousId = answerModelId;
-    }
-    return switches;
-  }, [chat.messages]);
-
-  const starterSuggestions = useMemo(() => {
-    const collected: string[] = [];
-    for (const doc of docs.documents) {
-      const qs = doc.activeVersion?.suggestedQuestions ?? [];
-      for (const q of qs) {
-        if (collected.length < 4 && !collected.includes(q)) {
-          collected.push(q);
-        }
-      }
-    }
-    return collected;
-  }, [docs.documents]);
+  const readyDocuments = useMemo(
+    () => docs.documents.filter((d) => d.activeVersion !== null),
+    [docs.documents]
+  );
 
   const scopedDocumentTitles = useMemo(
     () =>
@@ -394,7 +317,7 @@ export function WorkspaceShell({
   }
 
   function handleSelectCitation(citation: CitationItem) {
-    setViewerTarget(getCitationTarget(citation));
+    panel.openCitation(citation, findAnswerContext(chat.messages, citation));
   }
 
   function handleOpenDocument(
@@ -402,13 +325,53 @@ export function WorkspaceShell({
     version: Pick<DocumentVersionItem, 'id' | 'versionNumber'>
   ) {
     setIsMobileSidebarOpen(false);
-    setViewerTarget({
-      documentId: doc.id,
-      title: doc.title,
-      versionNumber: version.versionNumber,
-      start: { versionId: version.id },
-      citation: null,
-    });
+    panel.openDocument(doc, version);
+  }
+
+  const mentionOptions = useMemo(
+    () =>
+      readyDocuments.map((d) => ({
+        id: d.id,
+        title: d.title,
+        detail: `v${d.activeVersion?.versionNumber ?? 1} · ${d.activeVersion?.pageCount ?? 0} pages`,
+        isSelected: selectedDocIds.includes(d.id),
+      })),
+    [readyDocuments, selectedDocIds]
+  );
+
+  function handleMentionDocument(docId: string) {
+    setSelectedDocIds((prev) => (prev.includes(docId) ? prev : [...prev, docId]));
+  }
+
+  /** Library: start a new chat limited to one document. */
+  function handleAskAboutDocument(doc: Pick<DocumentItem, 'id'>) {
+    if (isStreaming) {
+      toast.info('Wait for the current response to finish before starting a new chat.');
+      return;
+    }
+    resetToNewChat('push');
+    setSelectedDocIds([doc.id]);
+    window.setTimeout(focusComposer, 80);
+  }
+
+  /** Library: a suggested question always starts a new chat; it never joins the open one. */
+  function handleAskSuggestion(question: string) {
+    if (isStreaming) {
+      toast.info('Wait for the current response to finish before starting a new chat.');
+      return;
+    }
+    resetToNewChat('push');
+    handleSendPrompt(question, null);
+  }
+
+  /** A deleted document or version must not stay open in the source panel. */
+  function handleSourceRemoved(documentId: string) {
+    if (
+      panel.target?.documentId === documentId ||
+      panel.sources.some((c) => c.documentId === documentId)
+    ) {
+      panel.reset();
+    }
   }
 
   function handleToggleSelectDocument(docId: string) {
@@ -430,11 +393,9 @@ export function WorkspaceShell({
       return;
     }
 
-    if (isDemoTokenExhausted && demoTokenQuota) {
-      toast.error(
-        `Free demo token limit reached (${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} tokens). Add your own API key in API Keys for unlimited chats.`
-      );
-      setIsVaultOpen(true);
+    if (isDemoTokenExhausted) {
+      // The "Free limit reached" card above the question box explains and offers the key.
+      toast.error('The free allowance is used up. Add your own key to continue.');
       return;
     }
 
@@ -481,6 +442,7 @@ export function WorkspaceShell({
     if (!userMsg) return;
     const promptText = extractMessageView(userMsg).text.trim();
     if (!promptText) return;
+    panel.reset();
 
     const prevAssistant =
       userIndex > 0 ? chat.messages[userIndex - 1] : undefined;
@@ -507,9 +469,17 @@ export function WorkspaceShell({
     handleSendPrompt(promptText, null);
   }
 
+  /** The question to send again: the stored one, else the last question in the chat. */
+  function getRetryPrompt(): string {
+    const stored = lastFailedPrompt?.prompt.trim() ?? '';
+    if (stored) return stored;
+    const lastMsg = chat.messages.at(-1);
+    return lastMsg?.role === 'user' ? extractMessageView(lastMsg).text.trim() : '';
+  }
+
   function handleRetryFailedPrompt() {
-    if (!lastFailedPrompt || isStreaming) return;
-    const promptToRetry = lastFailedPrompt.prompt;
+    const promptToRetry = getRetryPrompt();
+    if (!lastFailedPrompt || isStreaming || !promptToRetry) return;
     setLastFailedPrompt(null);
 
     const lastMsg = chat.messages[chat.messages.length - 1];
@@ -524,22 +494,6 @@ export function WorkspaceShell({
     handleSendPrompt(promptToRetry);
   }
 
-  function handleToggleCitations(messageId: string) {
-    setExpandedCitationsIds((prev) =>
-      prev.includes(messageId)
-        ? prev.filter((id) => id !== messageId)
-        : [...prev, messageId]
-    );
-  }
-
-  function handleToggleUncited(messageId: string) {
-    setExpandedUncitedIds((prev) =>
-      prev.includes(messageId)
-        ? prev.filter((id) => id !== messageId)
-        : [...prev, messageId]
-    );
-  }
-
   function handleSelectConversation(convId: string) {
     if (isStreaming) {
       toast.info('Wait for the current response to finish before switching chats.');
@@ -547,6 +501,8 @@ export function WorkspaceShell({
     }
     setIsMobileSidebarOpen(false);
     if (convId === activeConversationId && chat.messages.length > 0) {
+      // Coming back from the Library: show the chat that is already loaded.
+      setChatUrl(convId, 'push');
       return;
     }
     void openConversation(convId, 'push');
@@ -560,6 +516,7 @@ export function WorkspaceShell({
     if (convId === pendingLoadIdRef.current) {
       return;
     }
+    panel.reset();
     const requestId = ++activeLoadRequestRef.current;
     pendingLoadIdRef.current = convId;
     setFailedConversationId(null);
@@ -623,6 +580,7 @@ export function WorkspaceShell({
   }
 
   function resetToNewChat(historyMode: 'push' | 'replace') {
+    panel.reset();
     activeLoadRequestRef.current += 1;
     pendingLoadIdRef.current = null;
     activeConversationIdRef.current = null;
@@ -646,6 +604,10 @@ export function WorkspaceShell({
 
   /** Shows whatever the address bar points at: first load, Back and Forward. */
   const syncWithUrl = useEffectEvent(() => {
+    // The Library is not a chat: leave the open chat as it is.
+    if (window.location.pathname === LIBRARY_PATH) {
+      return;
+    }
     const urlId = readChatIdFromUrl();
     if (urlId === activeConversationIdRef.current && !failedConversationId) {
       return;
@@ -673,6 +635,7 @@ export function WorkspaceShell({
     targetId: string,
     uiMessageId: string
   ) {
+    panel.reset();
     if (!activeConversationId) {
       const idx = chat.messages.findIndex((m) => m.id === uiMessageId);
       if (idx >= 0) {
@@ -720,180 +683,49 @@ export function WorkspaceShell({
   }
 
   const sidebarContent = (
-    <DocumentSidebar
-      documents={docs.documents}
+    <WorkspaceSidebar
       conversations={convs.conversations}
       activeConversationId={activeConversationId}
       loadingConversationId={loadingConversationId}
-      selectedDocumentIds={selectedDocIds}
-      onToggleSelectDocument={handleToggleSelectDocument}
-      onUploadFile={async (params) => docs.uploadMutation.mutateAsync(params)}
-      onDeleteDocument={async (id) => {
-        await docs.deleteDocumentMutation.mutateAsync(id);
-        setSelectedDocIds((prev) => prev.filter((docId) => docId !== id));
-      }}
-      onDeleteVersion={async (params) =>
-        docs.deleteVersionMutation.mutateAsync(params)
-      }
-      onRetryVersion={async (params) =>
-        docs.retryVersionMutation.mutateAsync(params)
-      }
-      onActivateVersion={async (params) =>
-        docs.activateVersionMutation.mutateAsync(params)
-      }
+      isLibraryOpen={isLibraryOpen}
       onSelectConversation={handleSelectConversation}
       onNewConversation={handleNewConversation}
       onDeleteConversation={handleDeleteConversation}
-      onAskSuggestion={(q) => handleSendPrompt(q)}
-      onOpenDocument={handleOpenDocument}
-      isUploading={docs.uploadMutation.isPending}
+      onNavigate={() => setIsMobileSidebarOpen(false)}
+      allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+      onOpenKeys={() => setIsVaultOpen(true)}
+      onOpenUsage={() => setIsUsageOpen(true)}
+      onOpenAppearance={() => setIsAppearanceOpen(true)}
+      user={user}
+      onOpenGuide={() => setIsManualWelcomeOpen(true)}
+      onOpenShortcuts={() => setIsShortcutsOpen(true)}
+      onLogout={() => void onLogout()}
+      onDeleteAccount={() => void handleDeleteAccountClick()}
     />
   );
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/95 px-3 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => setIsMobileSidebarOpen(true)}
-            className="h-8 w-8 shrink-0 lg:hidden"
-            aria-label="Open documents sidebar"
-          >
-            <Menu className="h-4 w-4" />
-          </Button>
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-foreground text-background font-mono text-sm font-bold">
-            G
-          </div>
-          <span className="truncate text-sm font-semibold tracking-tight">
-            Groundly
-          </span>
-          <Badge
-            variant="outline"
-            className="hidden sm:inline-flex shrink-0 font-mono text-[10px] font-normal"
-          >
-            {docs.documents.filter((d) => d.activeVersion).length} active docs
-          </Badge>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {isUsingDemoModelKey && demoTokenQuota && (
-            <button
-              type="button"
-              onClick={() => setIsVaultOpen(true)}
-              title={
-                isDemoTokenExhausted
-                  ? `Free demo token limit reached (${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} tokens). Click to add your own API key.`
-                  : `Free demo tokens used: ${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} (${demoTokenPct}%). Click to add your own API key for unlimited usage.`
-              }
-              aria-label="Free demo token usage"
-              className={`hidden md:inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-                isDemoTokenExhausted
-                  ? 'border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15'
-                  : isDemoTokenWarning
-                    ? 'border-amber-500/50 bg-amber-500/10 text-amber-800 hover:bg-amber-500/15 dark:text-amber-300'
-                    : 'border-border/85 bg-muted/40 text-muted-foreground hover:border-foreground/30 hover:text-foreground'
-              }`}
-            >
-              <span
-                className="h-1.5 w-12 overflow-hidden rounded-full bg-border/80"
-                aria-hidden="true"
-              >
-                <span
-                  className={`block h-full rounded-full transition-all ${
-                    isDemoTokenExhausted
-                      ? 'bg-destructive'
-                      : isDemoTokenWarning
-                        ? 'bg-amber-500'
-                        : 'bg-foreground/75'
-                  }`}
-                  style={{ width: `${demoTokenPct}%` }}
-                />
-              </span>
-              <span className="font-mono tabular-nums">
-                {isDemoTokenExhausted
-                  ? 'Free limit hit'
-                  : `${formatCompactQuota(demoTokenQuota.used)} / ${formatCompactQuota(demoTokenQuota.limit)} free`}
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setIsVaultOpen(true)}
-            className={`group inline-flex h-8 cursor-pointer items-center gap-1.5 sm:gap-2 rounded-full border px-2 sm:px-3 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-              hasAnyLlmKey
-                ? 'border-border/85 bg-muted/45 text-foreground hover:border-foreground/30 hover:bg-muted'
-                : 'border-amber-500/50 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
-            }`}
-            aria-label="Open API Key Vault"
-          >
-            <span className="relative flex h-2 w-2 shrink-0">
-              {!hasAnyLlmKey && (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-75" />
-              )}
-              <span
-                className={`relative inline-flex h-2 w-2 rounded-full ${
-                  hasAnyLlmKey ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
-              />
-            </span>
-            <KeyRound className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-            <span className="hidden sm:inline">
-              {hasAnyLlmKey ? 'API Keys' : 'Add API Key'}
-            </span>
-            <span className="rounded-full bg-background/80 px-1.5 py-px text-[10px] tabular-nums text-muted-foreground ring-1 ring-border/70">
-              {readyProviderCount}/{allProviders.length}
-            </span>
-          </button>
-
-          <ThemeToggle />
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => setIsManualWelcomeOpen(true)}
-            className="hidden sm:inline-flex h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
-            title="Workspace quick-start guide"
-            aria-label="Open quick-start guide"
-          >
-            <HelpCircle className="h-3.5 w-3.5" />
-          </Button>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => void handleDeleteAccountClick()}
-            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-            title="Permanently delete account & all data"
-            aria-label="Delete account"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void onLogout()}
-            className="h-8 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
-            title={user.email}
-            aria-label="Sign out"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Sign out</span>
-          </Button>
-        </div>
+      {/* Phones and tablets: the sidebar lives in a sheet */}
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 px-2 lg:hidden">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={() => setIsMobileSidebarOpen(true)}
+          className="size-11"
+          aria-label="Open chats and account"
+        >
+          <Menu className="size-5" />
+        </Button>
+        <span className="truncate text-sm font-semibold tracking-tight">
+          Groundly
+        </span>
       </header>
 
       {/* Main Split Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="hidden min-h-0 w-72 shrink-0 lg:block xl:w-80">
+        <div className="hidden min-h-0 w-72 shrink-0 lg:block">
           {sidebarContent}
         </div>
 
@@ -902,254 +734,158 @@ export function WorkspaceShell({
           onOpenChange={setIsMobileSidebarOpen}
         >
           <SheetContent side="left" className="w-80 p-0">
-            <SheetTitle className="sr-only">Documents and Chats</SheetTitle>
+            <SheetTitle className="sr-only">Chats and account</SheetTitle>
             {sidebarContent}
           </SheetContent>
         </Sheet>
 
         {/* Chat Canvas */}
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {!hasAnyLlmKey && (
-            <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
-              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-                <ShieldAlert className="h-4 w-4 shrink-0" />
-                <span>
-                  No LLM API key active yet. Add a free Google Gemini or OpenAI
-                  key in the Key Vault (encrypted or session-only, 1-click
-                  delete).
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2 font-prose text-warn">
+                <ShieldAlert aria-hidden="true" className="size-4 shrink-0" />
+                <span>No API key is active yet. Add a Google Gemini, OpenAI or Anthropic key to start.</span>
               </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => setIsVaultOpen(true)}
-                className="h-7 shrink-0 text-xs"
+                className="h-11 shrink-0 text-xs sm:h-7"
               >
-                Open Key Vault
+                Add API key
               </Button>
             </div>
           )}
 
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
-              {loadingConversationId !== null ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="space-y-4 py-6"
-                >
-                  <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Fetching conversation messages…</span>
-                  </div>
-                  <div className="flex justify-end">
-                    <div className="h-10 w-64 max-w-[75%] animate-pulse rounded-2xl bg-muted/80" />
-                  </div>
-                  <div className="space-y-3 rounded-2xl border border-border/60 bg-card/70 p-5">
-                    <div className="h-3.5 w-44 animate-pulse rounded bg-muted" />
-                    <div className="space-y-2 pt-1">
-                      <div className="h-3.5 w-full animate-pulse rounded bg-muted/80" />
-                      <div className="h-3.5 w-11/12 animate-pulse rounded bg-muted/80" />
-                      <div className="h-3.5 w-4/5 animate-pulse rounded bg-muted/70" />
-                    </div>
-                  </div>
-                </div>
-              ) : failedConversationId !== null ? (
-                <div
-                  role="alert"
-                  className="flex flex-col items-center gap-4 py-14 text-center"
-                >
-                  <p className="text-sm text-muted-foreground">
-                    This chat could not be loaded. Check your connection and try
-                    again.
-                  </p>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() =>
-                        void openConversation(failedConversationId, 'replace')
-                      }
-                    >
-                      <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                      Try again
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={handleNewConversation}
-                    >
-                      New chat
-                    </Button>
-                  </div>
-                </div>
-              ) : chat.messages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-14 text-center space-y-5">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
-                    <Sparkles className="h-5 w-5 text-foreground/80" />
-                  </div>
-                  <div className="space-y-1.5 max-w-md">
-                    <h1 className="text-xl font-semibold tracking-tight">
-                      Ask your documents anything
-                    </h1>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Every answer is retrieved via hybrid vector + lexical
-                      search strictly from your active document versions,
-                      grounded with clickable citations, and hardened against
-                      untrusted document injections.
-                    </p>
-                  </div>
-
-                  {starterSuggestions.length > 0 ? (
-                    <div className="w-full min-w-0 max-w-2xl space-y-2.5 pt-2">
-                      <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                        Suggested from your uploaded documents
-                      </p>
-                      <div className="w-full min-w-0">
-                        <SuggestionsBar
-                          suggestions={starterSuggestions}
-                          onSelect={(q) => handleSendPrompt(q)}
-                          isDisabled={isStreaming}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 rounded-full border border-border/80 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-                      <FileText className="h-3.5 w-3.5" />
-                      <span>
-                        Upload a PDF, DOCX, CSV, or Markdown file in the sidebar
-                        to get started
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                chat.messages.map((msg, index) => (
-                  <ChatMessageItem
-                    key={msg.id}
-                    msg={msg}
-                    index={index}
-                    switchedToModel={modelSwitches.get(msg.id) ?? null}
-                    messageCount={chat.messages.length}
+          {/* The chat stays mounted behind the Library, so a running answer keeps going. */}
+          <div
+            hidden={isLibraryOpen}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            <ChatToolbar
+              isPanelDocked={panel.isDocked}
+              isPanelOpen={panel.isPanelOpen}
+              onTogglePanel={panel.toggle}
+              toggleRef={panel.toggleRef}
+              readyDocuments={readyDocuments}
+              selectedDocumentIds={selectedDocIds}
+              onToggleDocument={handleToggleSelectDocument}
+              onClearDocuments={() => setSelectedDocIds([])}
+            />
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <ScrollArea className="min-h-0 flex-1">
+                <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
+                  <ChatThread
+                    messages={chat.messages}
                     isStreaming={isStreaming}
-                    isCitationsExpanded={expandedCitationsIds.includes(msg.id)}
-                    isUncitedExpanded={expandedUncitedIds.includes(msg.id)}
                     isRewindPending={convs.rewindMutation.isPending}
-                    onToggleCitations={handleToggleCitations}
-                    onToggleUncited={handleToggleUncited}
+                    isLoadingConversation={loadingConversationId !== null}
+                    hasLoadFailed={failedConversationId !== null}
+                    onRetryLoad={() =>
+                      failedConversationId &&
+                      void openConversation(failedConversationId, 'replace')
+                    }
+                    onNewChat={handleNewConversation}
+                    documents={docs.documents}
+                    readyDocuments={readyDocuments}
+                    selectedDocumentIds={selectedDocIds}
+                    onToggleDocument={handleToggleSelectDocument}
+                    onAsk={(q) => handleSendPrompt(q)}
                     onSelectCitation={handleSelectCitation}
                     onRegenerate={(i) => void handleRegenerateMessage(i)}
                     onRestoreCheckpoint={(targetId, uiId) =>
                       void handleRestoreCheckpoint(targetId, uiId)
                     }
+                    endRef={bottomRef}
                   />
-                ))
+                </div>
+              </ScrollArea>
+              {isAwayFromEnd && chat.messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={scrollToEnd}
+                  className="animate-groundly-fade absolute bottom-3 left-1/2 z-10 inline-flex h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-background/95 px-4 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-8 sm:px-3"
+                >
+                  <ArrowDown aria-hidden="true" className="size-3.5" />
+                  {isStreaming ? 'Follow the answer' : 'Latest'}
+                </button>
               )}
-              {isStreaming && chat.messages.at(-1)?.role === 'user' && (
-                <Activity
-                  steps={[]}
-                  reasoning=""
-                  citations={[]}
-                  isLive
-                  hasAnswer={false}
-                  onSelectCitation={handleSelectCitation}
-                />
-              )}
-              <div ref={bottomRef} />
             </div>
-          </ScrollArea>
 
-          {/* Bottom Composer */}
-          <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
-            <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
-              {isDemoTokenExhausted && demoTokenQuota && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Free token limit reached (
-                      {demoTokenQuota.used.toLocaleString()} /{' '}
-                      {demoTokenQuota.limit.toLocaleString()} tokens). Add your
-                      own API key for unlimited chats.
-                    </span>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setIsVaultOpen(true)}
-                    className="h-7 shrink-0 border-destructive/40 bg-background/80 px-2.5 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                  >
-                    <KeyRound className="mr-1 h-3 w-3" />
-                    Add API Key
-                  </Button>
+            <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
+              <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
+                <ComposerNotices
+                  isFreeLimitReached={isDemoTokenExhausted}
+                  failedTurn={isStreaming ? null : lastFailedPrompt}
+                  isOnSharedKey={isUsingDemoModelKey}
+                  canRetry={getRetryPrompt() !== ''}
+                  onAddKey={() => setIsVaultOpen(true)}
+                  onRetry={handleRetryFailedPrompt}
+                  onDismiss={() => setLastFailedPrompt(null)}
+                />
+                <div id="groundly-composer">
+                  <PromptInput
+                    value={input}
+                    onChange={updateInput}
+                    onSubmit={() => handleSendPrompt()}
+                    onStop={() => chat.stop()}
+                    isStreaming={isStreaming}
+                    modelId={modelId}
+                    onModelChange={handleModelChange}
+                    reasoningEffort={reasoningEffort}
+                    onReasoningChange={setReasoningEffort}
+                    isProviderReady={vault.isProviderReady}
+                    isModelLocked={vault.isModelLocked}
+                    onOpenVault={() => setIsVaultOpen(true)}
+                    scopedDocumentTitles={scopedDocumentTitles}
+                    onRemoveScopedDoc={handleToggleSelectDocument}
+                    mentionOptions={mentionOptions}
+                    onMentionDocument={handleMentionDocument}
+                    isRecording={voice.isRecording}
+                    isTranscribing={voice.isTranscribing}
+                    voiceMode={voice.voiceMode}
+                    elapsedSeconds={voice.elapsedSeconds}
+                    audioLevels={voice.audioLevels}
+                    hasDeepgramKey={hasDeepgramKey}
+                    onToggleVoice={() => void voice.toggleRecording()}
+                    contextUsage={latestUsage}
+                    chatCostUsd={chatCostUsd}
+                    freeAllowance={isUsingDemoModelKey ? demoTokenQuota : null}
+                  />
                 </div>
-              )}
-
-              {lastFailedPrompt && !isStreaming && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      Last turn failed: {lastFailedPrompt.errorMessage}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={handleRetryFailedPrompt}
-                      className="h-6 border-destructive/30 bg-background/80 px-2 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                    >
-                      <RotateCcw className="mr-1 h-3 w-3" />
-                      Retry
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => setLastFailedPrompt(null)}
-                      className="h-6 w-6 text-destructive/80 hover:text-destructive"
-                      aria-label="Dismiss failed turn notice"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              <PromptInput
-                value={input}
-                onChange={updateInput}
-                onSubmit={() => handleSendPrompt()}
-                onStop={() => chat.stop()}
-                isStreaming={isStreaming}
-                modelId={modelId}
-                onModelChange={handleModelChange}
-                reasoningEffort={reasoningEffort}
-                onReasoningChange={setReasoningEffort}
-                isProviderReady={vault.isProviderReady}
-                isModelLocked={vault.isModelLocked}
-                onOpenVault={() => setIsVaultOpen(true)}
-                scopedDocumentTitles={scopedDocumentTitles}
-                onRemoveScopedDoc={handleToggleSelectDocument}
-                isRecording={voice.isRecording}
-                isTranscribing={voice.isTranscribing}
-                voiceMode={voice.voiceMode}
-                elapsedSeconds={voice.elapsedSeconds}
-                audioLevels={voice.audioLevels}
-                hasDeepgramKey={hasDeepgramKey}
-                onToggleVoice={() => void voice.toggleRecording()}
-                contextUsage={latestUsage}
-                chatTotalTokens={chatTotalTokens}
-                chatTotalCostUsd={chatTotalCostUsd}
-              />
+              </div>
             </div>
           </div>
+
+          {isLibraryOpen && (
+            <DocumentLibrary
+              onAskAboutDocument={handleAskAboutDocument}
+              onAskSuggestion={handleAskSuggestion}
+              onOpenDocument={handleOpenDocument}
+              onDocumentDeleted={(id) => {
+                setSelectedDocIds((prev) => prev.filter((docId) => docId !== id));
+                handleSourceRemoved(id);
+              }}
+              onVersionDeleted={handleSourceRemoved}
+            />
+          )}
         </main>
+
+        {panel.isPanelOpen && panel.dockedWidth !== null && (
+          <ViewerPanel
+            width={panel.dockedWidth}
+            target={panel.target}
+            sources={panel.sources}
+            sourceIndex={panel.sourceIndex}
+            latest={getLatestAnswerContext(chat.messages)}
+            onOpenCitation={panel.openCitation}
+            onOpenSource={panel.openSource}
+            onOpenWholeDocument={panel.openWholeDocument}
+            onClose={panel.close}
+          />
+        )}
       </div>
 
       <WelcomeOnboardingDialog
@@ -1158,6 +894,36 @@ export function WorkspaceShell({
         onConfigureKeys={() => handleDismissWelcome(true)}
         demoTokenQuota={vault.demoTokenQuota}
         demoLlamaParseQuota={vault.demoLlamaParseQuota}
+      />
+
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onOpenChange={setIsPaletteOpen}
+        conversations={convs.conversations}
+        documents={docs.documents}
+        onNewChat={handleNewConversation}
+        onOpenLibrary={() => router.push(LIBRARY_PATH)}
+        onOpenKeys={() => setIsVaultOpen(true)}
+        onOpenUsage={() => setIsUsageOpen(true)}
+        onOpenAppearance={() => setIsAppearanceOpen(true)}
+        onSelectConversation={handleSelectConversation}
+        onOpenDocument={handleOpenDocument}
+      />
+
+      {isUsageOpen && (
+        <UsageDialog
+          isOpen
+          onOpenChange={setIsUsageOpen}
+          allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+        />
+      )}
+      {isAppearanceOpen && (
+        <AppearanceDialog isOpen onOpenChange={setIsAppearanceOpen} />
+      )}
+
+      <KeyboardShortcutsDialog
+        isOpen={isShortcutsOpen}
+        onOpenChange={setIsShortcutsOpen}
       />
 
       <KeyVaultDialog
@@ -1180,8 +946,15 @@ export function WorkspaceShell({
       />
 
       <DocumentViewer
-        target={viewerTarget}
-        onClose={() => setViewerTarget(null)}
+        target={panel.isDocked ? null : panel.target}
+        onClose={panel.close}
+        footer={createViewerFooter({
+          target: panel.target,
+          sources: panel.sources,
+          sourceIndex: panel.sourceIndex,
+          onOpenSource: panel.openSource,
+          onOpenWholeDocument: panel.openWholeDocument,
+        })}
       />
     </div>
   );

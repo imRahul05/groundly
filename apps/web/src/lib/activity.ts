@@ -1,6 +1,5 @@
 import type { CitationItem, TraceStep } from '@groundly/shared';
 import {
-  formatDuration,
   parseReasoningSteps,
   stripMarkdownInline,
   type ReasoningStep,
@@ -9,7 +8,7 @@ import {
 /** Pure mapping from a turn's trace and reasoning to what the timeline shows. */
 
 export type ActivityTone = 'neutral' | 'warning' | 'error';
-type ActivityKind = 'route' | 'search' | 'think' | 'write' | 'check';
+export type ActivityKind = 'route' | 'search' | 'think' | 'write' | 'check';
 
 export interface ActivityRow {
   id: string;
@@ -45,6 +44,10 @@ export interface ActivityView {
   rows: ActivityRow[];
   sources: ActivitySource[];
   thoughts: ReasoningStep[];
+  /** Answer sentences the claim check could not tie to a passage. */
+  flaggedClaims: string[];
+  /** Sum of the timed steps; 0 while the turn runs. */
+  totalMs: number;
 }
 
 interface ActivityInput {
@@ -158,11 +161,7 @@ function getRowTone(step: TraceStep): ActivityTone {
     : 'neutral';
 }
 
-function summarize(
-  rows: ActivityRow[],
-  documentCount: number,
-  totalMs: number
-): string {
+function summarize(rows: ActivityRow[], documentCount: number): string {
   const failed = rows.find((row) => row.tone === 'error');
   if (failed) return failed.label;
 
@@ -177,13 +176,9 @@ function summarize(
   );
   if (unanswered) return unanswered.label;
 
-  const read =
-    documentCount > 0
-      ? `Read ${pluralize(documentCount, 'document')}`
-      : 'Searched your documents';
-  const thinkingMs = rows.find((row) => row.kind === 'think')?.durationMs;
-  if (thinkingMs) return `${read}, thought for ${formatDuration(thinkingMs)}`;
-  return totalMs > 0 ? `${read} in ${formatDuration(totalMs)}` : read;
+  return documentCount > 0
+    ? `Read ${pluralize(documentCount, 'document')}`
+    : 'Searched your documents';
 }
 
 export function buildActivity({
@@ -228,9 +223,8 @@ export function buildActivity({
           documentCount,
           progress: isLive && isRunning ? readProgress : null,
         }),
-        detail: step.flaggedClaims?.length
-          ? `${step.detail} “${step.flaggedClaims[0]}”`
-          : step.detail,
+        // Flagged statements are listed on their own, so the row stays short.
+        detail: step.detail,
         tone: getRowTone(step),
         isActive: isLive && isRunning,
         wasStopped: !isLive && isRunning,
@@ -241,6 +235,7 @@ export function buildActivity({
     ];
   });
 
+  const flaggedClaims = allSteps.flatMap((step) => step.flaggedClaims ?? []);
   const activeRow = rows.findLast((row) => row.isActive);
   // Not the "document 5 of 14" label: screen readers hear one message for the
   // whole read, not one per document.
@@ -260,16 +255,20 @@ export function buildActivity({
       rows,
       sources,
       thoughts,
+      flaggedClaims,
+      totalMs: 0,
     };
   }
 
   const totalMs = rows.reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
   return {
-    headline: summarize(rows, documentCount, isLive ? 0 : totalMs),
+    headline: summarize(rows, documentCount),
     stage,
     tone: rows.some((row) => row.tone === 'error') ? 'error' : 'neutral',
     rows,
     sources,
     thoughts,
+    flaggedClaims,
+    totalMs,
   };
 }

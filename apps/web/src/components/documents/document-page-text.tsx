@@ -12,7 +12,7 @@ export interface CitedPassage {
   chunkId: string;
   chunkIndex: number;
   label: string;
-  /** Shown under the passage, inside its highlight. */
+  /** Shown right under the highlighted passage. */
   details: ReactNode;
 }
 
@@ -185,17 +185,19 @@ export function DocumentPageText({
             </p>
           ))}
           {cited && isCited ? (
-            <section
-              ref={scrollToPassage}
-              aria-label={cited.label}
-              className="my-3 scroll-mt-14 rounded-r-lg border-l-2 border-emerald-500 bg-emerald-500/10 py-3 pr-3 pl-4"
-            >
-              <p className="mb-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
-                {cited.label}
-              </p>
-              <PassageMarkdown text={visibleText} />
+            <>
+              <section
+                ref={scrollToPassage}
+                aria-label={cited.label}
+                className="my-3 scroll-mt-14 rounded-r-lg border-l-2 border-cite-edge bg-cite py-3 pr-3 pl-4"
+              >
+                <p className="mb-1.5 text-xs font-medium text-cite-label">
+                  {cited.label}
+                </p>
+                <PassageMarkdown text={visibleText} />
+              </section>
               {cited.details}
-            </section>
+            </>
           ) : (
             visibleText.length > 0 && (
               <div className="mb-3">

@@ -52,7 +52,7 @@ export function MessageAction({
       disabled={disabled}
       aria-label={label}
       className={cn(
-        'inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-45',
+        'inline-flex h-7 max-sm:min-h-11 max-sm:min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-45',
         className
       )}
     >
@@ -118,7 +118,7 @@ export function CopyActionButton({
       tooltip={isCopied ? 'Copied!' : tooltip}
       onClick={() => void handleCopy()}
       className={cn(
-        isCopied && 'text-emerald-600 dark:text-emerald-400',
+        isCopied && 'text-foreground',
         className
       )}
     >

@@ -352,7 +352,7 @@ function InlineCitationBadge({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-medium text-foreground min-w-0">
             {isTable ? (
-              <Table2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              <Table2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             ) : (
               <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             )}

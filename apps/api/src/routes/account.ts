@@ -11,6 +11,7 @@ import { sendRouteError } from '../lib/errors.js';
 import { deleteAccountData } from '../services/account-deletion.js';
 import { createProductionRuntime } from '../langgraph/jobs/runtime.js';
 import { deleteStoredDocument } from '../services/storage.js';
+import { loadUsageSummary } from '../services/usage-summary.js';
 
 export const accountRouter = Router();
 accountRouter.use(requireAuth);
@@ -44,6 +45,16 @@ accountRouter.get('/me', async (req: Request, res: Response) => {
       createdAt: user.createdAt.toISOString(),
     },
   });
+});
+
+/** Read-only: what this user's saved answers cost. Numbers and model ids only. */
+accountRouter.get('/usage', async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  try {
+    res.json(await loadUsageSummary(authReq.user.userId));
+  } catch (error) {
+    sendRouteError(res, error, 'Could not load your usage');
+  }
 });
 
 accountRouter.delete('/', async (req: Request, res: Response) => {

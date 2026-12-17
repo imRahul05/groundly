@@ -89,7 +89,7 @@ export function ModelSelector({
     <Popover.Root open={isOpen} onOpenChange={handleOpenChange}>
       <Popover.Trigger
         type="button"
-        className="inline-flex h-9 min-w-0 items-center gap-1.5 rounded-full border border-transparent px-2 text-xs font-medium sm:h-8 sm:gap-2 sm:border-border/80 sm:bg-muted/45 sm:px-3 text-foreground transition-colors hover:border-foreground/30 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="inline-flex h-11 min-w-0 items-center gap-1.5 rounded-full border border-transparent px-2 text-xs font-medium sm:h-8 sm:gap-2 sm:border-border/80 sm:bg-muted/45 sm:px-3 text-foreground transition-colors hover:border-foreground/30 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         aria-label={`Select AI model, ${activeModel.label} selected`}
       >
         <ProviderLogo
@@ -105,7 +105,7 @@ export function ModelSelector({
         <span
           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
             isActiveProviderReady
-              ? 'hidden bg-emerald-500 sm:block'
+              ? 'hidden bg-foreground/60 sm:block'
               : 'bg-amber-500/70'
           }`}
           title={
@@ -184,8 +184,8 @@ export function ModelSelector({
 
                       <div className="flex shrink-0 items-center gap-2">
                         {isReady ? (
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                            <span className="h-1.5 w-1.5 rounded-full bg-foreground/60" />
                             Ready
                           </span>
                         ) : (
@@ -298,7 +298,7 @@ export function ReasoningSelector({
     <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
       <Popover.Trigger
         type="button"
-        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-2 text-xs transition-colors max-sm:border-transparent max-sm:bg-transparent sm:h-8 sm:px-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+        className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-2 text-xs transition-colors max-sm:border-transparent max-sm:bg-transparent sm:h-8 sm:px-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
           isReasoningActive
             ? 'border-foreground/25 bg-foreground/[0.06] font-medium text-foreground hover:bg-foreground/[0.1]'
             : 'border-border/80 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -393,7 +393,7 @@ function getTierBadgeClasses(tier: ModelTier): string {
     return 'bg-foreground/10 text-foreground';
   }
   if (tier === MODEL_TIERS.FAST) {
-    return 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400';
+    return 'bg-foreground/5 text-muted-foreground';
   }
   return 'bg-muted text-muted-foreground';
 }

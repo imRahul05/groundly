@@ -324,6 +324,33 @@ export const uploadDocumentResponseSchema = z.object({
   deduplicated: z.boolean().optional(),
 });
 
+// --- Account usage ---
+/** Numbers only, never text; a field missing in an old row counts as 0. */
+const usageTotalsSchema = z.object({
+  answers: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  tokens: z.number().int().nonnegative(),
+  /** Answers saved without a price, so the cost above is a lower bound. */
+  unpricedAnswers: z.number().int().nonnegative(),
+});
+
+export const usageSummaryResponseSchema = z.object({
+  /** The current calendar month in UTC. */
+  thisMonth: usageTotalsSchema,
+  allTime: usageTotalsSchema,
+  byModel: z.array(
+    z.object({
+      modelId: z.string(),
+      answers: z.number().int().nonnegative(),
+      costUsd: z.number().nonnegative(),
+      tokens: z.number().int().nonnegative(),
+    })
+  ),
+});
+
+export type UsageTotals = z.infer<typeof usageTotalsSchema>;
+export type UsageSummaryResponse = z.infer<typeof usageSummaryResponseSchema>;
+
 export type CitationItem = z.infer<typeof citationItemSchema>;
 export type TraceStep = z.infer<typeof traceStepSchema>;
 export type TokenUsageMetrics = z.infer<typeof tokenUsageSchema>;

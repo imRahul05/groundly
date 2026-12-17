@@ -83,6 +83,36 @@ function runDirectionalThemeTransition(
   });
 }
 
+/** The chosen theme and a setter that uses the same sweep as the header toggle. */
+export function useThemeSwitch(): {
+  activeTheme: ThemeMode;
+  switchTheme: (nextTheme: ThemeMode) => void;
+} {
+  const { theme, resolvedTheme, setTheme } = useTheme();
+  const isMounted = useIsClientMounted();
+
+  const activeTheme: ThemeMode =
+    isMounted &&
+    (theme === THEME_MODES.LIGHT ||
+      theme === THEME_MODES.DARK ||
+      theme === THEME_MODES.SYSTEM)
+      ? theme
+      : THEME_MODES.SYSTEM;
+
+  function switchTheme(nextTheme: ThemeMode) {
+    const currentAppearance: 'light' | 'dark' =
+      resolvedTheme === 'dark' ? 'dark' : 'light';
+    const nextAppearance = resolveEffectiveAppearance(nextTheme);
+    if (currentAppearance === nextAppearance) {
+      setTheme(nextTheme);
+      return;
+    }
+    runDirectionalThemeTransition(nextAppearance, () => setTheme(nextTheme));
+  }
+
+  return { activeTheme, switchTheme };
+}
+
 export function ThemeToggle() {
   const { theme, resolvedTheme, setTheme } = useTheme();
   const isMounted = useIsClientMounted();

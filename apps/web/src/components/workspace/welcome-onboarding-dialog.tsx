@@ -80,7 +80,7 @@ export function WelcomeOnboardingDialog({
           {/* What Groundly is */}
           <div className="rounded-xl border border-border/75 bg-muted/30 p-3.5 space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
               <span>What this workspace does</span>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
@@ -140,7 +140,7 @@ export function WelcomeOnboardingDialog({
 
           {/* Security reassurance */}
           <div className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <span>
               Your API keys are write-only—stored with AES-256-GCM encryption or
               tab-only RAM, isolated per account via Postgres RLS, and deletable

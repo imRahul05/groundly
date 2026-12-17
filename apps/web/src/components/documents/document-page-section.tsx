@@ -51,14 +51,14 @@ export function DocumentPageSection({
       onOpenChange={handleOpenChange}
       className="border-b border-border/70 last:border-b-0"
     >
-      <div className="sticky top-0 z-10 flex items-center gap-2 bg-popover">
+      <div className="sticky top-0 z-10 flex items-center gap-2 bg-(--viewer-bg)">
         <CollapsibleTrigger className="group flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md text-left font-prose text-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none" />
           <span className="shrink-0 font-medium text-foreground tabular-nums">
             Page {page.pageNumber}
           </span>
           {cited && (
-            <span className="shrink-0 rounded bg-emerald-500/10 px-1.5 py-0.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+            <span className="shrink-0 rounded bg-cite px-1.5 py-0.5 text-xs font-medium text-cite-label">
               {cited.label}
             </span>
           )}

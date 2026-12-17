@@ -1,19 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Brain,
+  Check,
   ChevronRight,
   CircleSlash,
-  FileText,
-  MessageSquare,
-  PenLine,
-  Search,
+  Loader2,
   ShieldCheck,
   TriangleAlert,
-  type LucideIcon,
 } from 'lucide-react';
 import type { CitationItem, TraceStep } from '@groundly/shared';
 import {
@@ -23,30 +17,26 @@ import {
 } from '@/components/ui/collapsible';
 import {
   buildActivity,
+  type ActivityKind,
   type ActivityRow,
-  type ReadProgress,
-  type ActivitySource,
-  type ActivityTone,
-  readPercent,
+  type ActivityView,
 } from '@/lib/activity';
 import { formatDuration, type ReasoningStep } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import {
+  ReadProgressBar,
+  Section,
+  SourceChips,
+  STAGE_FILL,
+  STAGE_NAMES,
+  ThoughtBody,
+  ThoughtList,
+  TONE_CLASSES,
+  Waterfall,
+} from './activity-parts';
 
-const MAX_VISIBLE_SOURCES = 5;
-
-const ROW_ICONS: Record<ActivityRow['kind'], LucideIcon> = {
-  route: MessageSquare,
-  search: Search,
-  think: Brain,
-  write: PenLine,
-  check: ShieldCheck,
-};
-
-const TONE_CLASSES: Record<ActivityTone, string> = {
-  neutral: 'text-muted-foreground',
-  warning: 'text-amber-700 dark:text-amber-400',
-  error: 'text-destructive',
-};
+/** Thought titles kept in view while the model is still thinking. */
+const MAX_LIVE_THOUGHTS = 5;
 
 interface ActivityProps {
   steps: TraceStep[];
@@ -54,14 +44,16 @@ interface ActivityProps {
   citations: CitationItem[];
   /** The turn is still running. */
   isLive: boolean;
-  /** Answer text has started, so the timeline folds out of its way. */
+  /** Answer text has started, so the live card shrinks out of its way. */
   hasAnswer: boolean;
   onSelectCitation: (citation: CitationItem) => void;
 }
 
 /**
- * One line that says what the assistant is doing right now, and afterwards
- * what it did. Opens into the steps, the documents read and the thinking.
+ * While a turn runs: a card with the stages (search, think, write, check),
+ * the documents found and the model's thoughts as they arrive. Afterwards:
+ * one line that opens into where the time went, the documents read, the
+ * reasoning and the statements to double-check.
  */
 export function Activity({
   steps,
@@ -71,7 +63,6 @@ export function Activity({
   hasAnswer,
   onSelectCitation,
 }: ActivityProps) {
-  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const isWorking = isLive && !hasAnswer;
   const activity = useMemo(
     () => buildActivity({ steps, reasoning, citations, isLive, hasAnswer }),
@@ -81,66 +72,209 @@ export function Activity({
   if (!isWorking && activity.rows.length === 0) {
     return null;
   }
+  if (isLive) {
+    return (
+      <LiveActivity
+        activity={activity}
+        isWorking={isWorking}
+        onSelectCitation={onSelectCitation}
+      />
+    );
+  }
+  return (
+    <ActivitySummary activity={activity} onSelectCitation={onSelectCitation} />
+  );
+}
 
-  const isOpen = (userExpanded ?? isWorking) && activity.rows.length > 0;
+/** Stages on the live track, in order. */
+function getTrackStages(rows: ActivityRow[]): ActivityKind[] {
+  // A reply that skipped retrieval only has the steps it actually ran.
+  if (rows.some((row) => row.kind === 'route')) {
+    return rows.map((row) => row.kind);
+  }
+  const hasThinking = rows.some((row) => row.kind === 'think');
+  const isPastThinking = rows.some(
+    (row) => row.kind === 'write' || row.kind === 'check'
+  );
+  return hasThinking || !isPastThinking
+    ? ['search', 'think', 'write', 'check']
+    : ['search', 'write', 'check'];
+}
+
+interface LiveActivityProps {
+  activity: ActivityView;
+  /** No answer text yet, so the card shows the current stage's detail. */
+  isWorking: boolean;
+  onSelectCitation: (citation: CitationItem) => void;
+}
+
+function LiveActivity({
+  activity,
+  isWorking,
+  onSelectCitation,
+}: LiveActivityProps) {
+  const stages = getTrackStages(activity.rows);
+  const activeRow = activity.rows.findLast((row) => row.isActive);
+  const headline = isWorking
+    ? activity.headline
+    : (activeRow?.label ?? activity.stage);
 
   return (
-    <Collapsible
-      open={isOpen}
-      onOpenChange={setUserExpanded}
-      className="font-prose text-[13px]"
-    >
-      <CollapsibleTrigger
-        disabled={activity.rows.length === 0}
+    <div className="font-prose text-[13px]">
+      <div
         className={cn(
-          'group -ml-1 flex max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
-          TONE_CLASSES[activity.tone],
-          activity.tone === 'neutral' && 'hover:text-foreground'
+          'animate-groundly-fade rounded-2xl border border-border/75 bg-card',
+          isWorking ? 'px-4 py-3' : 'px-3.5 py-2.5'
         )}
       >
-        <span
-          className={cn('truncate', isWorking && 'shimmer font-medium text-foreground/80')}
-        >
-          {activity.headline}
-        </span>
-        {isWorking && <ElapsedTime />}
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3.5 shrink-0 opacity-60 transition-transform duration-200 motion-reduce:transition-none',
-            isOpen && 'rotate-90'
+        <div className="flex items-center gap-2.5">
+          <Loader2
+            aria-hidden="true"
+            className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+          />
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-foreground/85',
+              isWorking && 'shimmer font-medium'
+            )}
+          >
+            {headline}
+          </span>
+          <ElapsedTime />
+        </div>
+
+        <StageTrack stages={stages} rows={activity.rows} />
+
+        {isWorking && activeRow?.kind === 'search' && (
+          <div className="mt-3 space-y-2">
+            {activeRow.progress && <ReadProgressBar progress={activeRow.progress} />}
+            <SourceChips
+              sources={activity.sources}
+              onSelectCitation={onSelectCitation}
+            />
+            {activeRow.detail && (
+              <p className="text-[12.5px] text-muted-foreground">
+                {activeRow.detail}
+              </p>
+            )}
+          </div>
+        )}
+
+        {isWorking &&
+          activeRow?.kind === 'think' &&
+          activity.thoughts.length > 0 && (
+            <LiveThoughts thoughts={activity.thoughts} />
           )}
-        />
-      </CollapsibleTrigger>
+      </div>
       <span role="status" className="sr-only">
         {isWorking ? activity.stage : ''}
       </span>
+    </div>
+  );
+}
 
-      <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-200 ease-out data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none">
-        <ol className="pt-2.5 pb-1.5">
-          {activity.rows.map((row, index) => (
-            <Row
-              key={row.id}
-              row={row}
-              isLast={index === activity.rows.length - 1}
+function StageTrack({
+  stages,
+  rows,
+}: {
+  stages: ActivityKind[];
+  rows: ActivityRow[];
+}) {
+  return (
+    <ol
+      className="mt-2.5 grid gap-1.5"
+      style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}
+    >
+      {stages.map((kind) => {
+        const row = rows.find((candidate) => candidate.kind === kind);
+        const isRunning = row?.isActive ?? false;
+        const isDone = row !== undefined && !isRunning;
+        const state = isRunning ? 'running' : isDone ? 'done' : 'waiting';
+        return (
+          <li
+            key={kind}
+            className={cn(
+              'min-w-0 truncate text-[11.5px]',
+              isRunning
+                ? 'font-medium text-foreground'
+                : isDone
+                  ? 'text-muted-foreground'
+                  : 'text-muted-foreground/70'
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className="relative mb-1 block h-1 overflow-hidden rounded-full bg-border"
             >
-              {row.kind === 'search' && (
-                <SourceList
-                  sources={activity.sources}
-                  onSelectCitation={onSelectCitation}
+              {isDone && (
+                <span
+                  className={cn('absolute inset-0 rounded-full', STAGE_FILL[kind])}
                 />
               )}
-              {row.kind === 'think' && activity.thoughts.length > 0 && (
-                <Thoughts
-                  thoughts={activity.thoughts}
-                  isStreaming={row.isActive}
+              {isRunning && (
+                <span
+                  className={cn(
+                    'animate-groundly-stage absolute inset-y-0 w-[45%] rounded-full motion-reduce:left-0 motion-reduce:w-full',
+                    STAGE_FILL[kind]
+                  )}
                 />
               )}
-            </Row>
-          ))}
-        </ol>
-      </CollapsibleContent>
-    </Collapsible>
+            </span>
+            {STAGE_NAMES[kind]}
+            <span className="sr-only">, {state}</span>
+            {isDone && row.durationMs !== null && (
+              <span className="ml-1 font-mono text-[10.5px] font-normal text-muted-foreground">
+                {formatDuration(row.durationMs)}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function LiveThoughts({ thoughts }: { thoughts: ReasoningStep[] }) {
+  const recent = thoughts.slice(-MAX_LIVE_THOUGHTS);
+  const currentId = recent.at(-1)?.id;
+
+  return (
+    // column-reverse keeps the newest thought in view without scroll
+    // handlers; older lines fade out at the top.
+    <div className="mt-3 flex max-h-48 flex-col-reverse overflow-hidden mask-t-from-80%">
+      <ol className="space-y-1.5">
+        {recent.map((thought) => {
+          const isCurrent = thought.id === currentId;
+          return (
+            <li
+              key={thought.id}
+              className={cn(
+                'animate-groundly-fade flex gap-2 text-[13px]',
+                isCurrent ? 'text-foreground' : 'text-muted-foreground'
+              )}
+            >
+              {isCurrent ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="mt-[3px] size-3 shrink-0 animate-spin motion-reduce:animate-none"
+                />
+              ) : (
+                <Check
+                  aria-hidden="true"
+                  className="mt-[3px] size-3 shrink-0 text-stage-think"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <span>{thought.title || 'Thinking'}</span>
+                {isCurrent && thought.body && (
+                  <ThoughtBody body={thought.body} className="mt-0.5" />
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -158,179 +292,160 @@ function ElapsedTime() {
   }, []);
 
   return seconds > 0 ? (
-    <span aria-hidden="true" className="shrink-0 tabular-nums opacity-70">
+    <span
+      aria-hidden="true"
+      className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums"
+    >
       {seconds}s
     </span>
   ) : null;
 }
 
-interface RowProps {
-  row: ActivityRow;
-  isLast: boolean;
-  children: ReactNode;
-}
+function ActivitySummary({
+  activity,
+  onSelectCitation,
+}: {
+  activity: ActivityView;
+  onSelectCitation: (citation: CitationItem) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const { rows } = activity;
+  const hasError = rows.some((row) => row.tone === 'error');
+  const wasStopped = rows.some((row) => row.wasStopped);
+  const noAnswerRow = rows.find(
+    (row) => row.tone === 'warning' && row.kind !== 'check'
+  );
+  const searchRow = rows.find((row) => row.kind === 'search');
+  const writeRow = rows.find((row) => row.kind === 'write');
+  const checkRow = rows.find((row) => row.kind === 'check');
+  const flaggedCount = activity.flaggedClaims.length;
+  const isCautious = wasStopped || noAnswerRow !== undefined;
 
-function Row({ row, isLast, children }: RowProps) {
-  const Icon =
-    row.tone === 'error'
-      ? TriangleAlert
-      : row.tone === 'warning' && row.kind !== 'check'
-        ? CircleSlash
-        : ROW_ICONS[row.kind];
+  const Icon = hasError
+    ? TriangleAlert
+    : isCautious
+      ? CircleSlash
+      : flaggedCount > 0
+        ? TriangleAlert
+        : ShieldCheck;
+  const iconTone = hasError
+    ? 'text-destructive'
+    : isCautious || flaggedCount > 0
+      ? 'text-warn'
+      : 'text-muted-foreground';
+
+  const extra =
+    !wasStopped && !hasError && checkRow
+      ? flaggedCount > 0
+        ? `${flaggedCount} ${flaggedCount === 1 ? 'statement' : 'statements'} to double-check`
+        : 'checked against its sources'
+      : null;
 
   return (
-    <li className="flex gap-2.5">
-      <div className="flex flex-col items-center" aria-hidden="true">
-        <Icon
+    <Collapsible
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      className="font-prose text-[13px]"
+    >
+      <CollapsibleTrigger
+        className={cn(
+          'group -ml-2 flex min-h-11 sm:min-h-8 max-w-full items-center gap-2 rounded-lg px-2 py-1 text-left outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring',
+          TONE_CLASSES[activity.tone],
+          activity.tone === 'neutral' && 'hover:text-foreground'
+        )}
+      >
+        <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', iconTone)} />
+        <span className="min-w-0 truncate">
+          {activity.headline}
+          {extra && (
+            <>
+              <span aria-hidden="true" className="px-1.5 opacity-50">
+                ·
+              </span>
+              <span className={flaggedCount > 0 ? 'text-warn' : undefined}>
+                {extra}
+              </span>
+            </>
+          )}
+        </span>
+        <ChevronRight
+          aria-hidden="true"
           className={cn(
-            'mt-[3px] size-3.5 shrink-0',
-            TONE_CLASSES[row.tone],
-            row.isActive && 'text-foreground'
+            'size-3.5 shrink-0 opacity-60 transition-transform duration-200 motion-reduce:transition-none',
+            isOpen && 'rotate-90'
           )}
         />
-        {!isLast && <span className="mt-1.5 w-px flex-1 bg-border" />}
-      </div>
-      <div className={cn('min-w-0 flex-1', !isLast && 'pb-3.5')}>
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="min-w-0 text-foreground/85">{row.label}</span>
-          {row.durationMs !== null && (
-            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-              {formatDuration(row.durationMs)}
-            </span>
+      </CollapsibleTrigger>
+
+      <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-200 ease-out data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none">
+        <div className="mt-1.5 mb-1 rounded-2xl border border-border/75 bg-card px-4 py-3.5">
+          <Waterfall rows={rows} totalMs={activity.totalMs} />
+
+          {noAnswerRow?.detail && (
+            <Section title="Why there's no answer">
+              <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                {noAnswerRow.detail}
+              </p>
+            </Section>
+          )}
+
+          {activity.sources.length > 0 && (
+            <Section title="Documents read">
+              <SourceChips
+                sources={activity.sources}
+                onSelectCitation={onSelectCitation}
+              />
+              {searchRow?.detail && (
+                <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
+                  {searchRow.detail}
+                </p>
+              )}
+            </Section>
+          )}
+
+          {activity.thoughts.length > 0 && (
+            <Section title="How it reasoned" aside={writeRow?.detail}>
+              <ThoughtList thoughts={activity.thoughts} />
+            </Section>
+          )}
+
+          {checkRow && !wasStopped && (
+            <Section title="Checked against the sources">
+              {flaggedCount > 0 ? (
+                <ul className="space-y-1.5">
+                  {activity.flaggedClaims.map((claim) => (
+                    <li
+                      key={claim}
+                      className="flex gap-2 rounded-lg bg-warn-soft px-2.5 py-2 text-[13px] leading-relaxed"
+                    >
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="mt-[3px] size-3.5 shrink-0 text-warn"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <q className="text-foreground/90">{claim}</q>
+                        <span className="block text-[12px] text-warn">
+                          The cited passage doesn&apos;t clearly say this. Open
+                          the source to confirm.
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="flex gap-2 text-[13px] text-foreground/85">
+                  <ShieldCheck
+                    aria-hidden="true"
+                    className="mt-[3px] size-3.5 shrink-0 text-muted-foreground"
+                  />
+                  {checkRow.detail ||
+                    'Every statement matched its cited passage.'}
+                </p>
+              )}
+            </Section>
           )}
         </div>
-        {row.progress && <ReadProgressBar progress={row.progress} />}
-        {row.detail && (
-          <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground">
-            {row.detail}
-          </p>
-        )}
-        {children}
-      </div>
-    </li>
-  );
-}
-
-/** Thin determinate bar; the status line above carries the spoken message. */
-function ReadProgressBar({ progress }: { progress: ReadProgress }) {
-  return (
-    <div
-      aria-hidden="true"
-      className="mt-1.5 h-1 w-full max-w-56 overflow-hidden rounded-full bg-foreground/10"
-    >
-      <div
-        className="h-full rounded-full bg-foreground/55 transition-[width] duration-500 ease-out motion-reduce:transition-none"
-        style={{ width: `${readPercent(progress)}%` }}
-      />
-    </div>
-  );
-}
-
-interface SourceListProps {
-  sources: ActivitySource[];
-  onSelectCitation: (citation: CitationItem) => void;
-}
-
-function SourceList({ sources, onSelectCitation }: SourceListProps) {
-  const [isShowingAll, setIsShowingAll] = useState(false);
-
-  if (sources.length === 0) {
-    return null;
-  }
-  const visible = isShowingAll ? sources : sources.slice(0, MAX_VISIBLE_SOURCES);
-
-  return (
-    <ul className="mt-1 space-y-px">
-      {visible.map((source) => (
-        <li key={source.documentId}>
-          <button
-            type="button"
-            onClick={() => onSelectCitation(source.firstPassage)}
-            title={`Open the passage from ${source.title}`}
-            className="-ml-1.5 flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[12.5px] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <FileText className="size-3 shrink-0" aria-hidden="true" />
-            <span className="truncate text-foreground/80">{source.title}</span>
-            <span className="shrink-0 tabular-nums">{source.pagesLabel}</span>
-          </button>
-        </li>
-      ))}
-      {sources.length > MAX_VISIBLE_SOURCES && (
-        // One element for both states, so keyboard focus stays on it.
-        <li>
-          <button
-            type="button"
-            aria-expanded={isShowingAll}
-            onClick={() => setIsShowingAll((showing) => !showing)}
-            className="rounded-md px-0.5 text-[12.5px] text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {isShowingAll ? 'Show fewer' : `Show all ${sources.length}`}
-          </button>
-        </li>
-      )}
-    </ul>
-  );
-}
-
-interface ThoughtsProps {
-  thoughts: ReasoningStep[];
-  isStreaming: boolean;
-}
-
-function Thoughts({ thoughts, isStreaming }: ThoughtsProps) {
-  return (
-    // While streaming, column-reverse keeps the newest line in view without
-    // scroll handlers; older lines fade out at the top.
-    <div
-      className={cn(
-        'mt-1.5',
-        isStreaming &&
-          'flex max-h-44 flex-col-reverse overflow-hidden mask-t-from-75%'
-      )}
-    >
-      <div className="max-w-[72ch] space-y-3 text-[12.5px] leading-relaxed text-muted-foreground">
-        {thoughts.map((thought) => (
-          <div key={thought.id}>
-            {thought.title && (
-              <p className="font-medium text-foreground/75">{thought.title}</p>
-            )}
-            {thought.body && (
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                disallowedElements={['img']}
-                unwrapDisallowed
-                components={{
-                  p: ({ children }) => (
-                    <p className="mb-1.5 last:mb-0">{children}</p>
-                  ),
-                  strong: ({ children }) => (
-                    <strong className="font-medium text-foreground/75">
-                      {children}
-                    </strong>
-                  ),
-                  ul: ({ children }) => (
-                    <ul className="my-1 list-disc space-y-0.5 pl-4">
-                      {children}
-                    </ul>
-                  ),
-                  ol: ({ children }) => (
-                    <ol className="my-1 list-decimal space-y-0.5 pl-4">
-                      {children}
-                    </ol>
-                  ),
-                  code: ({ children }) => (
-                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
-                      {children}
-                    </code>
-                  ),
-                }}
-              >
-                {thought.body}
-              </ReactMarkdown>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

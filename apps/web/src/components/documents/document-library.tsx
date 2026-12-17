@@ -1,35 +1,29 @@
 'use client';
 
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertCircle,
   BookOpen,
-  Check,
   CheckCircle2,
   Clock,
-  FileText,
   GitBranch,
   History,
   Loader2,
   MessageSquare,
-  Plus,
   RefreshCw,
   RotateCcw,
-  Table2,
+  Search,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DOCUMENT_STATUSES,
-  type ConversationSummary,
   type DocumentItem,
   type DocumentVersionItem,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Sheet,
   SheetContent,
@@ -37,99 +31,68 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { useDocumentDetail } from '@/hooks/use-documents';
+import { UPLOAD_ACCEPT, useDocumentUpload } from '@/hooks/use-document-upload';
+import { useDocumentDetail, useDocuments } from '@/hooks/use-documents';
+import { filterByQuery } from '@/lib/mention';
 
-interface DocumentSidebarProps {
-  documents: DocumentItem[];
-  conversations: ConversationSummary[];
-  activeConversationId: string | null;
-  loadingConversationId?: string | null;
-  selectedDocumentIds: string[];
-  onToggleSelectDocument: (documentId: string) => void;
-  onUploadFile: (params: { file: File; targetDocumentId?: string }) => Promise<{
-    isNewVersion: boolean;
-    versionNumber: number;
-    deduplicated?: boolean;
-  }>;
-  onDeleteDocument: (documentId: string) => Promise<void>;
-  onDeleteVersion: (params: {
-    documentId: string;
-    versionId: string;
-  }) => Promise<void>;
-  onRetryVersion: (params: {
-    documentId: string;
-    versionId: string;
-  }) => Promise<void>;
-  onActivateVersion: (params: {
-    documentId: string;
-    versionId: string;
-  }) => Promise<void>;
-  onSelectConversation: (conversationId: string) => void;
-  onNewConversation: () => void;
-  onDeleteConversation: (conversationId: string) => Promise<void>;
+interface DocumentLibraryProps {
+  onAskAboutDocument: (doc: DocumentItem) => void;
   onAskSuggestion: (question: string) => void;
   onOpenDocument: (
     doc: Pick<DocumentItem, 'id' | 'title'>,
     version: Pick<DocumentVersionItem, 'id' | 'versionNumber'>
   ) => void;
-  isUploading: boolean;
+  /** A deleted document must also leave the chat's document limit. */
+  onDocumentDeleted: (documentId: string) => void;
+  /** The version may be the one shown in the source panel. */
+  onVersionDeleted: (documentId: string, versionId: string) => void;
 }
 
-export function DocumentSidebar({
-  documents,
-  conversations,
-  activeConversationId,
-  loadingConversationId = null,
-  selectedDocumentIds,
-  onToggleSelectDocument,
-  onUploadFile,
-  onDeleteDocument,
-  onDeleteVersion,
-  onRetryVersion,
-  onActivateVersion,
-  onSelectConversation,
-  onNewConversation,
-  onDeleteConversation,
+/** The Library page: upload, find and manage documents and their versions. */
+export function DocumentLibrary({
+  onAskAboutDocument,
   onAskSuggestion,
   onOpenDocument,
-  isUploading,
-}: DocumentSidebarProps) {
+  onDocumentDeleted,
+  onVersionDeleted,
+}: DocumentLibraryProps) {
+  const docs = useDocuments(true);
+  const { documents } = docs;
+  const { uploadFiles, isUploading } = useDocumentUpload();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const versionInputRef = useRef<HTMLInputElement | null>(null);
   const [versionTargetId, setVersionTargetId] = useState<string | null>(null);
   const [inspectDocId, setInspectDocId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [busyVersionId, setBusyVersionId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
 
-  const detailQuery = useDocumentDetail(inspectDocId);
-
-  async function processSelectedFiles(
-    files: FileList | null,
-    targetDocumentId?: string
-  ) {
-    if (!files || files.length === 0) return;
-
-    for (const file of Array.from(files)) {
-      try {
-        const res = await onUploadFile({ file, targetDocumentId });
-        if (res.deduplicated) {
-          toast.info(
-            `File matches the active v${res.versionNumber} — already indexed (no duplicate created).`
-          );
-        } else if (res.isNewVersion) {
-          toast.success(
-            `Uploaded v${res.versionNumber} of "${file.name}". Previous version remains active until indexing completes.`
-          );
-        } else {
-          toast.success(`Uploaded "${file.name}". Parsing and indexing started.`);
-        }
-      } catch (err) {
-        toast.error(
-          err instanceof Error ? err.message : `Failed to upload ${file.name}`
-        );
+  const shownDocuments = useMemo(
+    () => filterByQuery(documents, query),
+    [documents, query]
+  );
+  const totals = useMemo(() => {
+    let ready = 0;
+    let processing = 0;
+    let pages = 0;
+    for (const doc of documents) {
+      if (doc.activeVersion) {
+        ready += 1;
+        pages += doc.activeVersion.pageCount;
+      }
+      const status = doc.latestVersion?.status;
+      if (
+        status &&
+        status !== DOCUMENT_STATUSES.READY &&
+        status !== DOCUMENT_STATUSES.FAILED
+      ) {
+        processing += 1;
       }
     }
-  }
+    return { ready, processing, pages };
+  }, [documents]);
+
+  const detailQuery = useDocumentDetail(inspectDocId);
 
   async function handleRetryVersion(
     documentId: string,
@@ -138,7 +101,7 @@ export function DocumentSidebar({
   ) {
     setBusyVersionId(versionId);
     try {
-      await onRetryVersion({ documentId, versionId });
+      await docs.retryVersionMutation.mutateAsync({ documentId, versionId });
       toast.success(`Re-queued v${versionNumber} for parsing and indexing.`);
     } catch (err) {
       toast.error(
@@ -156,13 +119,13 @@ export function DocumentSidebar({
   ) {
     setBusyVersionId(versionId);
     try {
-      await onActivateVersion({ documentId, versionId });
-      toast.success(`Switched active RAG index to v${versionNumber}.`);
+      await docs.activateVersionMutation.mutateAsync({ documentId, versionId });
+      toast.success(`Restored v${versionNumber} as the version that answers use.`);
     } catch (err) {
       toast.error(
         err instanceof Error
           ? err.message
-          : `Failed to activate v${versionNumber}`
+          : `Failed to restore v${versionNumber}`
       );
     } finally {
       setBusyVersionId(null);
@@ -170,27 +133,28 @@ export function DocumentSidebar({
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    void processSelectedFiles(event.target.files);
+    void uploadFiles(event.target.files);
     event.target.value = '';
   }
 
   function handleVersionFileChange(event: ChangeEvent<HTMLInputElement>) {
     if (versionTargetId) {
-      void processSelectedFiles(event.target.files, versionTargetId);
+      void uploadFiles(event.target.files, versionTargetId);
     }
     setVersionTargetId(null);
     event.target.value = '';
   }
 
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
+  function handleDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault();
     setIsDragging(false);
-    void processSelectedFiles(event.dataTransfer.files);
+    void uploadFiles(event.dataTransfer.files);
   }
 
   async function handleHardDelete(doc: DocumentItem) {
     try {
-      await onDeleteDocument(doc.id);
+      await docs.deleteDocumentMutation.mutateAsync(doc.id);
+      onDocumentDeleted(doc.id);
       if (inspectDocId === doc.id) {
         setInspectDocId(null);
       }
@@ -200,155 +164,159 @@ export function DocumentSidebar({
     }
   }
 
+  async function handleDeleteVersion(documentId: string, versionId: string) {
+    try {
+      await docs.deleteVersionMutation.mutateAsync({ documentId, versionId });
+      onVersionDeleted(documentId, versionId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Delete failed');
+    }
+  }
+
   return (
-    <aside className="flex h-full w-full flex-col border-r border-border/70 bg-muted/20">
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept=".pdf,.docx,.md,.txt,.csv"
-        onChange={handleFileChange}
-        className="hidden"
-      />
-      <input
-        ref={versionInputRef}
-        type="file"
-        accept=".pdf,.docx,.md,.txt,.csv"
-        onChange={handleVersionFileChange}
-        className="hidden"
-      />
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6 sm:px-6">
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={UPLOAD_ACCEPT}
+          onChange={handleFileChange}
+          className="hidden"
+          aria-label="Choose files to upload"
+        />
+        <input
+          ref={versionInputRef}
+          type="file"
+          accept={UPLOAD_ACCEPT}
+          onChange={handleVersionFileChange}
+          className="hidden"
+          aria-label="Choose the new version file"
+        />
 
-      <Tabs defaultValue="documents" className="flex h-full flex-col">
-        <div className="border-b border-border/70 px-3 pt-3 pb-2">
-          <TabsList className="grid w-full grid-cols-2 h-8">
-            <TabsTrigger value="documents" className="text-xs gap-1.5">
-              <FileText className="h-3.5 w-3.5" />
-              Documents ({documents.length})
-            </TabsTrigger>
-            <TabsTrigger value="chats" className="text-xs gap-1.5">
-              <MessageSquare className="h-3.5 w-3.5" />
-              Chats ({conversations.length})
-            </TabsTrigger>
-          </TabsList>
-        </div>
+        <header className="space-y-1">
+          <h1 className="text-lg font-semibold tracking-tight">Library</h1>
+          <p className="font-prose text-[13px] text-muted-foreground">
+            Everything Groundly can answer from. Same filename adds a new
+            version.
+          </p>
+        </header>
 
-        <TabsContent
-          value="documents"
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden"
+        <button
+          type="button"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+          className={`flex w-full flex-col items-center rounded-xl border border-dashed p-5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 ${
+            isDragging
+              ? 'border-foreground bg-muted'
+              : 'border-border/90 bg-card/60 hover:border-foreground/40 hover:bg-card'
+          }`}
         >
-          <div className="p-3">
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className={`cursor-pointer rounded-xl border border-dashed p-3.5 text-center transition-colors ${
-                isDragging
-                  ? 'border-foreground bg-muted'
-                  : 'border-border/90 bg-card/60 hover:border-foreground/40 hover:bg-card'
-              }`}
-            >
-              <div className="mx-auto mb-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-muted">
-                {isUploading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Upload className="h-4 w-4 text-foreground/80" />
-                )}
-              </div>
-              <p className="text-xs font-medium">
-                Drop PDF, DOCX, CSV, or MD
-              </p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Same filename auto-creates v2 · Max 20 MB
-              </p>
-            </div>
-          </div>
-
-          <ScrollArea className="flex-1 px-3 pb-4">
-            {documents.length === 0 ? (
-              <div className="rounded-xl border border-border/60 bg-card/50 p-5 text-center text-xs text-muted-foreground">
-                No documents uploaded yet. Upload your first file to start
-                grounded Q&A.
-              </div>
+          <span className="mb-2 flex size-9 items-center justify-center rounded-full bg-muted">
+            {isUploading ? (
+              <Loader2 className="size-4 animate-spin" />
             ) : (
-              <div className="space-y-2">
-                {documents.map((doc) => {
+              <Upload className="size-4 text-foreground/80" />
+            )}
+          </span>
+          <span className="text-sm font-medium">Drop files here or choose them</span>
+          <span className="mt-0.5 font-prose text-xs text-muted-foreground">
+            PDF, DOCX, CSV, Markdown or text · up to 20 MB each
+          </span>
+        </button>
+
+        {documents.length > 0 && (
+          <div className="space-y-2">
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search documents"
+                aria-label="Search documents"
+                className="h-11 w-full rounded-lg border border-border bg-background pr-3 pl-9 font-prose text-base outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-9 sm:text-sm"
+              />
+            </div>
+            <p className="flex flex-wrap gap-x-3 font-mono text-[11px] text-muted-foreground">
+              <span><span className="text-foreground">{totals.ready}</span> ready</span>
+              {totals.processing > 0 && (
+                <span><span className="text-foreground">{totals.processing}</span> processing</span>
+              )}
+              {totals.pages > 0 && (
+                <span><span className="text-foreground">{totals.pages}</span> pages</span>
+              )}
+            </p>
+          </div>
+        )}
+
+        {documents.length === 0 ? (
+          <div className="rounded-xl border border-border/60 bg-card/50 p-6 text-center font-prose text-sm text-muted-foreground">
+            No documents yet. Upload your first file to start asking questions.
+          </div>
+        ) : shownDocuments.length === 0 ? (
+          <p className="py-6 text-center font-prose text-sm text-muted-foreground">
+            No document title matches &ldquo;{query.trim()}&rdquo;.
+          </p>
+        ) : (
+          <ul className="space-y-2.5">
+                {shownDocuments.map((doc) => {
                   const latest = doc.latestVersion;
                   const active = doc.activeVersion;
-                  const isSelected = selectedDocumentIds.includes(doc.id);
-                  const isProcessing =
+                    const isProcessing =
                     latest &&
                     latest.status !== DOCUMENT_STATUSES.READY &&
                     latest.status !== DOCUMENT_STATUSES.FAILED;
 
                   return (
-                    <div
+                    <li
                       key={doc.id}
-                      className={`group rounded-xl border p-3 transition-colors ${
-                        isSelected
-                          ? 'border-foreground/50 bg-card shadow-xs'
-                          : 'border-border/70 bg-card/70 hover:border-border'
-                      }`}
+                      className="rounded-xl border border-border/70 bg-card/70 p-3.5 transition-colors hover:border-border"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onToggleSelectDocument(doc.id)}
-                          className="flex items-start gap-2 text-left min-w-0 flex-1"
-                        >
-                          <span
-                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${
-                              isSelected
-                                ? 'border-foreground bg-foreground text-background'
-                                : 'border-border bg-background'
-                            }`}
-                          >
-                            {isSelected && <Check className="h-3 w-3" />}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-semibold text-foreground">
-                              {doc.title}
-                            </p>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              {active && (
-                                <Badge
-                                  variant="secondary"
-                                  className="h-4 px-1.5 font-mono text-[10px]"
-                                >
-                                  v{active.versionNumber} active
-                                </Badge>
-                              )}
-                              {active && active.tableCount > 0 && (
-                                <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
-                                  <Table2 className="h-2.5 w-2.5" />
-                                  {active.tableCount}t
-                                </span>
-                              )}
-                              {active && (
-                                <span className="font-mono text-[10px] text-muted-foreground">
-                                  {active.pageCount}p · {active.chunkCount}ch
-                                </span>
-                              )}
-                              {!active &&
-                                !isProcessing &&
-                                latest?.status !== DOCUMENT_STATUSES.FAILED && (
-                                  <Badge
-                                    variant="outline"
-                                    className="h-4 px-1.5 font-mono text-[10px] text-amber-700 dark:text-amber-400"
-                                  >
-                                    No active version
-                                  </Badge>
-                                )}
-                            </div>
-                          </div>
-                        </button>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {doc.title}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          {active && (
+                            <Badge
+                              variant="secondary"
+                              className="h-5 px-1.5 font-mono text-[10px]"
+                            >
+                              v{active.versionNumber} active
+                            </Badge>
+                          )}
+                          {active && (
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              {active.pageCount} {active.pageCount === 1 ? 'page' : 'pages'}
+                              {active.tableCount > 0 &&
+                                ` · ${active.tableCount} ${active.tableCount === 1 ? 'table' : 'tables'}`}
+                              {doc.versionCount > 1 && ` · ${doc.versionCount} versions`}
+                            </span>
+                          )}
+                          {!active &&
+                            !isProcessing &&
+                            latest?.status !== DOCUMENT_STATUSES.FAILED && (
+                              <Badge
+                                variant="outline"
+                                className="h-5 px-1.5 font-mono text-[10px] text-warn"
+                              >
+                                No active version
+                              </Badge>
+                            )}
+                        </div>
                       </div>
 
                       {isProcessing && latest && (
-                        <div className="mt-2 flex items-center gap-1.5 rounded-md bg-muted/70 px-2 py-1 font-mono text-[10px] text-foreground/80">
+                        <div className="mt-2.5 flex items-center gap-1.5 rounded-md bg-muted/70 px-2 py-1.5 font-mono text-[11px] text-foreground/80">
                           <Loader2 className="h-3 w-3 animate-spin" />
                           <span>
                             v{latest.versionNumber}: {latest.status}…
@@ -388,8 +356,20 @@ export function DocumentSidebar({
                         </div>
                       )}
 
-                      <div className="mt-2.5 flex items-center justify-between gap-1 border-t border-border/50 pt-2">
-                        <div className="flex items-center gap-1">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-border/50 pt-2">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {active && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => onAskAboutDocument(doc)}
+                              className="h-9 gap-1.5 px-2.5 text-xs sm:h-7"
+                            >
+                              <MessageSquare className="size-3.5" />
+                              Ask about this
+                            </Button>
+                          )}
                           {active && (
                             <Button
                               type="button"
@@ -397,7 +377,7 @@ export function DocumentSidebar({
                               size="sm"
                               onClick={() => onOpenDocument(doc, active)}
                               aria-label={`Open ${doc.title}`}
-                              className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                              className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground sm:h-7"
                             >
                               <BookOpen className="mr-1 h-3 w-3" />
                               Open
@@ -408,10 +388,10 @@ export function DocumentSidebar({
                             variant="ghost"
                             size="sm"
                             onClick={() => setInspectDocId(doc.id)}
-                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                            className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground sm:h-7"
                           >
                             <History className="mr-1 h-3 w-3" />
-                            Details
+                            Versions
                           </Button>
                           <Button
                             type="button"
@@ -421,10 +401,10 @@ export function DocumentSidebar({
                               setVersionTargetId(doc.id);
                               versionInputRef.current?.click();
                             }}
-                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                            className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground sm:h-7"
                           >
                             <RefreshCw className="mr-1 h-3 w-3" />
-                            New ver
+                            New version
                           </Button>
                         </div>
 
@@ -433,79 +413,18 @@ export function DocumentSidebar({
                           variant="ghost"
                           size="icon"
                           onClick={() => void handleHardDelete(doc)}
-                          className="h-6 w-6 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          className="size-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:size-7"
                           aria-label={`Delete ${doc.title}`}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
-            )}
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent
-          value="chats"
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden"
-        >
-          <div className="p-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onNewConversation}
-              className="w-full justify-start gap-2 text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New conversation
-            </Button>
-          </div>
-
-          <ScrollArea className="flex-1 px-3 pb-4">
-            <div className="space-y-1.5">
-              {conversations.map((conv) => {
-                const isActive = conv.id === activeConversationId;
-                const isLoadingThis = conv.id === loadingConversationId;
-                return (
-                  <div
-                    key={conv.id}
-                    aria-busy={isLoadingThis}
-                    className={`group flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors ${
-                      isActive || isLoadingThis
-                        ? 'border-foreground/30 bg-card font-medium'
-                        : 'border-transparent hover:bg-card/70'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      disabled={isLoadingThis}
-                      onClick={() => onSelectConversation(conv.id)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left disabled:cursor-wait"
-                    >
-                      {isLoadingThis && (
-                        <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
-                      )}
-                      <span className="truncate">{conv.title}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isLoadingThis}
-                      onClick={() => void onDeleteConversation(conv.id)}
-                      className="cursor-pointer opacity-0 group-hover:opacity-100 rounded p-1 text-muted-foreground hover:text-destructive disabled:pointer-events-none"
-                      aria-label="Delete conversation"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-      </Tabs>
+          </ul>
+        )}
+      </div>
 
       {/* Document Overview & Version History Sheet */}
       <Sheet
@@ -589,7 +508,7 @@ export function DocumentSidebar({
                       key={ver.id}
                       className={`rounded-lg border p-3 text-xs space-y-1.5 ${
                         ver.isActive
-                          ? 'border-emerald-500/50 bg-emerald-500/5'
+                          ? 'border-foreground/40 bg-muted/40'
                           : 'border-border/70 bg-card/60'
                       }`}
                     >
@@ -602,7 +521,7 @@ export function DocumentSidebar({
                             variant={ver.isActive ? 'default' : 'secondary'}
                             className="h-4 px-1.5 font-mono text-[10px]"
                           >
-                            {ver.isActive ? 'Active in RAG' : ver.status}
+                            {ver.isActive ? 'Active' : ver.status}
                           </Badge>
                           <span className="font-mono text-[10px] text-muted-foreground">
                             {ver.parserUsed}
@@ -647,7 +566,7 @@ export function DocumentSidebar({
                                 ) : (
                                   <CheckCircle2 className="mr-1 h-2.5 w-2.5" />
                                 )}
-                                Activate
+                                Restore
                               </Button>
                             )}
 
@@ -680,12 +599,10 @@ export function DocumentSidebar({
                             variant="ghost"
                             size="sm"
                             onClick={() =>
-                              void onDeleteVersion({
-                                documentId: detailQuery.data.id,
-                                versionId: ver.id,
-                              })
+                              void handleDeleteVersion(detailQuery.data.id, ver.id)
                             }
-                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
+                            aria-label={`Delete version ${ver.versionNumber}`}
+                            className="size-9 text-muted-foreground hover:text-destructive sm:size-7"
                           >
                             <Trash2 className="h-3 w-3" />
                           </Button>
@@ -716,6 +633,6 @@ export function DocumentSidebar({
           ) : null}
         </SheetContent>
       </Sheet>
-    </aside>
+    </div>
   );
 }
