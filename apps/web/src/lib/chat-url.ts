@@ -1,4 +1,5 @@
 export const NEW_CHAT_PATH = '/';
+export const LIBRARY_PATH = '/library';
 
 const CHAT_PATH_RE =
   /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i;

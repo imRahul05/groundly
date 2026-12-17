@@ -2,19 +2,17 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
+import { usePathname } from 'next/navigation';
 import { DefaultChatTransport } from 'ai';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   FileText,
-  HelpCircle,
   KeyRound,
   Loader2,
-  LogOut,
   Menu,
   RotateCcw,
   ShieldAlert,
   Sparkles,
-  Trash2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -33,15 +31,14 @@ import {
   type TokenUsageMetrics,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { useFollowStream } from '@/hooks/use-follow-stream';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
-import { DocumentSidebar } from '@/components/documents/document-sidebar';
+import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
+import { KeyboardShortcutsDialog } from '@/components/workspace/keyboard-shortcuts-dialog';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { ChatToolbar } from '@/components/workspace/chat-toolbar';
 import {
@@ -61,7 +58,6 @@ import {
   extractConversationSettings,
   extractMessageView,
   findModelLabel,
-  formatCompactQuota,
   getAnswerModelId,
   mapPersistedToUiMessages,
   type GroundlyUIMessage,
@@ -74,7 +70,7 @@ import {
 } from '@/hooks/use-conversations';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { getErrorStatus } from '@/lib/api/http';
-import { readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
+import { LIBRARY_PATH, readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
 import { buildSessionKeyHeaders } from '@/lib/session-keys';
 import { getNeonAuthBearerToken } from '@/lib/auth/client';
 
@@ -87,6 +83,12 @@ interface WorkspaceShellProps {
 interface FailedTurnState {
   prompt: string;
   errorMessage: string;
+}
+
+function focusComposer(): void {
+  document
+    .querySelector<HTMLTextAreaElement>('#groundly-composer textarea')
+    ?.focus();
 }
 
 function getOnboardingStorageKey(userId: string): string {
@@ -143,6 +145,8 @@ export function WorkspaceShell({
     readOnboardingSeen(user.id)
   );
   const [isManualWelcomeOpen, setIsManualWelcomeOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const isLibraryOpen = usePathname() === LIBRARY_PATH;
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [lastFailedPrompt, setLastFailedPrompt] =
     useState<FailedTurnState | null>(null);
@@ -244,11 +248,6 @@ export function WorkspaceShell({
     vault.isProviderReady(KEY_PROVIDERS.OPENAI) ||
     vault.isProviderReady(KEY_PROVIDERS.ANTHROPIC);
 
-  const allProviders = Object.values(KEY_PROVIDERS);
-  const readyProviderCount = allProviders.filter((p) =>
-    vault.isProviderReady(p)
-  ).length;
-
   // Removing a personal key can leave a model selected that needs one.
   const modelId = vault.isModelLocked(selectedModelId)
     ? DEFAULT_CHAT_MODEL_ID
@@ -267,24 +266,10 @@ export function WorkspaceShell({
       !vault.sessionKeyFlags[activeModelProvider]
   );
   const demoTokenQuota = vault.demoTokenQuota;
-  const demoTokenPct = demoTokenQuota
-    ? Math.min(
-        100,
-        Math.round(
-          (demoTokenQuota.used / Math.max(demoTokenQuota.limit, 1)) * 100
-        )
-      )
-    : 0;
   const isDemoTokenExhausted = Boolean(
     isUsingDemoModelKey &&
       demoTokenQuota &&
       demoTokenQuota.used >= demoTokenQuota.limit
-  );
-  const isDemoTokenWarning = Boolean(
-    isUsingDemoModelKey &&
-      demoTokenQuota &&
-      !isDemoTokenExhausted &&
-      demoTokenPct >= 80
   );
 
   const isFirstTimeWorkspace =
@@ -565,6 +550,8 @@ export function WorkspaceShell({
     }
     setIsMobileSidebarOpen(false);
     if (convId === activeConversationId && chat.messages.length > 0) {
+      // Coming back from the Library: show the chat that is already loaded.
+      setChatUrl(convId, 'push');
       return;
     }
     void openConversation(convId, 'push');
@@ -664,6 +651,10 @@ export function WorkspaceShell({
 
   /** Shows whatever the address bar points at: first load, Back and Forward. */
   const syncWithUrl = useEffectEvent(() => {
+    // The Library is not a chat: leave the open chat as it is.
+    if (window.location.pathname === LIBRARY_PATH) {
+      return;
+    }
     const urlId = readChatIdFromUrl();
     if (urlId === activeConversationIdRef.current && !failedConversationId) {
       return;
@@ -738,180 +729,47 @@ export function WorkspaceShell({
   }
 
   const sidebarContent = (
-    <DocumentSidebar
-      documents={docs.documents}
+    <WorkspaceSidebar
       conversations={convs.conversations}
       activeConversationId={activeConversationId}
       loadingConversationId={loadingConversationId}
-      selectedDocumentIds={selectedDocIds}
-      onToggleSelectDocument={handleToggleSelectDocument}
-      onUploadFile={async (params) => docs.uploadMutation.mutateAsync(params)}
-      onDeleteDocument={async (id) => {
-        await docs.deleteDocumentMutation.mutateAsync(id);
-        setSelectedDocIds((prev) => prev.filter((docId) => docId !== id));
-      }}
-      onDeleteVersion={async (params) =>
-        docs.deleteVersionMutation.mutateAsync(params)
-      }
-      onRetryVersion={async (params) =>
-        docs.retryVersionMutation.mutateAsync(params)
-      }
-      onActivateVersion={async (params) =>
-        docs.activateVersionMutation.mutateAsync(params)
-      }
+      isLibraryOpen={isLibraryOpen}
       onSelectConversation={handleSelectConversation}
       onNewConversation={handleNewConversation}
       onDeleteConversation={handleDeleteConversation}
-      onAskSuggestion={(q) => handleSendPrompt(q)}
-      onOpenDocument={handleOpenDocument}
-      isUploading={docs.uploadMutation.isPending}
+      onNavigate={() => setIsMobileSidebarOpen(false)}
+      allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+      onOpenKeys={() => setIsVaultOpen(true)}
+      user={user}
+      onOpenGuide={() => setIsManualWelcomeOpen(true)}
+      onOpenShortcuts={() => setIsShortcutsOpen(true)}
+      onLogout={() => void onLogout()}
+      onDeleteAccount={() => void handleDeleteAccountClick()}
     />
   );
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/95 px-3 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => setIsMobileSidebarOpen(true)}
-            className="h-8 w-8 shrink-0 lg:hidden"
-            aria-label="Open documents sidebar"
-          >
-            <Menu className="h-4 w-4" />
-          </Button>
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-foreground text-background font-mono text-sm font-bold">
-            G
-          </div>
-          <span className="truncate text-sm font-semibold tracking-tight">
-            Groundly
-          </span>
-          <Badge
-            variant="outline"
-            className="hidden sm:inline-flex shrink-0 font-mono text-[10px] font-normal"
-          >
-            {docs.documents.filter((d) => d.activeVersion).length} active docs
-          </Badge>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {isUsingDemoModelKey && demoTokenQuota && (
-            <button
-              type="button"
-              onClick={() => setIsVaultOpen(true)}
-              title={
-                isDemoTokenExhausted
-                  ? `Free demo token limit reached (${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} tokens). Click to add your own API key.`
-                  : `Free demo tokens used: ${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} (${demoTokenPct}%). Click to add your own API key for unlimited usage.`
-              }
-              aria-label="Free demo token usage"
-              className={`hidden md:inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-                isDemoTokenExhausted
-                  ? 'border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15'
-                  : isDemoTokenWarning
-                    ? 'border-amber-500/50 bg-amber-500/10 text-amber-800 hover:bg-amber-500/15 dark:text-amber-300'
-                    : 'border-border/85 bg-muted/40 text-muted-foreground hover:border-foreground/30 hover:text-foreground'
-              }`}
-            >
-              <span
-                className="h-1.5 w-12 overflow-hidden rounded-full bg-border/80"
-                aria-hidden="true"
-              >
-                <span
-                  className={`block h-full rounded-full transition-all ${
-                    isDemoTokenExhausted
-                      ? 'bg-destructive'
-                      : isDemoTokenWarning
-                        ? 'bg-amber-500'
-                        : 'bg-foreground/75'
-                  }`}
-                  style={{ width: `${demoTokenPct}%` }}
-                />
-              </span>
-              <span className="font-mono tabular-nums">
-                {isDemoTokenExhausted
-                  ? 'Free limit hit'
-                  : `${formatCompactQuota(demoTokenQuota.used)} / ${formatCompactQuota(demoTokenQuota.limit)} free`}
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setIsVaultOpen(true)}
-            className={`group inline-flex h-8 cursor-pointer items-center gap-1.5 sm:gap-2 rounded-full border px-2 sm:px-3 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-              hasAnyLlmKey
-                ? 'border-border/85 bg-muted/45 text-foreground hover:border-foreground/30 hover:bg-muted'
-                : 'border-amber-500/50 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
-            }`}
-            aria-label="Open API Key Vault"
-          >
-            <span className="relative flex h-2 w-2 shrink-0">
-              {!hasAnyLlmKey && (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-75" />
-              )}
-              <span
-                className={`relative inline-flex h-2 w-2 rounded-full ${
-                  hasAnyLlmKey ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
-              />
-            </span>
-            <KeyRound className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-            <span className="hidden sm:inline">
-              {hasAnyLlmKey ? 'API Keys' : 'Add API Key'}
-            </span>
-            <span className="rounded-full bg-background/80 px-1.5 py-px text-[10px] tabular-nums text-muted-foreground ring-1 ring-border/70">
-              {readyProviderCount}/{allProviders.length}
-            </span>
-          </button>
-
-          <ThemeToggle />
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => setIsManualWelcomeOpen(true)}
-            className="hidden sm:inline-flex h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
-            title="Workspace quick-start guide"
-            aria-label="Open quick-start guide"
-          >
-            <HelpCircle className="h-3.5 w-3.5" />
-          </Button>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => void handleDeleteAccountClick()}
-            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-            title="Permanently delete account & all data"
-            aria-label="Delete account"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void onLogout()}
-            className="h-8 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
-            title={user.email}
-            aria-label="Sign out"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Sign out</span>
-          </Button>
-        </div>
+      {/* Phones and tablets: the sidebar lives in a sheet */}
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 px-2 lg:hidden">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={() => setIsMobileSidebarOpen(true)}
+          className="size-11"
+          aria-label="Open chats and account"
+        >
+          <Menu className="size-5" />
+        </Button>
+        <span className="truncate text-sm font-semibold tracking-tight">
+          Groundly
+        </span>
       </header>
 
       {/* Main Split Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="hidden min-h-0 w-72 shrink-0 lg:block xl:w-80">
+        <div className="hidden min-h-0 w-72 shrink-0 lg:block">
           {sidebarContent}
         </div>
 
@@ -920,23 +778,13 @@ export function WorkspaceShell({
           onOpenChange={setIsMobileSidebarOpen}
         >
           <SheetContent side="left" className="w-80 p-0">
-            <SheetTitle className="sr-only">Documents and Chats</SheetTitle>
+            <SheetTitle className="sr-only">Chats and account</SheetTitle>
             {sidebarContent}
           </SheetContent>
         </Sheet>
 
         {/* Chat Canvas */}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <ChatToolbar
-            isPanelDocked={panel.isDocked}
-            isPanelOpen={panel.isPanelOpen}
-            onTogglePanel={panel.toggle}
-            toggleRef={panel.toggleRef}
-            readyDocuments={readyDocuments}
-            selectedDocumentIds={selectedDocIds}
-            onToggleDocument={handleToggleSelectDocument}
-            onClearDocuments={() => setSelectedDocIds([])}
-          />
           {!hasAnyLlmKey && (
             <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
               <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
@@ -959,6 +807,21 @@ export function WorkspaceShell({
             </div>
           )}
 
+          {/* The chat stays mounted behind the Library, so a running answer keeps going. */}
+          <div
+            hidden={isLibraryOpen}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            <ChatToolbar
+            isPanelDocked={panel.isDocked}
+            isPanelOpen={panel.isPanelOpen}
+            onTogglePanel={panel.toggle}
+            toggleRef={panel.toggleRef}
+            readyDocuments={readyDocuments}
+            selectedDocumentIds={selectedDocIds}
+            onToggleDocument={handleToggleSelectDocument}
+            onClearDocuments={() => setSelectedDocIds([])}
+          />
           <ScrollArea className="min-h-0 flex-1">
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
               {loadingConversationId !== null ? (
@@ -1149,6 +1012,7 @@ export function WorkspaceShell({
                 </div>
               )}
 
+              <div id="groundly-composer">
               <PromptInput
                 value={input}
                 onChange={updateInput}
@@ -1177,8 +1041,11 @@ export function WorkspaceShell({
                 chatTotalTokens={chatTotalTokens}
                 chatTotalCostUsd={chatTotalCostUsd}
               />
+              </div>
             </div>
           </div>
+          </div>
+
         </main>
 
         {panel.isPanelOpen && panel.dockedWidth !== null && (
@@ -1202,6 +1069,11 @@ export function WorkspaceShell({
         onConfigureKeys={() => handleDismissWelcome(true)}
         demoTokenQuota={vault.demoTokenQuota}
         demoLlamaParseQuota={vault.demoLlamaParseQuota}
+      />
+
+      <KeyboardShortcutsDialog
+        isOpen={isShortcutsOpen}
+        onOpenChange={setIsShortcutsOpen}
       />
 
       <KeyVaultDialog
