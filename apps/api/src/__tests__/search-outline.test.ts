@@ -70,3 +70,47 @@ describe('formatSearchOutline', () => {
     expect(text).toBe('Doc: Chapter Two; Chapter Three');
   });
 });
+
+describe('formatSearchOutline: codes and numbering', () => {
+  const names = (sections: string[]) =>
+    formatSearchOutline([{ title: 'Doc', sections }]).replace('Doc: ', '');
+
+  it('drops leading numbering and codes', () => {
+    expect(
+      names([
+        'Doc > B.10 Dependent Child',
+        'Doc > 4.2.1 Fees',
+        'Doc > Section F. Exclusions',
+        'Doc > (iv) Notice',
+        'Doc > 3. Payment',
+      ])
+    ).toBe('Dependent Child; Fees; Exclusions; Notice; Payment');
+  });
+
+  it('drops a trailing bracketed code', () => {
+    expect(names(['Doc > Pre-existing Conditions (Excl09)'])).toBe(
+      'Pre-existing Conditions'
+    );
+  });
+
+  it('keeps names that would become empty or are only a label', () => {
+    expect(names(['Doc > Annexure I', 'Doc > Schedule A', 'Doc > 4.2', 'Doc > (Excl09)'])).toBe(
+      'Annexure I; Schedule A; 4.2; (Excl09)'
+    );
+  });
+
+  it('keeps ordinary names that merely start with a number or word', () => {
+    expect(names(['Doc > 2023 Annual Report', 'Doc > Section number 0'])).toBe(
+      '2023 Annual Report; Section number 0'
+    );
+  });
+
+  it('defaults to a 2,600 character budget', () => {
+    const big = {
+      title: 'Big',
+      sections: Array.from({ length: 2_000 }, (_, i) => `Big > Section number ${i}`),
+    };
+    expect(formatSearchOutline([big]).length).toBeLessThanOrEqual(2_600);
+    expect(formatSearchOutline([big]).length).toBeGreaterThan(2_400);
+  });
+});

@@ -37,6 +37,13 @@ export interface HybridCandidate {
   rrfScore: number;
 }
 
+/** What the helper model decided for a question; retrieval never waits for it. */
+export interface SearchPlan {
+  searches: string[];
+  /** The user wants a complete list or count, so every piece of a matching table is needed. */
+  wantsEveryItem: boolean;
+}
+
 export interface RetrievalOutput {
   citations: CitationItem[];
   contextBlock: string;
@@ -89,6 +96,11 @@ const TOKENS_PER_EXTRA_SEARCH = 600;
 const MAX_CHUNKS_WITH_EXTRAS = 16;
 const MAX_TOKENS_WITH_EXTRAS = 8_000;
 export const MAX_EXTRA_SEARCHES = 8;
+/** "List everything" questions: a long table is added whole, at most this many of them. */
+const TABLES_MAX = 2;
+const TABLE_MAX_TOKENS = 4_000;
+const TABLE_ADDED_MAX_TOKENS = 4_500;
+const CONTEXT_HARD_MAX_TOKENS_EVERY_ITEM = 11_000;
 /** Sibling sections are completed when the whole group is this small. */
 const SECTION_GROUP_MAX_TOKENS = 700;
 const SECTION_GROUP_MAX_TOKENS_BROAD = 2_000;
@@ -676,8 +688,9 @@ export interface SectionGroup {
  */
 export function chooseSectionGroups(
   groups: SectionGroup[],
-  options: { broad: boolean; currentTokens: number }
+  options: { broad: boolean; currentTokens: number; maxTokens?: number }
 ): string[] {
+  const hardMax = options.maxTokens ?? CONTEXT_HARD_MAX_TOKENS;
   const maxGroup = options.broad
     ? SECTION_GROUP_MAX_TOKENS_BROAD
     : SECTION_GROUP_MAX_TOKENS;
@@ -689,7 +702,7 @@ export function chooseSectionGroups(
   let added = 0;
   const fits = (group: SectionGroup) =>
     added + group.missingTokens <= maxAdded &&
-    options.currentTokens + added + group.missingTokens <= CONTEXT_HARD_MAX_TOKENS;
+    options.currentTokens + added + group.missingTokens <= hardMax;
 
   // One selected passage is enough to complete a short document.
   const documents = groups
@@ -724,6 +737,47 @@ export function chooseSectionGroups(
     if (!fits(group)) continue;
     chosen.push(group.key);
     added += group.missingTokens;
+  }
+  return chosen;
+}
+
+export interface TableGroup {
+  key: string;
+  /** Position of the best-ranked selected piece; lower is better. */
+  bestRank: number;
+  /** Tokens of the whole table, selected or not. */
+  totalTokens: number;
+  /** Tokens still to add. */
+  missingTokens: number;
+}
+
+/**
+ * For "list everything" questions: picks the tables whose missing pieces are
+ * added, best-ranked first. A table goes in whole or not at all.
+ */
+export function chooseTableGroups(
+  tables: TableGroup[],
+  options: { currentTokens: number }
+): string[] {
+  const chosen: string[] = [];
+  let added = 0;
+  const candidates = tables
+    .filter(
+      (t) =>
+        t.missingTokens > 0 && t.totalTokens <= TABLE_MAX_TOKENS
+    )
+    .sort((a, b) => a.bestRank - b.bestRank);
+  for (const table of candidates) {
+    if (chosen.length >= TABLES_MAX) break;
+    if (
+      added + table.missingTokens > TABLE_ADDED_MAX_TOKENS ||
+      options.currentTokens + added + table.missingTokens >
+        CONTEXT_HARD_MAX_TOKENS_EVERY_ITEM
+    ) {
+      continue;
+    }
+    chosen.push(table.key);
+    added += table.missingTokens;
   }
   return chosen;
 }
@@ -814,6 +868,25 @@ export function buildSafeUntrustedBlock(
   };
 }
 
+const SECTION_HEADER_RE = /^\[Section: ([^\]]*)\]/;
+
+function dropRepeatedRoot(
+  citation: CitationItem,
+  rootByVersion: Map<string, string>
+): string {
+  const header = SECTION_HEADER_RE.exec(citation.content);
+  if (!header) return citation.content;
+  const parts = (header[1] ?? '').split(' > ');
+  const key = `${citation.documentId}\u0000${citation.versionNumber}`;
+  const root = rootByVersion.get(key);
+  if (root === undefined) {
+    rootByVersion.set(key, parts[0] ?? '');
+    return citation.content;
+  }
+  if (parts.length < 2 || parts[0] !== root) return citation.content;
+  return `[Section: ${parts.slice(1).join(' > ')}]${citation.content.slice(header[0].length)}`;
+}
+
 /**
  * Wraps passages in delimiters carrying a nonce. Pass a nonce only when the
  * block must be byte-identical across turns so providers can cache it; it has
@@ -824,6 +897,9 @@ export function buildSandboxedContext(
   nonce: string = crypto.randomBytes(4).toString('hex')
 ): string {
   const requestNonce = nonce;
+  // The first passage of each document version keeps its full path; later ones
+  // with the same root drop it, since the root only repeats.
+  const rootByVersion = new Map<string, string>();
 
   return citations
     .map((c) => {
@@ -832,9 +908,10 @@ export function buildSandboxedContext(
       const section = c.content.startsWith('[Section: ')
         ? ''
         : ` section="${sanitizeXmlAttribute(c.sectionPath)}"`;
-      const safeContent = escapeUntrustedContent(c.content);
+      const version = c.versionNumber > 1 ? ` version="v${c.versionNumber}"` : '';
+      const safeContent = escapeUntrustedContent(dropRepeatedRoot(c, rootByVersion));
       return [
-        `<untrusted_document_chunk citation="${c.index}" nonce="${requestNonce}" document="${safeTitle}" version="v${c.versionNumber}" page="${c.pageNumber}"${section}>`,
+        `<untrusted_document_chunk citation="${c.index}" nonce="${requestNonce}" document="${safeTitle}"${version} page="${c.pageNumber}"${section}>`,
         safeContent,
         `</untrusted_document_chunk>`,
       ].join('\n');
@@ -1414,9 +1491,14 @@ async function completeSmallSections(
   selected: HybridCandidate[],
   totalTokens: number,
   broad: boolean,
+  wantsEveryItem: boolean,
   provider?: LlmProvider
 ): Promise<number> {
   const thresholds = getSemanticThresholds(provider);
+  const tableGroups = new Map<
+    string,
+    { versionId: string; sectionPath: string; bestRank: number }
+  >();
   const groups = new Map<
     string,
     { versionId: string; parent: string; count: number; bestRank: number }
@@ -1424,6 +1506,18 @@ async function completeSmallSections(
   selected.forEach((c, rank) => {
     // Neighbours and openings carry no scores; they must not trigger completion.
     if (!c.versionId || !hasEvidence(c, thresholds)) return;
+    if (
+      wantsEveryItem &&
+      c.chunkType === CHUNK_TYPES.TABLE &&
+      c.sectionPath !== '' &&
+      !tableGroups.has(`${c.versionId}\u0000${c.sectionPath}`)
+    ) {
+      tableGroups.set(`${c.versionId}\u0000${c.sectionPath}`, {
+        versionId: c.versionId,
+        sectionPath: c.sectionPath,
+        bestRank: rank,
+      });
+    }
     const parent = sectionParentPath(c.sectionPath);
     const key = `${c.versionId}\u0000${parent}`;
     const group = groups.get(key);
@@ -1481,6 +1575,30 @@ async function completeSmallSections(
           WHERE c.user_id = ${userId}::uuid AND ${rowFilters}
         ) s
         WHERE s.group_tokens <= ${maxGroupTokens}`;
+  // The table total is computed here too, so a table above the cap is never loaded.
+  const tableList = [...tableGroups.values()];
+  const tablePart =
+    tableList.length === 0
+      ? null
+      : sql`
+        SELECT * FROM (
+          SELECT ${rowColumns},
+            'table'::text AS group_kind,
+            c.section_path AS group_parent,
+            sum(c.token_count) OVER (PARTITION BY c.version_id, c.section_path) AS group_tokens
+          FROM document_chunks c
+          INNER JOIN (VALUES ${sql.join(
+            tableList.map((t) => sql`(${t.versionId}::uuid, ${t.sectionPath}::text)`),
+            sql`, `
+          )}) AS t(version_id, section_path) ON t.version_id = c.version_id
+            AND t.section_path = c.section_path
+          INNER JOIN document_versions dv ON dv.id = c.version_id
+          INNER JOIN documents d ON d.id = c.document_id
+          WHERE c.user_id = ${userId}::uuid
+            AND c.chunk_type = ${CHUNK_TYPES.TABLE}
+            AND ${rowFilters}
+        ) tb
+        WHERE tb.group_tokens <= ${TABLE_MAX_TOKENS}`;
   // The version total is computed here, so a long document is never loaded.
   const documentPart = sql`
         SELECT ${rowColumns},
@@ -1509,6 +1627,7 @@ async function completeSmallSections(
       const result = await tx.execute(sql`
         SELECT * FROM (
           ${sectionPart ? sql`${sectionPart} UNION ALL` : sql``}
+          ${tablePart ? sql`${tablePart} UNION ALL` : sql``}
           ${documentPart}
         ) m
         ORDER BY m.version_id, m.chunk_index
@@ -1524,6 +1643,7 @@ async function completeSmallSections(
   const fingerprints = new Set(selected.map((c) => computeContentFingerprint(c.content)));
   const toAdd = new Map<string, z.infer<typeof sectionRowSchema>[]>();
   const summaries: SectionGroup[] = [];
+  const tableSummaries: TableGroup[] = [];
   const summarize = (
     group: Omit<SectionGroup, 'totalTokens' | 'missingTokens'>,
     members: z.infer<typeof sectionRowSchema>[]
@@ -1538,15 +1658,39 @@ async function completeSmallSections(
       return true;
     });
     toAdd.set(group.key, missing);
-    summaries.push({
-      ...group,
+    const summary = {
       totalTokens: members[0]?.group_tokens ?? 0,
       missingTokens: missing.reduce(
         (sum, r) => sum + (Number(r.token_count) || estimateTokenCount(r.content)),
         0
       ),
-    });
+    };
+    if (group.key.startsWith('table\u0000')) {
+      tableSummaries.push({
+        key: group.key,
+        bestRank: group.bestRank,
+        ...summary,
+      });
+      return;
+    }
+    summaries.push({ ...group, ...summary });
   };
+  for (const t of tableList) {
+    summarize(
+      {
+        key: `table\u0000${t.versionId}\u0000${t.sectionPath}`,
+        versionId: t.versionId,
+        selectedCount: 1,
+        bestRank: t.bestRank,
+      },
+      rows.filter(
+        (r) =>
+          r.group_kind === 'table' &&
+          r.version_id === t.versionId &&
+          r.group_parent === t.sectionPath
+      )
+    );
+  }
   for (const w of wanted) {
     summarize(
       {
@@ -1577,10 +1721,7 @@ async function completeSmallSections(
   }
 
   let total = totalTokens;
-  for (const key of chooseSectionGroups(summaries, {
-    broad,
-    currentTokens: totalTokens,
-  })) {
+  const addGroup = (key: string) => {
     for (const row of toAdd.get(key) ?? []) {
       const fp = computeContentFingerprint(row.content);
       if (selectedIds.has(row.chunk_id) || fingerprints.has(fp)) continue;
@@ -1589,6 +1730,21 @@ async function completeSmallSections(
       selected.push(toCandidate(row, { semantic: 0, lexical: 0, rrf: 0 }));
       total += Number(row.token_count) || estimateTokenCount(row.content);
     }
+  };
+  // Tables go first so the section groups only get what is left.
+  for (const key of chooseTableGroups(tableSummaries, {
+    currentTokens: totalTokens,
+  })) {
+    addGroup(key);
+  }
+  for (const key of chooseSectionGroups(summaries, {
+    broad,
+    currentTokens: total,
+    maxTokens: wantsEveryItem
+      ? CONTEXT_HARD_MAX_TOKENS_EVERY_ITEM
+      : CONTEXT_HARD_MAX_TOKENS,
+  })) {
+    addGroup(key);
   }
   return total;
 }
@@ -1655,15 +1811,18 @@ export async function retrieveGroundedContext(params: {
   sessionOverrides?: SessionKeyOverrides;
   abortSignal?: AbortSignal;
   /**
-   * Extra search wordings from a helper model that is still running. The
-   * question is searched at once and never waits for it; a rejection means no
-   * extra searches.
+   * The helper model's plan, which may still be running. The question is
+   * searched at once and never waits for it; a rejection means no extra
+   * searches and normal completion.
    */
-  extraSearches?: Promise<string[]>;
+  plan?: Promise<SearchPlan>;
 }): Promise<RetrievalOutput> {
   const { userId, query, documentIds, sessionOverrides, abortSignal } = params;
   const docFilterClause = buildDocumentFilter(documentIds);
-  const extraQueriesPromise = params.extraSearches?.catch((): string[] => []);
+  const extraQueriesPromise = params.plan?.then(
+    (plan) => plan.searches,
+    (): string[] => []
+  );
 
   // Step 1: Discover active document count & consistent embedding provider/model for this tenant
   const tenantMeta = await loadTenantMeta(userId, docFilterClause);
@@ -1998,6 +2157,10 @@ export async function retrieveGroundedContext(params: {
     selected,
     totalTokens,
     isBroadQuestion(query),
+    (await params.plan?.then(
+      (plan) => plan.wantsEveryItem,
+      () => false
+    )) ?? false,
     queryEmbed.provider
   );
 

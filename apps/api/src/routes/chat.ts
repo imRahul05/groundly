@@ -37,6 +37,7 @@ import {
   GROUNDED_SYSTEM_PROMPT,
   retrieveGroundedContext,
   verifyGroundedAnswer,
+  type SearchPlan,
 } from '../services/rag.js';
 import {
   FreeTierModelError,
@@ -110,6 +111,13 @@ export type GroundlyStreamMessage = UIMessage<
     usage: TokenUsageMetrics;
   }
 >;
+
+function toSearchPlan(route: PromptRouteResult | null): SearchPlan {
+  return {
+    searches: route?.extraSearches ?? [],
+    wantsEveryItem: route?.wantsEveryItem ?? false,
+  };
+}
 
 function pluralize(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
@@ -452,7 +460,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         let retrievalStart = Date.now();
         const startRetrieval = (
           query: string,
-          extraSearches: Promise<string[]>
+          plan: Promise<SearchPlan>
         ) => {
           retrievalStart = Date.now();
           pushTrace({
@@ -465,7 +473,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           return retrieveGroundedContext({
             userId: authReq.user.userId,
             query,
-            extraSearches,
+            plan,
             documentIds,
             sessionOverrides: authReq.sessionKeys,
             abortSignal: abortController.signal,
@@ -675,7 +683,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         const earlyRetrieval = isFirstQuestion
           ? startRetrieval(
               userQuery,
-              planning.then((plan) => plan?.extraSearches ?? [])
+              planning.then(toSearchPlan)
             )
           : null;
         // Handled when awaited below; this only silences the early rejection.
@@ -730,7 +738,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         const retrieval = await (earlyRetrieval ??
           startRetrieval(
             route?.searchQuery ?? retrievalQuery,
-            Promise.resolve(route?.extraSearches ?? [])
+            Promise.resolve(toSearchPlan(route))
           ));
 
         const retrievalMs = Date.now() - retrievalStart;

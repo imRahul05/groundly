@@ -8,12 +8,14 @@ import {
   findMainVersionIds,
   capMainSelection,
   chooseSectionGroups,
+  chooseTableGroups,
   findProtectedChunkIds,
   mergeCandidates,
   sectionParentPath,
   selectReservedPassages,
   type HybridCandidate,
   type SectionGroup,
+  type TableGroup,
 } from '../services/rag.js';
 
 const provider = LLM_PROVIDERS.GOOGLE;
@@ -289,6 +291,64 @@ describe('chooseSectionGroups', () => {
     const g = [group('a', { missingTokens: 300 })];
     expect(chooseSectionGroups(g, { broad: false, currentTokens: 8800 })).toEqual([]);
     expect(chooseSectionGroups(g, { broad: false, currentTokens: 8700 })).toEqual(['a']);
+  });
+});
+
+describe('chooseTableGroups', () => {
+  const table = (key: string, o: Partial<TableGroup> = {}): TableGroup => ({
+    key,
+    bestRank: 0,
+    totalTokens: 3000,
+    missingTokens: 2000,
+    ...o,
+  });
+  const opts = { currentTokens: 5000 };
+
+  it('adds a table whole, only up to 4,000 tokens in total', () => {
+    expect(chooseTableGroups([table('a', { totalTokens: 4000 })], opts)).toEqual(['a']);
+    expect(chooseTableGroups([table('a', { totalTokens: 4001 })], opts)).toEqual([]);
+    expect(chooseTableGroups([table('a', { missingTokens: 0 })], opts)).toEqual([]);
+  });
+
+  it('takes at most 2 tables, best ranked first', () => {
+    const out = chooseTableGroups(
+      [
+        table('c', { bestRank: 3, missingTokens: 100 }),
+        table('a', { bestRank: 1, missingTokens: 100 }),
+        table('b', { bestRank: 2, missingTokens: 100 }),
+      ],
+      opts
+    );
+    expect(out).toEqual(['a', 'b']);
+  });
+
+  it('keeps the added tokens within 4,500', () => {
+    const out = chooseTableGroups(
+      [
+        table('a', { missingTokens: 3000 }),
+        table('b', { bestRank: 1, missingTokens: 1501 }),
+        table('c', { bestRank: 2, missingTokens: 1500 }),
+      ],
+      opts
+    );
+    expect(out).toEqual(['a', 'c']);
+  });
+
+  it('never lets the total pass 11,000 tokens', () => {
+    const t = [table('a', { missingTokens: 1000 })];
+    expect(chooseTableGroups(t, { currentTokens: 10_001 })).toEqual([]);
+    expect(chooseTableGroups(t, { currentTokens: 10_000 })).toEqual(['a']);
+  });
+});
+
+describe('chooseSectionGroups: raised total cap', () => {
+  it('uses the given cap instead of 9,000', () => {
+    const g: SectionGroup[] = [
+      { key: 'a', selectedCount: 2, bestRank: 0, totalTokens: 500, missingTokens: 300 },
+    ];
+    const base = { broad: false, currentTokens: 9000 };
+    expect(chooseSectionGroups(g, base)).toEqual([]);
+    expect(chooseSectionGroups(g, { ...base, maxTokens: 11_000 })).toEqual(['a']);
   });
 });
 

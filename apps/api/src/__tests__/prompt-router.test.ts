@@ -28,6 +28,7 @@ function mockRouterOutput(output: {
   reply: string | null;
   searchQuery: string | null;
   searches: string[] | null;
+  wantsEveryItem?: boolean | null;
 }) {
   generateTextMock.mockResolvedValue({
     output,
@@ -218,6 +219,33 @@ describe('routeUserPrompt extra searches', () => {
     });
     expect(fallback.wasFallback).toBe(true);
     expect(fallback.extraSearches).toEqual([]);
+  });
+
+  it('passes wantsEveryItem through, and treats null or a failed plan as false', async () => {
+    const ask = () =>
+      routeUserPrompt({
+        userQuery: 'List every exclusion in the policy',
+        priorTurns: [],
+        routerModel,
+      });
+    mockRouterOutput({
+      action: 'retrieve',
+      reply: null,
+      searchQuery: null,
+      searches: null,
+      wantsEveryItem: true,
+    });
+    expect((await ask()).wantsEveryItem).toBe(true);
+    mockRouterOutput({
+      action: 'retrieve',
+      reply: null,
+      searchQuery: null,
+      searches: null,
+      wantsEveryItem: null,
+    });
+    expect((await ask()).wantsEveryItem).toBe(false);
+    generateTextMock.mockRejectedValue(new Error('boom'));
+    expect((await ask()).wantsEveryItem).toBe(false);
   });
 
   it('returns no searches for pre-filtered garbage', async () => {

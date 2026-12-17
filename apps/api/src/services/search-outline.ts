@@ -15,7 +15,7 @@ export interface OutlineDocument {
   sections: string[];
 }
 
-const DEFAULT_OUTLINE_MAX_CHARS = 4_000;
+const DEFAULT_OUTLINE_MAX_CHARS = 2_600;
 const MAX_NAME_CHARS = 70;
 const PATH_SEPARATOR_RE = /\s*>\s*/;
 const SEPARATOR = '; ';
@@ -37,6 +37,20 @@ function cleanName(raw: string): string {
     .trim();
 }
 
+// Numbering and codes cost tokens and tell the planner nothing about the topic.
+const LEADING_CODE_RE =
+  /^(?:section\s+[a-z0-9.]{1,6}[.:)]\s+|\(\w{1,4}\)\s+|[a-z]\.\d+(?:\.\d+)*[.)]?\s+|\d+(?:\.\d+)+[.)]?\s+|\d+[.)]\s+|[A-Z]\.\s+)/i;
+const TRAILING_CODE_RE = /\s*\([a-z]+[-_ ]?\d+[a-z0-9]*\)$/i;
+const ONLY_NUMBER_RE = /^[\d.\s]*$/;
+
+function stripCodes(name: string): string {
+  const stripped = name
+    .replace(LEADING_CODE_RE, '')
+    .replace(TRAILING_CODE_RE, '')
+    .trim();
+  return ONLY_NUMBER_RE.test(stripped) ? name : stripped;
+}
+
 interface OutlineName {
   name: string;
   depth: number;
@@ -47,7 +61,7 @@ function collectNames(doc: OutlineDocument, title: string): OutlineName[] {
   const byKey = new Map<string, OutlineName>();
   for (const path of doc.sections) {
     const parts = path.split(PATH_SEPARATOR_RE);
-    const name = cleanName(parts[parts.length - 1] ?? '');
+    const name = stripCodes(cleanName(parts[parts.length - 1] ?? ''));
     const key = name.toLowerCase();
     if (name === '' || key === title.toLowerCase()) {
       continue;
