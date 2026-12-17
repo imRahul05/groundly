@@ -90,6 +90,7 @@ Fill in the required values in `.env` (and copy `NEON_AUTH_*` + `API_URL` into `
 docker compose up -d postgres
 
 pnpm db:push
+pnpm db:setup-checkpoints  # Only for long jobs (/api/jobs); chat works without it
 pnpm dev
 ```
 
@@ -101,7 +102,7 @@ pnpm dev
 ```bash
 pnpm run doctor  # Color-coded environment, Docker, port, and env health check
 pnpm lint        # Typecheck shared + api, ESLint web
-pnpm test        # 45 tests including live Postgres RLS isolation suite
+pnpm test        # API tests, including the Postgres RLS isolation suite
 pnpm build       # Production build across shared, api, and web
 ```
 
@@ -114,6 +115,17 @@ Run `pnpm run doctor` first — it checks Node, `pnpm`, Docker CLI/daemon, `dock
 - **Port `3000`, `4000`, or `5432` already in use:** Stop any local Postgres or dev server holding that port, or stop existing containers with `docker compose down`.
 - **Docker build fails with network or daemon error:** Make sure Docker Desktop / OrbStack is running (`docker info` succeeds), then retry `docker compose up --build`.
 - **No LLM key configured in Docker sandbox:** Open **API Keys** in the header and save a Google Gemini, OpenAI, or Anthropic key (stored encrypted in your local Docker Postgres or in tab-only RAM).
+
+## Updating a deployed database
+
+Run both commands against the production database before deploying a version that adds tables. They are safe to run again.
+
+```bash
+pnpm db:push               # Tables, indexes and row-level security, including `jobs`
+pnpm db:setup-checkpoints  # LangGraph's own tables, in the `langgraph_checkpoints` schema
+```
+
+Both use `MIGRATION_DATABASE_URL` when it is set, because the app's own database role may not be allowed to create tables. If they were not run, chat still works and only long jobs fail.
 
 ## Tracking cost
 
