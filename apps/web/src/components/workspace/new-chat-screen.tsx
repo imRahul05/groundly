@@ -1,12 +1,11 @@
 'use client';
 
-import { useRef } from 'react';
-import { Check, FileText, Loader2, Sparkles, Upload } from 'lucide-react';
+import { useRef, type ReactNode } from 'react';
+import { Check, FileText, Loader2, Upload } from 'lucide-react';
 import { DOCUMENT_STATUSES, type DocumentItem } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
-import { SuggestionsBar } from '@/components/ai-elements/suggestions';
+import { FileIcon } from '@/components/documents/file-icon';
 import { UPLOAD_ACCEPT, useDocumentUpload } from '@/hooks/use-document-upload';
-import { getStarterQuestions } from '@/lib/ask-next';
 import { cn } from '@/lib/utils';
 
 interface NewChatScreenProps {
@@ -18,9 +17,12 @@ interface NewChatScreenProps {
   onToggleDocument: (documentId: string) => void;
   onAsk: (question: string) => void;
   isDisabled: boolean;
+  /** The shared key can answer, so no key of their own is needed. */
+  isFreeKeyReady: boolean;
 }
 
 const MAX_DOCUMENT_CARDS = 6;
+const MAX_STARTERS = 4;
 
 function getGreeting(now: Date): string {
   const hour = now.getHours();
@@ -36,14 +38,11 @@ function getFirstName(name: string): string {
   return first.includes('@') ? '' : first;
 }
 
-function describeLibrary(ready: number, processing: number): string {
-  if (ready === 0 && processing === 0) {
+function describeLibrary(ready: number): string {
+  if (ready === 0) {
     return 'Upload a document to start. Every answer links to the page it came from.';
   }
-  const readyText = `${ready} ${ready === 1 ? 'document is' : 'documents are'} ready`;
-  const processingText =
-    processing > 0 ? `, ${processing} still being read` : '';
-  return `${readyText}${processingText}. Every claim links to the page it came from.`;
+  return `Ask anything about your ${ready} ready ${ready === 1 ? 'document' : 'documents'}. Every claim links to the page it came from.`;
 }
 
 /** What a new chat shows: a short promise, documents to ask about, and starter questions. */
@@ -55,10 +54,10 @@ export function NewChatScreen({
   onToggleDocument,
   onAsk,
   isDisabled,
+  isFreeKeyReady,
 }: NewChatScreenProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { uploadFiles, isUploading } = useDocumentUpload();
-  const suggestions = getStarterQuestions(readyDocuments);
   const firstName = getFirstName(userName);
   const greeting = getGreeting(new Date());
   const processingCount = documents.filter((doc) => {
@@ -70,8 +69,13 @@ export function NewChatScreen({
     );
   }).length;
 
+  const starters = readyDocuments
+    .map((doc) => ({ doc, question: doc.activeVersion?.suggestedQuestions[0] }))
+    .filter((item): item is { doc: DocumentItem; question: string } => Boolean(item.question))
+    .slice(0, MAX_STARTERS);
+
   return (
-    <div className="animate-groundly-fade flex flex-col items-center py-10 text-center sm:py-16">
+    <div className="animate-groundly-fade mx-auto flex w-full min-w-0 max-w-[760px] flex-col gap-[22px] px-0 py-8 sm:pt-[clamp(20px,8vh,90px)]">
       <input
         ref={fileInputRef}
         type="file"
@@ -84,26 +88,31 @@ export function NewChatScreen({
           event.target.value = '';
         }}
       />
-      <div className="flex size-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
-        <Sparkles aria-hidden="true" className="size-5 text-foreground/80" />
-      </div>
       <h1
-        className="mt-5 text-xl font-semibold tracking-tight"
+        className="text-[clamp(30px,4vw,40px)] leading-[1.08] font-semibold tracking-[-0.02em]"
         suppressHydrationWarning
       >
         {firstName ? `${greeting}, ${firstName}` : greeting}
       </h1>
-      <p className="mt-1.5 max-w-md font-prose text-[13px] leading-relaxed text-muted-foreground">
-        {describeLibrary(readyDocuments.length, processingCount)} If the answer
-        isn&apos;t there, Groundly says so.
+      <p className="-mt-3 text-muted-foreground">
+        {describeLibrary(readyDocuments.length)}
       </p>
 
+      <div className="flex flex-wrap gap-2.5">
+        <Chip>Signed in</Chip>
+        {isFreeKeyReady && <Chip>Free key ready</Chip>}
+        {readyDocuments.length > 0 && (
+          <Chip>
+            {readyDocuments.length} {readyDocuments.length === 1 ? 'document' : 'documents'} ready
+          </Chip>
+        )}
+        {processingCount > 0 && <Chip isPending>{processingCount} still being read</Chip>}
+      </div>
+
       {readyDocuments.length > 0 && (
-        <div className="mt-8 w-full max-w-2xl min-w-0 text-left">
-          <p className="mb-2 font-prose text-[11.5px] text-muted-foreground">
-            Ask about one document
-          </p>
-          <ul className="flex gap-2 overflow-x-auto pb-1">
+        <>
+          <p className="-mb-3 text-[12.5px] text-faint">Ask about one document</p>
+          <ul className="flex gap-2 overflow-x-auto pb-0.5">
             {readyDocuments.slice(0, MAX_DOCUMENT_CARDS).map((doc) => {
               const isSelected = selectedDocumentIds.includes(doc.id);
               const pages = doc.activeVersion?.pageCount ?? 0;
@@ -114,63 +123,78 @@ export function NewChatScreen({
                     aria-pressed={isSelected}
                     onClick={() => onToggleDocument(doc.id)}
                     className={cn(
-                      'flex min-h-11 w-56 max-w-[70vw] items-center gap-2.5 rounded-xl border px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
-                      isSelected
-                        ? 'border-foreground/50 bg-card'
-                        : 'border-border/80 hover:border-foreground/30 hover:bg-card/70'
+                      'flex min-h-11 max-w-[260px] items-center gap-2.5 rounded-xl border py-2 pr-3 pl-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60',
+                      isSelected ? 'border-foreground bg-sunk' : 'border-line hover:border-line2'
                     )}
                   >
-                    <span
-                      className={cn(
-                        'flex h-8 w-7 shrink-0 items-center justify-center rounded-md border',
-                        isSelected
-                          ? 'border-foreground bg-foreground text-background'
-                          : 'border-border bg-muted/50 text-muted-foreground'
-                      )}
-                    >
-                      {isSelected ? (
-                        <Check aria-hidden="true" className="size-3.5" />
-                      ) : (
-                        <FileText aria-hidden="true" className="size-3.5" />
-                      )}
-                    </span>
+                    <FileIcon filename={doc.canonicalFilename} small />
                     <span className="min-w-0">
-                      <span className="block truncate text-xs font-medium">{doc.title}</span>
-                      <span className="block font-mono text-[10.5px] text-muted-foreground">
-                        v{doc.activeVersion?.versionNumber}
-                        {pages > 0 && ` · ${pages} ${pages === 1 ? 'page' : 'pages'}`}
-                      </span>
+                      <b className="block truncate text-[13.5px] font-medium">{doc.title}</b>
+                      <small className="text-xs text-faint">
+                        {pages > 0 && `${pages} ${pages === 1 ? 'page' : 'pages'} · `}v{doc.activeVersion?.versionNumber}
+                      </small>
                     </span>
                   </button>
                 </li>
               );
             })}
           </ul>
-        </div>
+        </>
       )}
 
-      {suggestions.length > 0 && (
-        <div className="mt-6 w-full max-w-2xl min-w-0 space-y-2 text-left">
-          <p className="font-prose text-[11.5px] text-muted-foreground">
-            Suggested from your documents
-          </p>
-          <SuggestionsBar suggestions={suggestions} onSelect={onAsk} isDisabled={isDisabled} />
-        </div>
+      {starters.length > 0 && (
+        <>
+          <p className="-mb-3 text-[12.5px] text-faint">Or try one of these</p>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {starters.map(({ doc, question }) => (
+              <button
+                key={doc.id}
+                type="button"
+                disabled={isDisabled}
+                onClick={() => onAsk(question)}
+                className="min-h-11 rounded-[14px] border border-line bg-card px-4 py-3.5 text-left transition-colors outline-none hover:border-line2 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-60"
+              >
+                <small className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-faint">
+                  <FileText aria-hidden="true" className="size-3.5 shrink-0" />
+                  <span className="truncate">{doc.title}</span>
+                </small>
+                {question}
+              </button>
+            ))}
+          </div>
+        </>
       )}
 
-      <Button
-        type="button"
-        variant={readyDocuments.length === 0 ? 'default' : 'outline'}
-        onClick={() => fileInputRef.current?.click()}
-        className="mt-7 h-11 gap-2 text-xs sm:h-9"
-      >
-        {isUploading ? (
-          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Upload className="size-4" />
-        )}
-        {readyDocuments.length === 0 ? 'Upload your first document' : 'Upload a document'}
-      </Button>
+      <div>
+        <Button
+          type="button"
+          variant={readyDocuments.length === 0 ? 'default' : 'outline'}
+          onClick={() => fileInputRef.current?.click()}
+          className="h-11 gap-2 rounded-[10px] border-line2 text-sm sm:h-10"
+        >
+          {isUploading ? (
+            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+          ) : (
+            <Upload className="size-4" />
+          )}
+          {readyDocuments.length === 0 ? 'Upload your first document' : 'Upload a document'}
+        </Button>
+      </div>
     </div>
+  );
+}
+
+function Chip({ children, isPending = false }: { children: ReactNode; isPending?: boolean }) {
+  return (
+    <span className="flex items-center gap-2 rounded-full bg-sunk py-2 pr-3 pl-2 text-[13.5px] text-muted-foreground">
+      <span aria-hidden="true" className="grid size-[22px] place-items-center rounded-full border border-line2 bg-card text-foreground">
+        {isPending ? (
+          <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
+        ) : (
+          <Check className="size-3" />
+        )}
+      </span>
+      {children}
+    </span>
   );
 }

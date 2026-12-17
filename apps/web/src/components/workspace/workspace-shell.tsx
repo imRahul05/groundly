@@ -24,6 +24,7 @@ import { useFollowStream } from '@/hooks/use-follow-stream';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
+import { AccountPanel } from '@/components/workspace/account-panel';
 import { KeyVaultPanel } from '@/components/vault/key-vault-panel';
 import dynamic from 'next/dynamic';
 import { CommandPalette } from '@/components/workspace/command-palette';
@@ -264,6 +265,12 @@ export function WorkspaceShell({
       !activeProviderStatus.hasUserKey &&
       !vault.sessionKeyFlags[activeModelProvider]
   );
+  const readingKeyStatus = vault.keys.find((k) => k.provider === KEY_PROVIDERS.LLAMAPARSE);
+  const isUsingDemoReadingKey = Boolean(
+    readingKeyStatus?.hasServerDemoKey &&
+      !readingKeyStatus.hasUserKey &&
+      !vault.sessionKeyFlags[KEY_PROVIDERS.LLAMAPARSE]
+  );
   const demoTokenQuota = vault.demoTokenQuota;
   const isDemoTokenExhausted = Boolean(
     isUsingDemoModelKey &&
@@ -397,6 +404,16 @@ export function WorkspaceShell({
     }
     resetToNewChat('push');
     setSelectedDocIds([doc.id]);
+    window.setTimeout(focusComposer, 80);
+  }
+
+  /** Library: start a new chat with the documents already ticked. */
+  function handleAskSelectedDocuments() {
+    if (isStreaming) {
+      toast.info('Wait for the current response to finish before starting a new chat.');
+      return;
+    }
+    resetToNewChat('push');
     window.setTimeout(focusComposer, 80);
   }
 
@@ -719,15 +736,6 @@ export function WorkspaceShell({
     toast.success('Conversation permanently deleted.');
   }
 
-  async function handleDeleteAccountClick() {
-    const confirmed = window.confirm(
-      'Permanently delete your account, all uploaded documents, vectors, chats, and saved API keys? This cannot be undone.'
-    );
-    if (!confirmed) return;
-    await onDeleteAccount();
-    toast.success('Account and all data permanently wiped.');
-  }
-
   const latestAnswer = getLatestAnswerContext(chat.messages);
   const isOverviewShown =
     isOverviewOpen && panel.isDocked && !panel.isPanelOpen && !isLibraryOpen;
@@ -754,13 +762,14 @@ export function WorkspaceShell({
       onOpenGuide={() => setIsManualWelcomeOpen(true)}
       onOpenShortcuts={() => setSettingsSection(SETTINGS_SECTIONS.SHORTCUTS)}
       onLogout={() => void onLogout()}
-      onDeleteAccount={() => void handleDeleteAccountClick()}
       onCollapse={handleToggleSidebar}
+      onOpenSearch={() => setIsPaletteOpen(true)}
+      documentCount={docs.isLoading ? null : docs.documents.length}
     />
   );
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+    <div data-workspace className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {/* Phones and tablets: the sidebar lives in a sheet */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 px-2 lg:hidden">
         <Button
@@ -783,7 +792,7 @@ export function WorkspaceShell({
         <div
           id="workspace-sidebar"
           className={cn(
-            'hidden min-h-0 w-72 shrink-0',
+            'hidden min-h-0 w-[268px] shrink-0',
             isSidebarOpen && 'lg:block'
           )}
         >
@@ -863,6 +872,7 @@ export function WorkspaceShell({
                     selectedDocumentIds={selectedDocIds}
                     onToggleDocument={handleToggleSelectDocument}
                     onAsk={(q) => handleSendPrompt(q)}
+                    isFreeKeyReady={isUsingDemoModelKey && !isDemoTokenExhausted}
                     onSelectCitation={handleSelectCitation}
                     onRegenerate={(i) => void handleRegenerateMessage(i)}
                     onRestoreCheckpoint={(targetId, uiId) =>
@@ -927,6 +937,9 @@ export function WorkspaceShell({
                     freeAllowance={isUsingDemoModelKey ? demoTokenQuota : null}
                   />
                 </div>
+                <p className="mt-2 text-center text-[12.5px] text-faint">
+                  Answers use only your documents. Check the source on anything that matters.
+                </p>
               </div>
             </div>
             {isOverviewShown && (
@@ -958,6 +971,9 @@ export function WorkspaceShell({
                 handleSourceRemoved(id);
               }}
               onVersionDeleted={handleSourceRemoved}
+              selectedDocumentIds={selectedDocIds}
+              onToggleDocument={handleToggleSelectDocument}
+              onAskSelected={handleAskSelectedDocuments}
             />
           )}
         </main>
@@ -1006,8 +1022,6 @@ export function WorkspaceShell({
           [SETTINGS_SECTIONS.KEYS]: (
             <KeyVaultPanel
               keys={vault.keys}
-              demoTokenQuota={vault.demoTokenQuota}
-              demoLlamaParseQuota={vault.demoLlamaParseQuota}
               sessionKeyFlags={vault.sessionKeyFlags}
               onSaveEncrypted={(inputData) =>
                 vault.saveKeyMutation.mutateAsync(inputData)
@@ -1027,10 +1041,21 @@ export function WorkspaceShell({
           [SETTINGS_SECTIONS.USAGE]: (
             <UsagePanel
               allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+              readingAllowance={isUsingDemoReadingKey ? vault.demoLlamaParseQuota : null}
             />
           ),
           [SETTINGS_SECTIONS.APPEARANCE]: <AppearancePanel />,
           [SETTINGS_SECTIONS.SHORTCUTS]: <KeyboardShortcutsPanel />,
+          [SETTINGS_SECTIONS.ACCOUNT]: (
+            <AccountPanel
+              email={user.email}
+              onLogout={() => void onLogout()}
+              onDeleteAccount={async () => {
+                await onDeleteAccount();
+                toast.success('Account and all data permanently wiped.');
+              }}
+            />
+          ),
         }}
       />
 

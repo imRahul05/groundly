@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
 interface AskNextProps {
   suggestions: string[];
@@ -14,21 +14,19 @@ export function AskNext({ suggestions, onAsk, isDisabled }: AskNextProps) {
     return null;
   }
   return (
-    <section aria-label="Ask next" className="space-y-1.5 px-1">
-      <h2 className="font-prose text-[11.5px] font-medium text-muted-foreground">
-        Ask next
-      </h2>
-      <ul className="flex flex-col items-start gap-1.5">
+    <section aria-label="Ask next" className="px-1">
+      <h2 className="mb-1.5 text-[13px] text-faint">Ask next</h2>
+      <ul className="border-t border-line">
         {suggestions.map((question) => (
-          <li key={question} className="max-w-full">
+          <li key={question} className="border-b border-line">
             <button
               type="button"
               disabled={isDisabled}
               onClick={() => onAsk(question)}
-              className="group flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-border/80 px-3.5 py-2 text-left font-prose text-[13px] text-foreground/85 outline-none transition-colors hover:border-foreground/40 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 sm:min-h-9"
+              className="flex min-h-11 w-full items-center gap-2.5 px-1 py-2.5 text-left text-[15px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50"
             >
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint" />
               <span className="min-w-0">{question}</span>
-              <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             </button>
           </li>
         ))}

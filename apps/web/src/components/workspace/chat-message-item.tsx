@@ -114,7 +114,7 @@ export function ChatMessageItem({
               className="h-7 w-7 px-0"
             />
           </div>
-          <div className="max-w-[85%] rounded-2xl bg-foreground px-4 py-2.5 font-prose text-[14.5px] leading-relaxed text-background">
+          <div className="max-w-[85%] rounded-2xl bg-sunk px-4 py-2.5 text-[15px] leading-relaxed text-foreground">
             {view.text}
           </div>
         </div>
@@ -137,7 +137,7 @@ export function ChatMessageItem({
           />
 
           {view.text.length > 0 && (
-          <div className="rounded-2xl border border-border/75 bg-card px-5 py-4.5 sm:px-6 sm:py-5 shadow-2xs space-y-4">
+          <div className="space-y-4">
             <CitedMarkdown
               content={view.text}
               citations={view.citations}
@@ -167,7 +167,7 @@ export function ChatMessageItem({
             )}
 
             {(view.citations.length > 0 || verificationNotice !== null) && (
-              <div className="space-y-2.5 border-t border-border/60 pt-3">
+              <div className="space-y-2.5 border-t border-line pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {!isAbstained &&
                     (citedSources.length > 0 || uncitedSources.length > 0) && (
@@ -269,11 +269,10 @@ export function ChatMessageItem({
 
           {!isLive &&
             view.text.trim().length > 0 && (
-              <MessageActions className="px-1">
+              <MessageActions className="-ml-1.5">
                 <CopyActionButton
                   text={stripChartHints(view.text)}
                   tooltip="Copy answer"
-                  showLabel
                 />
 
                 <MessageAction
@@ -288,7 +287,6 @@ export function ChatMessageItem({
                   }
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Regenerate</span>
                 </MessageAction>
 
                 {citedSources.length > 0 && (
@@ -303,7 +301,6 @@ export function ChatMessageItem({
                     }}
                   >
                     <BookOpen className="h-3.5 w-3.5" />
-                    <span>Inspect sources</span>
                   </MessageAction>
                 )}
 

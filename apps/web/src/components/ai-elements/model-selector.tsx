@@ -124,9 +124,9 @@ export function ModelSelector({
           sideOffset={8}
           className="z-50"
         >
-          <Popover.Popup className="w-[336px] max-w-[calc(100vw-2rem)] rounded-xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+          <Popover.Popup className="font-jb w-[336px] max-w-[calc(100vw-2rem)] rounded-xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
             <div className="flex items-center justify-between px-2.5 pt-1 pb-1.5">
-              <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              <span className="font-jb text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                 Select Provider & Model
               </span>
               <button
@@ -170,12 +170,12 @@ export function ModelSelector({
                             <span className="truncate text-xs font-semibold text-foreground">
                               {group.label}
                             </span>
-                            <span className="rounded-full bg-muted px-1.5 py-px font-mono text-[9.5px] text-muted-foreground">
+                            <span className="rounded-full bg-muted px-1.5 py-px font-jb text-[9.5px] text-muted-foreground">
                               {group.models.length}
                             </span>
                           </div>
                           {isActiveGroup && !isExpanded && (
-                            <p className="truncate font-mono text-[10px] text-muted-foreground">
+                            <p className="truncate font-jb text-[10px] text-muted-foreground">
                               Active: {activeModel.shortLabel}
                             </p>
                           )}
@@ -184,7 +184,7 @@ export function ModelSelector({
 
                       <div className="flex shrink-0 items-center gap-2">
                         {isReady ? (
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+                          <span className="inline-flex items-center gap-1 font-jb text-[10px] text-muted-foreground">
                             <span className="h-1.5 w-1.5 rounded-full bg-foreground/60" />
                             Ready
                           </span>
@@ -192,7 +192,7 @@ export function ModelSelector({
                           <button
                             type="button"
                             onClick={handleAddKeyClick}
-                            className="font-mono text-[10px] text-amber-700 underline-offset-2 hover:underline dark:text-amber-400"
+                            className="font-jb text-[10px] text-amber-700 underline-offset-2 hover:underline dark:text-amber-400"
                           >
                             Add key
                           </button>
@@ -239,7 +239,7 @@ export function ModelSelector({
                                     {model.label}
                                   </span>
                                   <span
-                                    className={`rounded px-1 py-px font-mono text-[9px] uppercase ${getTierBadgeClasses(model.tier)}`}
+                                    className={`rounded px-1 py-px font-jb text-[9px] uppercase ${getTierBadgeClasses(model.tier)}`}
                                   >
                                     {model.tier}
                                   </span>
@@ -252,7 +252,7 @@ export function ModelSelector({
                               </div>
 
                               <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
-                                <span className="font-mono text-[10px] text-muted-foreground">
+                                <span className="font-jb text-[10px] text-muted-foreground">
                                   {formatContextWindow(model.contextWindow)}
                                 </span>
                                 <span className="flex h-4 w-4 items-center justify-center">
@@ -324,13 +324,13 @@ export function ReasoningSelector({
           sideOffset={8}
           className="z-50"
         >
-          <Popover.Popup className="w-64 rounded-xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+          <Popover.Popup className="font-jb w-64 rounded-xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
             <div className="flex items-center justify-between px-2 pt-1 pb-1.5">
-              <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              <span className="inline-flex items-center gap-1 font-jb text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                 <Sparkles className="h-3 w-3" />
                 Reasoning
               </span>
-              <span className="truncate font-mono text-[10px] text-muted-foreground">
+              <span className="truncate font-jb text-[10px] text-muted-foreground">
                 {model.shortLabel}
               </span>
             </div>
@@ -362,7 +362,7 @@ export function ReasoningSelector({
                           {option.label}
                         </span>
                         {!isSupported && (
-                          <span className="font-mono text-[9px] text-muted-foreground">
+                          <span className="font-jb text-[9px] text-muted-foreground">
                             {option.value === REASONING_EFFORTS.OFF
                               ? 'Always on'
                               : 'Unsupported'}

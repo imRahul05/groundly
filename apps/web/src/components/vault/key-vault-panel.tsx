@@ -1,51 +1,22 @@
 'use client';
 
 import { useState, type ClipboardEvent, type DragEvent, type MouseEvent } from 'react';
-import {
-  CheckCircle2,
-  FileSpreadsheet,
-  Loader2,
-  Lock,
-  Mic,
-  ShieldCheck,
-  Trash2,
-  Zap,
-} from 'lucide-react';
+import { FileSpreadsheet, Loader2, Lock, Mic } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   KEY_PROVIDERS,
   LLM_PROVIDERS,
-  STT_MODEL_IDS,
-  getModelsByProvider,
-  type DemoLlamaParseQuota,
-  type DemoTokenQuota,
   type KeyProvider,
   type KeyStatusItem,
   type LlmProvider,
   type TestKeyResponse,
   type UpsertKeyInput,
 } from '@groundly/shared';
-import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ProviderLogo } from '@/components/ai-elements/provider-logo';
 import type { SessionKeyFlags } from '@/lib/session-keys';
-
-interface ProviderMeta {
-  id: KeyProvider;
-  group: 'llm' | 'pipeline';
-  llmProvider?: LlmProvider;
-  label: string;
-  role: string;
-  placeholder: string;
-  docsNote: string;
-}
-
-function summarizeModels(provider: LlmProvider): string {
-  return getModelsByProvider(provider)
-    .map((m) => m.shortLabel)
-    .join(' · ');
-}
+import { cn } from '@/lib/utils';
 
 function blockSecretExtraction(
   event: ClipboardEvent<HTMLInputElement> | MouseEvent<HTMLInputElement> | DragEvent<HTMLInputElement>
@@ -53,56 +24,46 @@ function blockSecretExtraction(
   event.preventDefault();
 }
 
+interface ProviderMeta {
+  id: KeyProvider;
+  llmProvider?: LlmProvider;
+  label: string;
+  role: string;
+}
+
 const PROVIDER_META: readonly ProviderMeta[] = [
   {
     id: KEY_PROVIDERS.GOOGLE,
-    group: 'llm',
     llmProvider: LLM_PROVIDERS.GOOGLE,
     label: 'Google Gemini',
-    role: `${summarizeModels(LLM_PROVIDERS.GOOGLE)} + 1536d Embeddings`,
-    placeholder: 'Paste your Gemini key (hidden)',
-    docsNote: 'Optional BYOK override — workspace default runs server-side',
+    role: 'Chat models and embeddings',
   },
   {
     id: KEY_PROVIDERS.ANTHROPIC,
-    group: 'llm',
     llmProvider: LLM_PROVIDERS.ANTHROPIC,
     label: 'Anthropic Claude',
-    role: `${summarizeModels(LLM_PROVIDERS.ANTHROPIC)}`,
-    placeholder: 'Paste your Anthropic key (hidden)',
-    docsNote: 'Adaptive thinking; uses Google or OpenAI for embeddings',
+    role: 'Chat models',
   },
   {
     id: KEY_PROVIDERS.OPENAI,
-    group: 'llm',
     llmProvider: LLM_PROVIDERS.OPENAI,
     label: 'OpenAI',
-    role: `${summarizeModels(LLM_PROVIDERS.OPENAI)} + 1536d Embeddings`,
-    placeholder: 'Paste your OpenAI key (hidden)',
-    docsNote: 'Full reasoning effort control (Off to Max)',
+    role: 'Chat models',
   },
   {
     id: KEY_PROVIDERS.LLAMAPARSE,
-    group: 'pipeline',
     label: 'LlamaParse',
-    role: 'High-fidelity PDF table extraction',
-    placeholder: 'Paste your LlamaCloud key (hidden)',
-    docsNote: 'Optional — falls back to local PDF parser when unset',
+    role: 'Better reading of PDF tables',
   },
   {
     id: KEY_PROVIDERS.DEEPGRAM,
-    group: 'pipeline',
-    label: 'Deepgram STT',
-    role: `Voice dictation (${STT_MODEL_IDS.DEEPGRAM})`,
-    placeholder: 'Paste your Deepgram key (hidden)',
-    docsNote: 'Optional — falls back to Browser Speech API when unset',
+    label: 'Deepgram',
+    role: 'Voice dictation',
   },
 ] as const;
 
 interface KeyVaultPanelProps {
   keys: KeyStatusItem[];
-  demoTokenQuota?: DemoTokenQuota | null;
-  demoLlamaParseQuota?: DemoLlamaParseQuota | null;
   sessionKeyFlags: SessionKeyFlags;
   onSaveEncrypted: (input: UpsertKeyInput) => Promise<{
     provider: string;
@@ -120,13 +81,12 @@ interface KeyVaultPanelProps {
 }
 
 /**
- * API keys for each provider. Unsaved drafts live only in this panel's
- * state, so they are wiped when the panel closes or another section opens.
+ * API keys, one row per provider. A key form opens under its row only when
+ * its button is pressed, one at a time. The draft lives in this panel's state,
+ * so it is wiped when the form closes, another opens, or the section changes.
  */
 export function KeyVaultPanel({
   keys,
-  demoTokenQuota = null,
-  demoLlamaParseQuota = null,
   sessionKeyFlags,
   onSaveEncrypted,
   onSaveSessionOnly,
@@ -135,438 +95,217 @@ export function KeyVaultPanel({
   onTestKey,
   isBusy,
 }: KeyVaultPanelProps) {
-  const [storageMode, setStorageMode] = useState<'encrypted' | 'session'>(
-    'encrypted'
-  );
-  const [drafts, setDrafts] = useState<Partial<Record<KeyProvider, string>>>(
-    {}
-  );
-  const [testingProvider, setTestingProvider] = useState<KeyProvider | null>(
-    null
-  );
+  const [openProvider, setOpenProvider] = useState<KeyProvider | null>(null);
+  const [draft, setDraft] = useState('');
+  const [storageMode, setStorageMode] = useState<'encrypted' | 'session'>('encrypted');
+  const [isSaving, setIsSaving] = useState(false);
 
   const statusMap = new Map(keys.map((k) => [k.provider, k]));
 
-  const activeCount = PROVIDER_META.filter((meta) => {
-    const status = statusMap.get(meta.id);
-    return Boolean(
-      sessionKeyFlags[meta.id] || status?.hasUserKey || status?.hasServerDemoKey
-    );
-  }).length;
+  function toggleForm(provider: KeyProvider) {
+    setDraft('');
+    setOpenProvider((current) => (current === provider ? null : provider));
+  }
 
-  const hasBuiltInDemoLlm = keys.some(
-    (k) =>
-      k.hasServerDemoKey &&
-      !k.hasUserKey &&
-      !sessionKeyFlags[k.provider] &&
-      (k.provider === KEY_PROVIDERS.GOOGLE ||
-        k.provider === KEY_PROVIDERS.OPENAI ||
-        k.provider === KEY_PROVIDERS.ANTHROPIC)
-  );
-  const demoQuotaPct = demoTokenQuota
-    ? Math.min(
-        100,
-        Math.round(
-          (demoTokenQuota.used / Math.max(demoTokenQuota.limit, 1)) * 100
-        )
-      )
-    : 0;
-  const isDemoQuotaExhausted = Boolean(
-    demoTokenQuota && demoTokenQuota.used >= demoTokenQuota.limit
-  );
-
-  const hasBuiltInDemoLlamaParse = keys.some(
-    (k) =>
-      k.provider === KEY_PROVIDERS.LLAMAPARSE &&
-      k.hasServerDemoKey &&
-      !k.hasUserKey &&
-      !sessionKeyFlags[KEY_PROVIDERS.LLAMAPARSE]
-  );
-  const llamaQuotaPct = demoLlamaParseQuota
-    ? Math.min(
-        100,
-        Math.round(
-          (demoLlamaParseQuota.used / Math.max(demoLlamaParseQuota.limit, 1)) *
-            100
-        )
-      )
-    : 0;
-  const isLlamaQuotaExhausted = Boolean(
-    demoLlamaParseQuota &&
-      demoLlamaParseQuota.used >= demoLlamaParseQuota.limit
-  );
-  const llamaPagesUsed = demoLlamaParseQuota
-    ? Math.floor(
-        demoLlamaParseQuota.used /
-          Math.max(demoLlamaParseQuota.creditsPerPage, 1)
-      )
-    : 0;
-  const llamaPagesLimit = demoLlamaParseQuota
-    ? Math.floor(
-        demoLlamaParseQuota.limit /
-          Math.max(demoLlamaParseQuota.creditsPerPage, 1)
-      )
-    : 0;
-
-  const llmProviders = PROVIDER_META.filter((m) => m.group === 'llm');
-  const pipelineProviders = PROVIDER_META.filter((m) => m.group === 'pipeline');
-
-  async function handleSave(provider: KeyProvider) {
-    const rawKey = (drafts[provider] ?? '').trim();
+  async function handleTestAndSave(provider: KeyProvider) {
+    const rawKey = draft.trim();
     if (rawKey.length < 8) {
       toast.error('Please enter a valid API key.');
       return;
     }
-
+    setIsSaving(true);
     try {
+      const result = await onTestKey({ provider, apiKey: rawKey });
+      if (!result.isValid) {
+        toast.error(result.message);
+        return;
+      }
       if (storageMode === 'session') {
         onSaveSessionOnly(provider, rawKey);
-        setDrafts((prev) => ({ ...prev, [provider]: '' }));
-        toast.success(
-          `${provider} key stored in tab memory only (zero DB persistence).`
-        );
+        toast.success('Key kept in this tab only.');
       } else {
         await onSaveEncrypted({ provider, apiKey: rawKey });
-        setDrafts((prev) => ({ ...prev, [provider]: '' }));
-        toast.success(`${provider} key encrypted (AES-256-GCM) and saved.`);
+        toast.success('Key tested, encrypted and saved.');
       }
+      setDraft('');
+      setOpenProvider(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to save key');
-    }
-  }
-
-  async function handleDelete(provider: KeyProvider) {
-    try {
-      onDeleteSessionKey(provider);
-      await onDeleteKey(provider);
-      setDrafts((prev) => ({ ...prev, [provider]: '' }));
-      toast.success(`${provider} key permanently deleted.`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete key');
-    }
-  }
-
-  async function handleTest(provider: KeyProvider) {
-    setTestingProvider(provider);
-    try {
-      const draft = (drafts[provider] ?? '').trim();
-      const res = await onTestKey({
-        provider,
-        apiKey: draft.length >= 8 ? draft : undefined,
-      });
-      if (res.isValid) {
-        toast.success(res.message);
-      } else {
-        toast.error(res.message);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Key test failed');
+      toast.error(err instanceof Error ? err.message : 'The key could not be saved.');
     } finally {
-      setTestingProvider(null);
+      setIsSaving(false);
     }
   }
 
-  function renderProviderCard(meta: ProviderMeta, extraClassName = '') {
-    const status = statusMap.get(meta.id);
-    const hasSession = Boolean(sessionKeyFlags[meta.id]);
-    const hasSaved = Boolean(status?.hasUserKey);
-    const hasDemo = Boolean(status?.hasServerDemoKey);
-    const hasUserProvidedKey = hasSession || hasSaved;
-    const isConnected = hasUserProvidedKey || hasDemo;
-    const draftVal = drafts[meta.id] ?? '';
-    const hasDraft = draftVal.trim().length >= 8;
-
-    return (
-      <div
-        key={meta.id}
-        className={`rounded-xl border p-3.5 transition-colors space-y-2.5 ${
-          isConnected
-            ? 'border-border/90 bg-card'
-            : 'border-border/65 bg-muted/20'
-        } ${extraClassName}`}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-background text-foreground/85">
-              {meta.llmProvider ? (
-                <ProviderLogo
-                  provider={meta.llmProvider}
-                  className="h-4 w-4"
-                />
-              ) : meta.id === KEY_PROVIDERS.LLAMAPARSE ? (
-                <FileSpreadsheet className="h-4 w-4" />
-              ) : (
-                <Mic className="h-4 w-4" />
-              )}
-            </div>
-
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold">{meta.label}</span>
-                {hasSession && (
-                  <span className="inline-flex select-none items-center gap-1 rounded-full bg-foreground px-2 py-0.5 text-[10px] text-background">
-                    Session RAM
-                  </span>
-                )}
-                {hasSaved && !hasSession && (
-                  <span className="inline-flex select-none items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
-                    <ShieldCheck className="h-3 w-3" />
-                    Encrypted
-                  </span>
-                )}
-                {!hasUserProvidedKey && hasDemo && (
-                  <span className="inline-flex select-none items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
-                    <CheckCircle2 className="h-3 w-3" />
-                    Built-in active
-                  </span>
-                )}
-                {!isConnected && (
-                  <span className="select-none rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
-                    Not set
-                  </span>
-                )}
-              </div>
-              <p className="truncate text-[11px] text-muted-foreground">
-                {meta.role}
-              </p>
-            </div>
-          </div>
-
-          {hasUserProvidedKey && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={isBusy}
-              onClick={() => void handleDelete(meta.id)}
-              className="h-7 gap-1 px-2 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
-            >
-              <Trash2 className="h-3 w-3" />
-              Remove
-            </Button>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Input
-            type="password"
-            value={draftVal}
-            onChange={(e) =>
-              setDrafts((prev) => ({ ...prev, [meta.id]: e.target.value }))
-            }
-            onCopy={blockSecretExtraction}
-            onCut={blockSecretExtraction}
-            onContextMenu={blockSecretExtraction}
-            onDragStart={blockSecretExtraction}
-            autoComplete="new-password"
-            spellCheck={false}
-            data-1p-ignore="true"
-            data-lpignore="true"
-            placeholder={
-              hasUserProvidedKey
-                ? 'Paste new key to rotate (write-only)…'
-                : hasDemo
-                  ? 'Optional personal key override (hidden)…'
-                  : meta.placeholder
-            }
-            className="h-8 flex-1 select-none text-xs"
-          />
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={
-                testingProvider === meta.id ||
-                (!hasDraft && !hasUserProvidedKey)
-              }
-              onClick={() => void handleTest(meta.id)}
-              className="h-8 flex-1 sm:flex-none gap-1 px-2.5 text-[11px]"
-              title={
-                !hasDraft && !hasUserProvidedKey && hasDemo
-                  ? 'Enter your own key to test a custom credential'
-                  : 'Validate your API key'
-              }
-            >
-              {testingProvider === meta.id ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Zap className="h-3.5 w-3.5" />
-              )}
-              Test
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={isBusy || !hasDraft}
-              onClick={() => void handleSave(meta.id)}
-              className="h-8 flex-1 sm:flex-none px-3 text-[11px]"
-            >
-              {storageMode === 'session' ? 'Use' : 'Save'}
-            </Button>
-          </div>
-        </div>
-
-        <p className="text-[10px] text-muted-foreground/90">{meta.docsNote}</p>
-      </div>
-    );
+  /** Removes the key in use: the tab's own key first, so a saved one is never lost with it. */
+  async function handleRemove(provider: KeyProvider) {
+    try {
+      if (sessionKeyFlags[provider]) onDeleteSessionKey(provider);
+      else await onDeleteKey(provider);
+      setDraft('');
+      setOpenProvider(null);
+      toast.success('Key removed.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The key could not be removed.');
+    }
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-2">
-        <p className="font-prose text-xs text-muted-foreground">
-          Add a key for each provider you want to use.
-        </p>
-        <span className="inline-flex shrink-0 select-none items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 py-1 text-[10px] tabular-nums">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          {activeCount}/{PROVIDER_META.length} ready
-        </span>
-      </div>
+    <div>
+      {PROVIDER_META.map((meta) => {
+        const status = statusMap.get(meta.id);
+        const hasSession = Boolean(sessionKeyFlags[meta.id]);
+        const hasSaved = Boolean(status?.hasUserKey);
+        const hasDemo = Boolean(status?.hasServerDemoKey);
+        const hasOwnKey = hasSession || hasSaved;
+        const isOpen = openProvider === meta.id;
+        const label = hasSession
+          ? 'This tab only'
+          : hasSaved
+            ? 'Saved, encrypted'
+            : hasDemo
+              ? 'Free starter key'
+              : 'Not set';
+        const inputId = `key-${meta.id}`;
 
-
-      {((demoTokenQuota && hasBuiltInDemoLlm) ||
-        (demoLlamaParseQuota && hasBuiltInDemoLlamaParse)) && (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {demoTokenQuota && hasBuiltInDemoLlm && (
-            <div
-              className={`flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
-                isDemoQuotaExhausted
-                  ? 'border-destructive/50 bg-destructive/10'
-                  : demoQuotaPct >= 80
-                    ? 'border-amber-500/50 bg-amber-500/10'
-                    : 'border-border/75 bg-muted/30'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-foreground">
-                  {isDemoQuotaExhausted
-                    ? 'Free AI chat limit reached'
-                    : 'Free AI chat tokens'}
-                </span>
-                <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {demoTokenQuota.used.toLocaleString()} /{' '}
-                  {demoTokenQuota.limit.toLocaleString()} ({demoQuotaPct}%)
-                </span>
-              </div>
-              <Progress value={demoQuotaPct} className="h-1.5" />
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Shared demo quota across all chats. Add your own Gemini,
-                OpenAI, or Anthropic key below for unlimited chats.
-              </p>
-            </div>
-          )}
-
-          {demoLlamaParseQuota && hasBuiltInDemoLlamaParse && (
-            <div
-              className={`flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
-                isLlamaQuotaExhausted
-                  ? 'border-amber-500/50 bg-amber-500/10'
-                  : 'border-border/75 bg-muted/30'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-foreground">
-                  {isLlamaQuotaExhausted
-                    ? 'Free LlamaParse limit reached'
-                    : 'Free LlamaParse credits'}
-                </span>
-                <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {demoLlamaParseQuota.used.toLocaleString()} /{' '}
-                  {demoLlamaParseQuota.limit.toLocaleString()} ·{' '}
-                  {llamaPagesUsed}/{llamaPagesLimit}p
-                </span>
-              </div>
-              <Progress value={llamaQuotaPct} className="h-1.5" />
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                {demoLlamaParseQuota.creditsPerPage} credits/page. Falls
-                back to the free local parser when exhausted—or add your own
-                LlamaParse key below.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Storage Mode Switcher */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-border/75 bg-muted/35 p-3 text-xs">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Lock className="h-3.5 w-3.5 shrink-0 text-foreground" />
-          <span className="text-[11px]">
-            Storage mode for your personal keys:
-          </span>
-        </div>
-
-        <div className="inline-flex w-full sm:w-auto rounded-lg border border-border/80 bg-background p-0.5">
-          <button
-            type="button"
-            onClick={() => setStorageMode('encrypted')}
-            className={`flex-1 sm:flex-none rounded-md px-3 py-1.5 text-[11px] transition-colors ${
-              storageMode === 'encrypted'
-                ? 'bg-foreground text-background font-medium'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
+        return (
+          <div
+            key={meta.id}
+            className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 border-b border-line py-3 max-sm:grid-cols-[36px_minmax(0,1fr)]"
           >
-            Encrypted (AES-256-GCM)
-          </button>
-          <button
-            type="button"
-            onClick={() => setStorageMode('session')}
-            className={`flex-1 sm:flex-none rounded-md px-3 py-1.5 text-[11px] transition-colors ${
-              storageMode === 'session'
-                ? 'bg-foreground text-background font-medium'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Session-Only (RAM)
-          </button>
-        </div>
-      </div>
+            <span className="grid size-9 place-items-center rounded-[10px] border border-line2 bg-sunk">
+              {meta.llmProvider ? (
+                <ProviderLogo provider={meta.llmProvider} className="size-[18px]" />
+              ) : meta.id === KEY_PROVIDERS.LLAMAPARSE ? (
+                <FileSpreadsheet aria-hidden="true" className="size-[18px]" />
+              ) : (
+                <Mic aria-hidden="true" className="size-[18px]" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <b className="block font-medium">{meta.label}</b>
+              <small className="text-[13px] text-faint">{meta.role}</small>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 max-sm:col-span-2 max-sm:justify-start">
+              <span
+                className={cn(
+                  'inline-flex h-6 items-center gap-1.5 rounded-full px-[9px] text-[12.5px] font-medium whitespace-nowrap',
+                  label === 'Not set' ? 'bg-sunk text-muted-foreground' : 'bg-sunk text-foreground'
+                )}
+              >
+                {label !== 'Not set' && (
+                  <span aria-hidden="true" className="size-[7px] rounded-full bg-current" />
+                )}
+                {label}
+              </span>
+              {hasOwnKey && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={isBusy || isSaving}
+                  aria-label={`Remove ${meta.label} key`}
+                  onClick={() => void handleRemove(meta.id)}
+                  className="h-11 rounded-lg px-[11px] text-[13px] font-medium text-destructive hover:text-destructive sm:h-8"
+                >
+                  Remove
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                aria-expanded={isOpen}
+                disabled={isSaving}
+                aria-label={`${hasOwnKey ? 'Replace' : 'Add key for'} ${meta.label}`}
+                onClick={() => toggleForm(meta.id)}
+                className="h-11 rounded-lg border-line2 bg-card px-[11px] text-[13px] font-medium sm:h-8"
+              >
+                {hasOwnKey ? 'Replace' : 'Add key'}
+              </Button>
+            </div>
 
-      {/* Balanced Provider Sections */}
-      <div className="space-y-5">
-        {/* Section 1: AI Model Providers (2-up + full-width OpenAI) */}
-        <div className="space-y-2.5">
-          <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-            AI Model Providers
-          </p>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {llmProviders.map((meta, idx) =>
-              renderProviderCard(
-                meta,
-                idx === llmProviders.length - 1 &&
-                  llmProviders.length % 2 === 1
-                  ? 'lg:col-span-2'
-                  : ''
-              )
+            {isOpen && (
+              <form
+                className="col-span-full flex flex-col gap-2.5 pt-1.5 pb-1 sm:col-start-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleTestAndSave(meta.id);
+                }}
+              >
+                <label htmlFor={inputId} className="text-[13px] text-muted-foreground">
+                  {meta.label} API key
+                </label>
+                <Input
+                  id={inputId}
+                  type="password"
+                  value={draft}
+                  readOnly={isSaving}
+                  autoFocus
+                  onChange={(e) => setDraft(e.target.value)}
+                  onCopy={blockSecretExtraction}
+                  onCut={blockSecretExtraction}
+                  onContextMenu={blockSecretExtraction}
+                  onDragStart={blockSecretExtraction}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                  placeholder="Paste your key"
+                  className="h-[42px] rounded-[10px] border-line2 bg-background px-3 text-base select-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label="Where to keep it"
+                    className="inline-flex gap-0.5 rounded-[10px] bg-sunk p-[3px]"
+                  >
+                    {(
+                      [
+                        ['encrypted', 'Save encrypted'],
+                        ['session', 'This tab only'],
+                      ] as const
+                    ).map(([mode, text]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={storageMode === mode}
+                        onClick={() => setStorageMode(mode)}
+                        className="h-11 rounded-[7px] px-3 text-[13px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgb(0_0_0/.12)] sm:h-7"
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="flex-1" />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={isSaving}
+                    onClick={() => toggleForm(meta.id)}
+                    className="h-11 rounded-lg px-[11px] text-[13px] font-medium sm:h-8"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isSaving || isBusy || draft.trim().length < 8}
+                    className="h-11 rounded-lg px-[11px] text-[13px] font-medium sm:h-8"
+                  >
+                    {isSaving && (
+                      <Loader2 aria-hidden="true" className="mr-1.5 size-3.5 animate-spin motion-reduce:animate-none" />
+                    )}
+                    Test and save
+                  </Button>
+                </div>
+              </form>
             )}
           </div>
-        </div>
+        );
+      })}
 
-        {/* Section 2: Parsing & Voice Pipeline (2-up symmetric) */}
-        <div className="space-y-2.5">
-          <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-            Parsing &amp; Voice Pipeline
-          </p>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {pipelineProviders.map((meta) => renderProviderCard(meta))}
-          </div>
-        </div>
-
-        {/* Section 3: Flat Full-Width Write-Only Credential Protection */}
-        <div className="rounded-xl border border-border/75 bg-muted/25 px-4 py-3 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <span>Write-Only Credential Protection</span>
-          </div>
-          <div className="grid grid-cols-1 gap-x-5 gap-y-1.5 text-[11px] leading-snug text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-            <p>• Masked inputs; copy, cut, and reveal are disabled.</p>
-            <p>• AES-256-GCM encrypted &amp; isolated via Postgres RLS.</p>
-            <p>• Session-only keys live in RAM &amp; clear on tab close.</p>
-            <p>• Server defaults never leave the backend.</p>
-          </div>
-        </div>
+      <div className="mt-[18px] flex gap-2.5 rounded-xl bg-sunk px-3.5 py-3 text-[13.5px] text-muted-foreground">
+        <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <p>
+          Saved keys are encrypted with AES-256 and only your account can use them. Keys kept in this tab are gone when you close it.
+        </p>
       </div>
     </div>
   );

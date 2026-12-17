@@ -6,7 +6,7 @@ import {
   FileText,
   Gauge,
   Keyboard,
-  Library,
+  Book,
   Loader2,
   PanelRight,
   TriangleAlert,
@@ -96,7 +96,7 @@ export function OverviewCard({
         </p>
         <ul>
           <NavRow icon={PanelRight} label="Sources" onClick={onShowSources} />
-          <NavRow icon={Library} label="Library" onClick={onOpenLibrary} />
+          <NavRow icon={Book} label="Library" onClick={onOpenLibrary} />
           <NavRow icon={Gauge} label="Usage" onClick={onOpenUsage} />
           <NavRow
             icon={Keyboard}

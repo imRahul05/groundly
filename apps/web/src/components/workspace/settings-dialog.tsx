@@ -6,6 +6,7 @@ import {
   KeyRound,
   MoonStar,
   SlidersHorizontal,
+  UserRound,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -21,6 +22,7 @@ export const SETTINGS_SECTIONS = {
   USAGE: 'usage',
   APPEARANCE: 'appearance',
   SHORTCUTS: 'shortcuts',
+  ACCOUNT: 'account',
 } as const;
 
 export type SettingsSection =
@@ -36,13 +38,13 @@ const SECTIONS: ReadonlyArray<{
     id: SETTINGS_SECTIONS.KEYS,
     label: 'API keys',
     description:
-      'Keys are write-only: they are never shown, copied or sent back by the server.',
+      'Use the free starter keys, or add your own for more models. Keys are write-only: nobody can read them back, including you.',
     icon: KeyRound,
   },
   {
     id: SETTINGS_SECTIONS.USAGE,
     label: 'Usage',
-    description: 'What your answers have cost so far.',
+    description: 'Your free allowance, and what your answers have cost.',
     icon: BarChart3,
   },
   {
@@ -56,6 +58,12 @@ const SECTIONS: ReadonlyArray<{
     label: 'Keyboard shortcuts',
     description: 'Work through Groundly without the mouse.',
     icon: SlidersHorizontal,
+  },
+  {
+    id: SETTINGS_SECTIONS.ACCOUNT,
+    label: 'Account',
+    description: '',
+    icon: UserRound,
   },
 ];
 
@@ -85,15 +93,15 @@ export function SettingsDialog({
         if (!open) onSectionChange(null);
       }}
     >
-      <DialogContent className="flex h-[min(640px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl sm:flex-row">
+      <DialogContent className="grid h-[min(600px,calc(100%-24px))] w-[min(860px,calc(100vw-24px))] max-w-none grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-[18px] p-0 sm:max-w-none sm:grid-cols-[200px_minmax(0,1fr)] sm:grid-rows-1">
         <nav
           aria-label="Settings"
           // On phones the tabs scroll sideways and stop short of the close button.
-          className="mr-12 flex shrink-0 gap-1 overflow-x-auto border-border/70 p-2 sm:mr-0 sm:w-52 sm:flex-col sm:overflow-x-visible sm:border-r sm:bg-muted/30 sm:p-3"
+          className="mr-12 flex gap-0.5 overflow-x-auto border-b border-line bg-rail p-2.5 sm:mr-0 sm:flex-col sm:overflow-x-visible sm:border-r sm:border-b-0 sm:px-2.5 sm:py-4"
         >
-          <p className="hidden px-2 pt-1 pb-2 font-prose text-[11.5px] font-medium text-muted-foreground sm:block">
+          <h2 className="mx-2.5 mt-0.5 mb-3 hidden text-[15px] font-semibold sm:block">
             Settings
-          </p>
+          </h2>
           {SECTIONS.map(({ id, label, icon: Icon }) => {
             const isActive = id === active.id;
             return (
@@ -103,10 +111,10 @@ export function SettingsDialog({
                 onClick={() => onSectionChange(id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2.5 text-left font-prose text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-9',
+                  'flex h-11 shrink-0 items-center gap-2.5 rounded-[10px] border border-transparent px-2.5 text-left text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 sm:h-10',
                   isActive
-                    ? 'bg-muted font-medium text-foreground'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                    ? 'border-line bg-card font-medium text-foreground'
+                    : 'text-muted-foreground hover:bg-sunk hover:text-foreground',
                 )}
               >
                 <Icon aria-hidden="true" className="size-4 shrink-0" />
@@ -116,18 +124,14 @@ export function SettingsDialog({
           })}
         </nav>
 
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-border/70 sm:border-t-0">
-          <header className="shrink-0 border-b border-border/70 px-5 py-4 pr-12">
-            <DialogTitle className="text-sm font-semibold">
-              {active.label}
-            </DialogTitle>
-            <DialogDescription className="mt-0.5 text-xs">
-              {active.description}
-            </DialogDescription>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            {panels[active.id]}
-          </div>
+        <section className="min-h-0 min-w-0 overflow-y-auto px-4 py-[22px] sm:px-6">
+          <DialogTitle className="mb-1 font-sans text-xl font-semibold tracking-[-0.01em]">
+            {active.label}
+          </DialogTitle>
+          <DialogDescription className={cn('mb-[18px] text-sm text-muted-foreground', !active.description && 'sr-only')}>
+            {active.description || active.label}
+          </DialogDescription>
+          {panels[active.id]}
         </section>
       </DialogContent>
     </Dialog>

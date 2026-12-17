@@ -144,7 +144,7 @@ export function PromptInput({
   return (
     <form
       onSubmit={handleFormSubmit}
-      className={`relative rounded-2xl border bg-card shadow-sm transition-all ${
+      className={`font-jb relative rounded-2xl border bg-card shadow-sm transition-all ${
         isRecording
           ? 'border-red-500/60 ring-2 ring-red-500/15'
           : 'border-border/90 focus-within:border-foreground/40'
@@ -152,7 +152,7 @@ export function PromptInput({
     >
       {scopedDocumentTitles.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 px-3.5 py-2">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <span className="font-jb text-[10px] uppercase tracking-wider text-muted-foreground">
             Scoped:
           </span>
           {scopedDocumentTitles.map((doc) => (
@@ -209,7 +209,7 @@ export function PromptInput({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="font-jb text-[11px] tabular-nums text-muted-foreground">
               {formatTimer(elapsedSeconds)}
             </span>
             <button
@@ -260,7 +260,7 @@ export function PromptInput({
         }
         rows={1}
         // 16px on phones: iOS zooms the page when a smaller field is focused.
-        className="min-h-12 max-h-44 resize-none border-0 bg-transparent px-4 pt-3.5 pb-2 text-base shadow-none focus-visible:ring-0 sm:min-h-[60px] sm:text-sm dark:bg-transparent"
+        className="font-jb min-h-12 max-h-44 resize-none border-0 bg-transparent px-4 pt-3.5 pb-2 text-base shadow-none focus-visible:ring-0 sm:min-h-[60px] sm:text-sm dark:bg-transparent"
       />
 
       <div className="flex items-center justify-between gap-1 px-2 pb-2 sm:gap-2 sm:px-3 sm:pb-3">

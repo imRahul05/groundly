@@ -96,7 +96,7 @@ export function ChatToolbar({
   onToggleOverview,
 }: ChatToolbarProps) {
   return (
-    <div className="flex min-h-11 shrink-0 items-center gap-2 px-3 pt-1 sm:px-5">
+    <div className="flex min-h-11 shrink-0 items-center gap-2 px-3 pt-1 sm:h-14 sm:px-4 sm:pt-0">
       {/* While the sidebar is open its own button folds it; this one brings it back. */}
       {!isSidebarOpen && (
         <ToolbarToggle

@@ -338,7 +338,7 @@ function InlineCitationBadge({
           <button
             type="button"
             onClick={() => onSelect(citation)}
-            className="mx-0.5 inline-flex -translate-y-0.5 cursor-pointer items-center gap-0.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring border border-foreground/15 bg-foreground/[0.06] px-1.5 py-px align-baseline font-mono text-[10.5px] font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-foreground hover:text-background"
+            className="mx-0.5 inline-flex -translate-y-0.5 cursor-pointer items-center h-[19px] min-w-[19px] justify-center gap-0.5 rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-ring border border-foreground/15 bg-foreground/[0.06] px-[5px] align-baseline font-mono text-[11px] font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-foreground hover:text-background"
           />
         }
       >

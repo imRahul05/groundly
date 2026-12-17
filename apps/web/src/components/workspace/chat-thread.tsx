@@ -31,6 +31,7 @@ interface ChatThreadProps {
   selectedDocumentIds: string[];
   onToggleDocument: (documentId: string) => void;
   onAsk: (question: string) => void;
+  isFreeKeyReady: boolean;
   onSelectCitation: (citation: CitationItem) => void;
   onRegenerate: (assistantIndex: number) => void;
   onRestoreCheckpoint: (targetMessageId: string, uiMessageId: string) => void;
@@ -56,6 +57,7 @@ export function ChatThread({
   selectedDocumentIds,
   onToggleDocument,
   onAsk,
+  isFreeKeyReady,
   onSelectCitation,
   onRegenerate,
   onRestoreCheckpoint,
@@ -116,6 +118,7 @@ export function ChatThread({
         onToggleDocument={onToggleDocument}
         onAsk={onAsk}
         isDisabled={isStreaming}
+        isFreeKeyReady={isFreeKeyReady}
       />
     );
   }

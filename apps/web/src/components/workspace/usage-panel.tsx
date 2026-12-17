@@ -1,16 +1,26 @@
 'use client';
 
 import { Loader2, RotateCcw } from 'lucide-react';
-import type { DemoTokenQuota, UsageSummaryResponse, UsageTotals } from '@groundly/shared';
+import {
+  FREE_TIER_MODEL_IDS,
+  getModelById,
+  type DemoLlamaParseQuota,
+  type DemoTokenQuota,
+  type UsageSummaryResponse,
+  type UsageTotals,
+} from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { findModelLabel } from '@/components/workspace/chat-message-view';
 import { useUsageSummary } from '@/hooks/use-usage-summary';
 import { formatUsd } from '@/lib/format';
-import { formatTokens, getAllowanceLeft } from '@/lib/usage-summary';
+import { cn } from '@/lib/utils';
+import { formatTokens } from '@/lib/usage-summary';
 
 interface UsagePanelProps {
   /** Shared-key allowance; null unless the chosen model runs on it. */
   allowance: DemoTokenQuota | null;
+  /** Shared LlamaParse credits; null when they use their own key or there is none. */
+  readingAllowance: DemoLlamaParseQuota | null;
 }
 
 function modelName(modelId: string): string {
@@ -22,15 +32,26 @@ function pluralAnswers(count: number): string {
 }
 
 /** What the account has cost so far, in plain words. */
-export function UsagePanel({ allowance }: UsagePanelProps) {
+export function UsagePanel({ allowance, readingAllowance }: UsagePanelProps) {
   const usage = useUsageSummary(true);
-  const left = allowance ? getAllowanceLeft(allowance) : null;
 
   return (
-    <div className="max-w-xl space-y-5">
-
-        {left && (
-          <Row label="Free allowance left" value={`${formatTokens(left.left)} of ${formatTokens(left.limit)}`} />
+    <div className="space-y-[18px]">
+        {allowance && (
+          <AllowanceCard
+            title="Chat tokens"
+            used={allowance.used}
+            limit={allowance.limit}
+            note={`Works with ${FREE_TIER_MODEL_IDS.map((id) => getModelById(id).label).join(' and ')}. Your own keys aren't counted here.`}
+          />
+        )}
+        {readingAllowance && (
+          <AllowanceCard
+            title="LlamaParse credits"
+            used={readingAllowance.used}
+            limit={readingAllowance.limit}
+            detail={`about ${toPages(readingAllowance.used, readingAllowance)} of ${toPages(readingAllowance.limit, readingAllowance)} pages`}
+          />
         )}
 
         {usage.isPending ? (
@@ -56,6 +77,55 @@ export function UsagePanel({ allowance }: UsagePanelProps) {
           <UsageBody data={usage.data} />
         )}
     </div>
+  );
+}
+
+function toPages(credits: number, quota: DemoLlamaParseQuota): string {
+  return Math.floor(credits / quota.creditsPerPage).toLocaleString();
+}
+
+function AllowanceCard({
+  title,
+  used,
+  limit,
+  detail,
+  note,
+}: {
+  title: string;
+  used: number;
+  limit: number;
+  detail?: string;
+  note?: string;
+}) {
+  const isUsedUp = used >= limit;
+  const percent = Math.min(Math.round((used / limit) * 100), 100);
+  return (
+    <section aria-label={title} className="rounded-[14px] border border-line p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[15px]">{title}</h3>
+        <span
+          className={cn(
+            'inline-flex h-6 items-center rounded-full px-[9px] text-[12.5px] font-medium',
+            isUsedUp ? 'bg-bad-soft text-destructive' : 'bg-sunk text-muted-foreground'
+          )}
+        >
+          {isUsedUp ? 'Used up' : 'Free tier'}
+        </span>
+      </div>
+      <p className="text-[26px] leading-tight font-semibold tracking-[-0.01em]">
+        {Math.min(used, limit).toLocaleString()}{' '}
+        <small className="text-sm font-normal tracking-normal text-faint">
+          of {limit.toLocaleString()} used{detail && ` · ${detail}`}
+        </small>
+      </p>
+      <span aria-hidden="true" className="mt-2 block h-1.5 overflow-hidden rounded-full bg-sunk">
+        <span
+          className={cn('block h-full rounded-full', isUsedUp ? 'bg-destructive' : 'bg-foreground/70')}
+          style={{ width: `${percent}%` }}
+        />
+      </span>
+      {note && <p className="mt-2 text-[12.5px] text-faint">{note}</p>}
+    </section>
   );
 }
 
