@@ -38,6 +38,8 @@ export interface StructuredResult<T> {
   /** Null when the model's output did not match the schema. */
   data: T | null;
   usage: ModelUsage;
+  /** The provider's safety filter blocked the prompt. */
+  blocked?: boolean;
 }
 
 /** The cheap model that plans, grades, rewrites and checks. */

@@ -3,7 +3,8 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
 import { LLM_PROVIDERS, MODEL_IDS, REASONING_EFFORTS } from '@groundly/shared';
 import { buildGroundedMessages } from '../services/prompt-builder.js';
-import { createAiSdkAnswerer, createAiSdkHelper } from '../langgraph/models.js';
+import { TOOK_TOO_LONG_MESSAGE, createAiSdkAnswerer, createAiSdkHelper } from '../langgraph/models.js';
+import { isSafetyBlockError } from '../langgraph/safety.js';
 import { assessSchema, claimCheckSchema, planSchema } from '../langgraph/schemas.js';
 import { lookOutputSchema, workerOutputSchema } from '../langgraph/eachdoc/schemas.js';
 
@@ -195,5 +196,99 @@ describe('structured schemas', () => {
     ['second look', lookOutputSchema],
   ])('%s stays inside what every provider accepts', (_name, schema) => {
     expect(problems(z.toJSONSchema(schema), '#')).toEqual([]);
+  });
+});
+
+describe('safety blocks', () => {
+  it('detects a provider safety block without mistaking a network error for one', () => {
+    expect(isSafetyBlockError(new Error('Response blocked due to SAFETY: PROHIBITED_CONTENT'))).toBe(true);
+    expect(isSafetyBlockError(new Error('content_filter triggered'))).toBe(true);
+    expect(isSafetyBlockError(new Error('Request timed out (ETIMEDOUT)'))).toBe(false);
+    expect(isSafetyBlockError(null)).toBe(false);
+  });
+
+  it('marks a content-filter finish and a safety error as blocked', async () => {
+    const filtered = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [],
+        finishReason: { unified: 'content-filter', raw: 'SAFETY' },
+        usage: USAGE,
+        warnings: [],
+      }),
+    });
+    const call = {
+      name: 'plan',
+      schema: claimCheckSchema,
+      system: 's',
+      prompt: 'p',
+      signal: new AbortController().signal,
+    };
+    const a = await createAiSdkHelper(await resolved(MODEL_IDS.GOOGLE_HYDROGEN, 'session', filtered)).callStructured(call);
+    expect(a.blocked).toBe(true);
+    expect(a.data).toBeNull();
+
+    const throwing = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error('Response blocked due to SAFETY');
+      },
+    });
+    const b = await createAiSdkHelper(await resolved(MODEL_IDS.GOOGLE_HYDROGEN, 'session', throwing)).callStructured(call);
+    expect(b.blocked).toBe(true);
+  });
+});
+
+describe('answer streams that end without finishing', () => {
+  const answer = async (stream: () => ReturnType<typeof streamOf>, signal: AbortSignal, onText: (d: string) => void) => {
+    const mock = new MockLanguageModelV4({ doStream: async () => stream() });
+    const model = createAiSdkAnswerer(await resolved(MODEL_IDS.GOOGLE_HYDROGEN, 'session', mock));
+    return model.generate({
+      system: 's',
+      messages: [{ role: 'user', content: 'q' }],
+      cacheScope: 'c',
+      signal,
+      onText,
+    });
+  };
+  const openStream = (chunks: object[]) => () => ({
+    stream: new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(chunk);
+        }
+        // Never closed: the model has stalled.
+      },
+    }),
+  });
+  const start = [
+    { type: 'stream-start', warnings: [] },
+    { type: 'text-start', id: 't' },
+    { type: 'text-delta', id: 't', delta: 'Half an ans' },
+  ];
+
+  it('throws a clear error when our time limit fires, and never returns the cut text as an answer', async () => {
+    const seen: string[] = [];
+    await expect(
+      answer(openStream(start), AbortSignal.timeout(50), (d) => seen.push(d))
+    ).rejects.toThrow(TOOK_TOO_LONG_MESSAGE);
+    expect(seen.join('')).toBe('Half an ans');
+  });
+
+  it('throws the same error when the stream closes without a finish', async () => {
+    const closed = () =>
+      streamOf([...start, { type: 'text-end', id: 't' }]);
+    await expect(answer(closed, new AbortController().signal, () => undefined)).rejects.toThrow(
+      TOOK_TOO_LONG_MESSAGE
+    );
+  });
+
+  it('keeps the streamed text and rethrows the stop when the user presses stop', async () => {
+    const controller = new AbortController();
+    const seen: string[] = [];
+    const pending = answer(openStream(start), controller.signal, (d) => {
+      seen.push(d);
+      controller.abort();
+    });
+    await expect(pending).rejects.not.toThrow(TOOK_TOO_LONG_MESSAGE);
+    expect(seen.join('')).toBe('Half an ans');
   });
 });

@@ -1,6 +1,7 @@
 import { type HelperCaller, type RagGraphDeps } from '../context.js';
 import type { RetrievalResult } from '../ports.js';
 import type { State, Update } from '../state.js';
+import { SAFETY_REFUSAL_REPLY } from '../safety.js';
 import { planUpdate, requestPlan, searchesOf, type Plan } from './plan.js';
 import { retrievalUpdate } from './retrieve.js';
 
@@ -41,7 +42,10 @@ export function startNode(deps: RagGraphDeps, callHelper: HelperCaller) {
       early.catch(() => undefined);
     }
     const plan = await planning;
-    const update = planUpdate(deps, plan);
+    // Only the plan call decides a safety refusal; a block elsewhere never does.
+    const update: Update = callHelper.blocked.has('plan')
+      ? { outcome: 'refused', reply: SAFETY_REFUSAL_REPLY }
+      : planUpdate(deps, plan);
     const planMs = Date.now() - started;
 
     if (update.outcome === 'greeting' || update.outcome === 'refused') {

@@ -31,7 +31,7 @@ export function requestPlan(deps: PlanDeps, callHelper: HelperCaller): Promise<P
     )
     .join('\n');
   const prompt = [
-    `Documents (${deps.documentTitles.length}): ${clip(deps.documentTitles.join('; '), MAX_TITLES_CHARS) || 'none'}`,
+    `Documents (${deps.documentTitles.length}): ${clip(deps.documentTitles.map((title) => title.replace(/\s+/g, ' ').trim()).join('; '), MAX_TITLES_CHARS) || 'none'}`,
     deps.outline.trim().length > 0
       ? `Sections (one document per line):\n${deps.outline.trim()}`
       : 'Sections: not available',

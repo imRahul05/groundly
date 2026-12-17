@@ -63,7 +63,7 @@ export function createGraphModels(params: {
   };
 }
 
-/** Runs one question through the LangGraph pipeline with Google models. */
+/** Runs one question through the LangGraph pipeline with the user's chosen model and key. */
 export async function runLangGraphTurn(
   params: LangGraphTurnParams
 ): Promise<RagGraphResult> {
