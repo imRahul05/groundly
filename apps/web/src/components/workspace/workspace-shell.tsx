@@ -24,14 +24,22 @@ import { useFollowStream } from '@/hooks/use-follow-stream';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
-import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
+import { AccountPanel } from '@/components/workspace/account-panel';
+import { KeyVaultPanel } from '@/components/vault/key-vault-panel';
 import dynamic from 'next/dynamic';
 import { CommandPalette } from '@/components/workspace/command-palette';
 import { useWorkspaceShortcuts } from '@/hooks/use-workspace-shortcuts';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
-import { KeyboardShortcutsDialog } from '@/components/workspace/keyboard-shortcuts-dialog';
+import { KeyboardShortcutsPanel } from '@/components/workspace/keyboard-shortcuts-panel';
+import {
+  SETTINGS_SECTIONS,
+  SettingsDialog,
+  type SettingsSection,
+} from '@/components/workspace/settings-dialog';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { ChatToolbar } from '@/components/workspace/chat-toolbar';
+import { OverviewCard } from '@/components/workspace/overview-card';
+import { summarizeChatOverview } from '@/components/workspace/chat-overview';
 import {
   createViewerFooter,
   ViewerPanel,
@@ -69,17 +77,24 @@ import { USAGE_QUERY_KEY } from '@/hooks/use-usage-summary';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { getErrorStatus } from '@/lib/api/http';
 import { LIBRARY_PATH, readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
+import { cn } from '@/lib/utils';
 
-// Loaded only when their window is opened.
-const UsageDialog = dynamic(
+const SIDEBAR_STORAGE_KEY = 'groundly:sidebar-open';
+const OVERVIEW_STORAGE_KEY = 'groundly:overview-open';
+/** The Overview floats on the chat page; the text keeps clear of it and the gap around it. */
+const OVERVIEW_WIDTH = 288;
+const OVERVIEW_GAP = 12;
+
+// Loaded only when their settings section is opened.
+const UsagePanel = dynamic(
   () =>
-    import('@/components/workspace/usage-dialog').then((m) => m.UsageDialog),
+    import('@/components/workspace/usage-panel').then((m) => m.UsagePanel),
   { ssr: false }
 );
-const AppearanceDialog = dynamic(
+const AppearancePanel = dynamic(
   () =>
-    import('@/components/workspace/appearance-dialog').then(
-      (m) => m.AppearanceDialog
+    import('@/components/workspace/appearance-panel').then(
+      (m) => m.AppearancePanel
     ),
   { ssr: false }
 );
@@ -143,18 +158,22 @@ export function WorkspaceShell({
     string | null
   >(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
-  const [isVaultOpen, setIsVaultOpen] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection | null>(null);
   const [hasDismissedWelcome, setHasDismissedWelcome] = useState<boolean>(() =>
     readStoredFlag(getOnboardingStorageKey(user.id)) ?? false
   );
   const [isManualWelcomeOpen, setIsManualWelcomeOpen] = useState(false);
-  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
-  const [isUsageOpen, setIsUsageOpen] = useState(false);
-  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const router = useRouter();
   const isLibraryOpen = usePathname() === LIBRARY_PATH;
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(
+    () => readStoredFlag(SIDEBAR_STORAGE_KEY) ?? true
+  );
+  const [isOverviewOpen, setIsOverviewOpen] = useState<boolean>(
+    () => readStoredFlag(OVERVIEW_STORAGE_KEY) ?? true
+  );
   const [lastFailedPrompt, setLastFailedPrompt] =
     useState<FailedTurn | null>(null);
 
@@ -219,7 +238,7 @@ export function WorkspaceShell({
       if (isLibraryOpen) setChatUrl(activeConversationIdRef.current, 'push');
       focusComposer();
     },
-    onShowShortcuts: () => setIsShortcutsOpen(true),
+    onShowShortcuts: () => setSettingsSection(SETTINGS_SECTIONS.SHORTCUTS),
   });
   useFollowStream(bottomRef, isStreaming);
 
@@ -246,6 +265,12 @@ export function WorkspaceShell({
       !activeProviderStatus.hasUserKey &&
       !vault.sessionKeyFlags[activeModelProvider]
   );
+  const readingKeyStatus = vault.keys.find((k) => k.provider === KEY_PROVIDERS.LLAMAPARSE);
+  const isUsingDemoReadingKey = Boolean(
+    readingKeyStatus?.hasServerDemoKey &&
+      !readingKeyStatus.hasUserKey &&
+      !vault.sessionKeyFlags[KEY_PROVIDERS.LLAMAPARSE]
+  );
   const demoTokenQuota = vault.demoTokenQuota;
   const isDemoTokenExhausted = Boolean(
     isUsingDemoModelKey &&
@@ -266,7 +291,7 @@ export function WorkspaceShell({
     setHasDismissedWelcome(true);
     setIsManualWelcomeOpen(false);
     if (openVaultAfter) {
-      setIsVaultOpen(true);
+      setSettingsSection(SETTINGS_SECTIONS.KEYS);
     }
   }
 
@@ -286,6 +311,11 @@ export function WorkspaceShell({
 
   const { latestUsage, chatCostUsd } = useMemo(
     () => summarizeChatUsage(chat.messages),
+    [chat.messages]
+  );
+
+  const overview = useMemo(
+    () => summarizeChatOverview(chat.messages),
     [chat.messages]
   );
 
@@ -314,6 +344,29 @@ export function WorkspaceShell({
     setReasoningEffort((prev) =>
       resolveSupportedReasoningEffort(nextModel, prev)
     );
+  }
+
+  function handleToggleSidebar() {
+    setIsSidebarOpen((open) => {
+      writeStoredFlag(SIDEBAR_STORAGE_KEY, !open);
+      return !open;
+    });
+  }
+
+  function setOverviewOpen(next: boolean) {
+    setIsOverviewOpen(next);
+    writeStoredFlag(OVERVIEW_STORAGE_KEY, next);
+  }
+
+  // The Overview and the source panel share the space on the right: a passage
+  // takes the space while it is open, and the Overview comes back after.
+  function handleToggleOverview() {
+    if (panel.isPanelOpen) {
+      panel.close();
+      setOverviewOpen(true);
+      return;
+    }
+    setOverviewOpen(!isOverviewOpen);
   }
 
   function handleSelectCitation(citation: CitationItem) {
@@ -354,6 +407,16 @@ export function WorkspaceShell({
     window.setTimeout(focusComposer, 80);
   }
 
+  /** Library: start a new chat with the documents already ticked. */
+  function handleAskSelectedDocuments() {
+    if (isStreaming) {
+      toast.info('Wait for the current response to finish before starting a new chat.');
+      return;
+    }
+    resetToNewChat('push');
+    window.setTimeout(focusComposer, 80);
+  }
+
   /** Library: a suggested question always starts a new chat; it never joins the open one. */
   function handleAskSuggestion(question: string) {
     if (isStreaming) {
@@ -389,7 +452,7 @@ export function WorkspaceShell({
 
     if (!hasAnyLlmKey) {
       toast.error('Add an API key in the Key Vault before chatting.');
-      setIsVaultOpen(true);
+      setSettingsSection(SETTINGS_SECTIONS.KEYS);
       return;
     }
 
@@ -673,14 +736,13 @@ export function WorkspaceShell({
     toast.success('Conversation permanently deleted.');
   }
 
-  async function handleDeleteAccountClick() {
-    const confirmed = window.confirm(
-      'Permanently delete your account, all uploaded documents, vectors, chats, and saved API keys? This cannot be undone.'
-    );
-    if (!confirmed) return;
-    await onDeleteAccount();
-    toast.success('Account and all data permanently wiped.');
-  }
+  const latestAnswer = getLatestAnswerContext(chat.messages);
+  const isOverviewShown =
+    isOverviewOpen && panel.isDocked && !panel.isPanelOpen && !isLibraryOpen;
+  const overviewInset = isOverviewShown ? OVERVIEW_WIDTH + OVERVIEW_GAP : 0;
+  const chatTitle =
+    convs.conversations.find((c) => c.id === activeConversationId)?.title ??
+    'New chat';
 
   const sidebarContent = (
     <WorkspaceSidebar
@@ -693,19 +755,21 @@ export function WorkspaceShell({
       onDeleteConversation={handleDeleteConversation}
       onNavigate={() => setIsMobileSidebarOpen(false)}
       allowance={isUsingDemoModelKey ? demoTokenQuota : null}
-      onOpenKeys={() => setIsVaultOpen(true)}
-      onOpenUsage={() => setIsUsageOpen(true)}
-      onOpenAppearance={() => setIsAppearanceOpen(true)}
+      onOpenKeys={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
+      onOpenUsage={() => setSettingsSection(SETTINGS_SECTIONS.USAGE)}
+      onOpenAppearance={() => setSettingsSection(SETTINGS_SECTIONS.APPEARANCE)}
       user={user}
       onOpenGuide={() => setIsManualWelcomeOpen(true)}
-      onOpenShortcuts={() => setIsShortcutsOpen(true)}
+      onOpenShortcuts={() => setSettingsSection(SETTINGS_SECTIONS.SHORTCUTS)}
       onLogout={() => void onLogout()}
-      onDeleteAccount={() => void handleDeleteAccountClick()}
+      onCollapse={handleToggleSidebar}
+      onOpenSearch={() => setIsPaletteOpen(true)}
+      documentCount={docs.isLoading ? null : docs.documents.length}
     />
   );
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+    <div data-workspace className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {/* Phones and tablets: the sidebar lives in a sheet */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 px-2 lg:hidden">
         <Button
@@ -725,7 +789,13 @@ export function WorkspaceShell({
 
       {/* Main Split Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="hidden min-h-0 w-72 shrink-0 lg:block">
+        <div
+          id="workspace-sidebar"
+          className={cn(
+            'hidden min-h-0 w-[268px] shrink-0',
+            isSidebarOpen && 'lg:block'
+          )}
+        >
           {sidebarContent}
         </div>
 
@@ -751,7 +821,7 @@ export function WorkspaceShell({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setIsVaultOpen(true)}
+                onClick={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
                 className="h-11 shrink-0 text-xs sm:h-7"
               >
                 Add API key
@@ -765,6 +835,7 @@ export function WorkspaceShell({
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <ChatToolbar
+              title={chatTitle}
               isPanelDocked={panel.isDocked}
               isPanelOpen={panel.isPanelOpen}
               onTogglePanel={panel.toggle}
@@ -773,10 +844,17 @@ export function WorkspaceShell({
               selectedDocumentIds={selectedDocIds}
               onToggleDocument={handleToggleSelectDocument}
               onClearDocuments={() => setSelectedDocIds([])}
+              isSidebarOpen={isSidebarOpen}
+              onToggleSidebar={handleToggleSidebar}
+              isOverviewOpen={isOverviewShown}
+              onToggleOverview={handleToggleOverview}
             />
             <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="relative flex min-h-0 flex-1 flex-col">
               <ScrollArea className="min-h-0 flex-1">
-                <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
+                {/* The page scrolls at full width; only its text makes room for the Overview. */}
+                <div style={{ paddingRight: overviewInset }}>
+                <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6">
                   <ChatThread
                     messages={chat.messages}
                     isStreaming={isStreaming}
@@ -788,11 +866,13 @@ export function WorkspaceShell({
                       void openConversation(failedConversationId, 'replace')
                     }
                     onNewChat={handleNewConversation}
+                    userName={user.name}
                     documents={docs.documents}
                     readyDocuments={readyDocuments}
                     selectedDocumentIds={selectedDocIds}
                     onToggleDocument={handleToggleSelectDocument}
                     onAsk={(q) => handleSendPrompt(q)}
+                    isFreeKeyReady={isUsingDemoModelKey && !isDemoTokenExhausted}
                     onSelectCitation={handleSelectCitation}
                     onRegenerate={(i) => void handleRegenerateMessage(i)}
                     onRestoreCheckpoint={(targetId, uiId) =>
@@ -801,12 +881,14 @@ export function WorkspaceShell({
                     endRef={bottomRef}
                   />
                 </div>
+                </div>
               </ScrollArea>
               {isAwayFromEnd && chat.messages.length > 0 && (
                 <button
                   type="button"
                   onClick={scrollToEnd}
-                  className="animate-groundly-fade absolute bottom-3 left-1/2 z-10 inline-flex h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-background/95 px-4 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-8 sm:px-3"
+                  style={{ left: `calc((100% - ${overviewInset}px) / 2)` }}
+                  className="animate-groundly-fade absolute bottom-3 z-10 inline-flex h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-background/95 px-4 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-8 sm:px-3"
                 >
                   <ArrowDown aria-hidden="true" className="size-3.5" />
                   {isStreaming ? 'Follow the answer' : 'Latest'}
@@ -814,14 +896,14 @@ export function WorkspaceShell({
               )}
             </div>
 
-            <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
-              <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
+            <div className="shrink-0" style={{ paddingRight: overviewInset }}>
+              <div className="mx-auto max-w-[calc(48rem+2rem)] space-y-2 px-3 pt-1 pb-3 sm:px-4">
                 <ComposerNotices
                   isFreeLimitReached={isDemoTokenExhausted}
                   failedTurn={isStreaming ? null : lastFailedPrompt}
                   isOnSharedKey={isUsingDemoModelKey}
                   canRetry={getRetryPrompt() !== ''}
-                  onAddKey={() => setIsVaultOpen(true)}
+                  onAddKey={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
                   onRetry={handleRetryFailedPrompt}
                   onDismiss={() => setLastFailedPrompt(null)}
                 />
@@ -838,7 +920,7 @@ export function WorkspaceShell({
                     onReasoningChange={setReasoningEffort}
                     isProviderReady={vault.isProviderReady}
                     isModelLocked={vault.isModelLocked}
-                    onOpenVault={() => setIsVaultOpen(true)}
+                    onOpenVault={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
                     scopedDocumentTitles={scopedDocumentTitles}
                     onRemoveScopedDoc={handleToggleSelectDocument}
                     mentionOptions={mentionOptions}
@@ -855,7 +937,27 @@ export function WorkspaceShell({
                     freeAllowance={isUsingDemoModelKey ? demoTokenQuota : null}
                   />
                 </div>
+                <p className="mt-2 text-center text-[12.5px] text-faint">
+                  Answers use only your documents. Check the source on anything that matters.
+                </p>
               </div>
+            </div>
+            {isOverviewShown && (
+              <OverviewCard
+                width={OVERVIEW_WIDTH}
+                overview={overview}
+                documents={docs.documents}
+                selectedDocumentIds={selectedDocIds}
+                latest={latestAnswer}
+                chatCostUsd={chatCostUsd}
+                onShowSources={panel.toggle}
+                onSelectCitation={handleSelectCitation}
+                onOpenDocument={handleOpenDocument}
+                onOpenLibrary={() => router.push(LIBRARY_PATH)}
+                onOpenUsage={() => setSettingsSection(SETTINGS_SECTIONS.USAGE)}
+                onOpenShortcuts={() => setSettingsSection(SETTINGS_SECTIONS.SHORTCUTS)}
+              />
+            )}
             </div>
           </div>
 
@@ -869,6 +971,9 @@ export function WorkspaceShell({
                 handleSourceRemoved(id);
               }}
               onVersionDeleted={handleSourceRemoved}
+              selectedDocumentIds={selectedDocIds}
+              onToggleDocument={handleToggleSelectDocument}
+              onAskSelected={handleAskSelectedDocuments}
             />
           )}
         </main>
@@ -879,7 +984,7 @@ export function WorkspaceShell({
             target={panel.target}
             sources={panel.sources}
             sourceIndex={panel.sourceIndex}
-            latest={getLatestAnswerContext(chat.messages)}
+            latest={latestAnswer}
             onOpenCitation={panel.openCitation}
             onOpenSource={panel.openSource}
             onOpenWholeDocument={panel.openWholeDocument}
@@ -903,46 +1008,55 @@ export function WorkspaceShell({
         documents={docs.documents}
         onNewChat={handleNewConversation}
         onOpenLibrary={() => router.push(LIBRARY_PATH)}
-        onOpenKeys={() => setIsVaultOpen(true)}
-        onOpenUsage={() => setIsUsageOpen(true)}
-        onOpenAppearance={() => setIsAppearanceOpen(true)}
+        onOpenKeys={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
+        onOpenUsage={() => setSettingsSection(SETTINGS_SECTIONS.USAGE)}
+        onOpenAppearance={() => setSettingsSection(SETTINGS_SECTIONS.APPEARANCE)}
         onSelectConversation={handleSelectConversation}
         onOpenDocument={handleOpenDocument}
       />
 
-      {isUsageOpen && (
-        <UsageDialog
-          isOpen
-          onOpenChange={setIsUsageOpen}
-          allowance={isUsingDemoModelKey ? demoTokenQuota : null}
-        />
-      )}
-      {isAppearanceOpen && (
-        <AppearanceDialog isOpen onOpenChange={setIsAppearanceOpen} />
-      )}
-
-      <KeyboardShortcutsDialog
-        isOpen={isShortcutsOpen}
-        onOpenChange={setIsShortcutsOpen}
-      />
-
-      <KeyVaultDialog
-        isOpen={isVaultOpen}
-        onOpenChange={setIsVaultOpen}
-        keys={vault.keys}
-        demoTokenQuota={vault.demoTokenQuota}
-        demoLlamaParseQuota={vault.demoLlamaParseQuota}
-        sessionKeyFlags={vault.sessionKeyFlags}
-        onSaveEncrypted={(inputData) =>
-          vault.saveKeyMutation.mutateAsync(inputData)
-        }
-        onSaveSessionOnly={vault.saveSessionKey}
-        onDeleteKey={(provider) => vault.deleteKeyMutation.mutateAsync(provider)}
-        onDeleteSessionKey={vault.removeSessionKey}
-        onTestKey={(params) => vault.testKeyMutation.mutateAsync(params)}
-        isBusy={
-          vault.saveKeyMutation.isPending || vault.deleteKeyMutation.isPending
-        }
+      <SettingsDialog
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+        panels={{
+          [SETTINGS_SECTIONS.KEYS]: (
+            <KeyVaultPanel
+              keys={vault.keys}
+              sessionKeyFlags={vault.sessionKeyFlags}
+              onSaveEncrypted={(inputData) =>
+                vault.saveKeyMutation.mutateAsync(inputData)
+              }
+              onSaveSessionOnly={vault.saveSessionKey}
+              onDeleteKey={(provider) =>
+                vault.deleteKeyMutation.mutateAsync(provider)
+              }
+              onDeleteSessionKey={vault.removeSessionKey}
+              onTestKey={(params) => vault.testKeyMutation.mutateAsync(params)}
+              isBusy={
+                vault.saveKeyMutation.isPending ||
+                vault.deleteKeyMutation.isPending
+              }
+            />
+          ),
+          [SETTINGS_SECTIONS.USAGE]: (
+            <UsagePanel
+              allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+              readingAllowance={isUsingDemoReadingKey ? vault.demoLlamaParseQuota : null}
+            />
+          ),
+          [SETTINGS_SECTIONS.APPEARANCE]: <AppearancePanel />,
+          [SETTINGS_SECTIONS.SHORTCUTS]: <KeyboardShortcutsPanel />,
+          [SETTINGS_SECTIONS.ACCOUNT]: (
+            <AccountPanel
+              email={user.email}
+              onLogout={() => void onLogout()}
+              onDeleteAccount={async () => {
+                await onDeleteAccount();
+                toast.success('Account and all data permanently wiped.');
+              }}
+            />
+          ),
+        }}
       />
 
       <DocumentViewer

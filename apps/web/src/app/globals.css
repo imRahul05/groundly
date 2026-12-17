@@ -7,10 +7,17 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
-  --font-heading: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
-  --font-prose: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  /* Pointed at --ui-* so the signed-in workspace can switch fonts (see below). */
+  --font-sans: var(--ui-sans);
+  --font-mono: var(--ui-mono);
+  --font-heading: var(--ui-heading);
+  --font-prose: var(--ui-prose);
+  --font-jb: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  --color-rail: var(--rail);
+  --color-sunk: var(--sunk);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line2: var(--line2);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -47,6 +54,7 @@
   --color-stage-route: var(--stage-route);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
+  --color-bad-soft: var(--bad-soft);
   --color-cite: var(--cite);
   --color-cite-edge: var(--cite-edge);
   --color-cite-label: var(--cite-label);
@@ -61,6 +69,17 @@
 }
 
 :root {
+  /* Sign-in, privacy and terms keep these. */
+  --ui-sans: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  --ui-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  --ui-heading: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  --ui-prose: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --rail: var(--sidebar);
+  --bad-soft: oklch(0.97 0.02 25);
+  --sunk: var(--muted);
+  --faint: var(--muted-foreground);
+  --line: var(--border);
+  --line2: var(--input);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -153,6 +172,72 @@
   --cite-edge: oklch(0.55 0.09 80);
   --cite-label: oklch(0.85 0.07 85);
   --panel: oklch(0.18 0 0);
+}
+
+/*
+ * The signed-in workspace: Geist for text, Geist Mono for numbers and small
+ * labels, and the owner's neutral surfaces. `data-workspace` sits on the shell
+ * root; :has() lets dialogs, menus and toasts in <body> follow.
+ */
+html:has([data-workspace]) {
+  --ui-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ui-heading: var(--ui-sans);
+  --ui-prose: var(--ui-sans);
+  --ui-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --background: #ffffff;
+  --rail: #f6f6f4;
+  --card: #ffffff;
+  --sunk: #f2f2ef;
+  --foreground: #17181a;
+  --muted-foreground: #5b5f66;
+  /* Darker than the design's #8a8e94 so small text reaches 4.5:1. */
+  --faint: #696d73;
+  --line: #e5e5e1;
+  --line2: #d6d6d1;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #17181a;
+  --primary-foreground: #ffffff;
+  --secondary: var(--sunk);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--sunk);
+  --accent: var(--sunk);
+  --accent-foreground: var(--foreground);
+  --border: var(--line);
+  --input: var(--line2);
+  --ring: #8a8e94;
+  --destructive: #b3261e;
+  --sidebar: var(--rail);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-border: var(--line);
+  --sidebar-accent: var(--sunk);
+  --sidebar-accent-foreground: var(--foreground);
+  --warn: #8f5400;
+  --warn-soft: #fcf1de;
+  --bad-soft: #fdeceb;
+  --panel: var(--rail);
+  font-family: var(--ui-sans);
+}
+
+html.dark:has([data-workspace]) {
+  --background: #0e0f10;
+  --rail: #141517;
+  --card: #18191b;
+  --sunk: #1d1f21;
+  --foreground: #ededeb;
+  --muted-foreground: #a3a7ad;
+  --faint: #868a90;
+  --line: #26282b;
+  --line2: #33363a;
+  --primary: #ededeb;
+  --primary-foreground: #121314;
+  --ring: #7c8086;
+  --destructive: #ff8a7f;
+  --warn: #f2b552;
+  --warn-soft: #2a2010;
+  --bad-soft: #2c1513;
 }
 
 @layer base {

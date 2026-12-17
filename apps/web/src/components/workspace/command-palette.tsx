@@ -6,7 +6,7 @@ import {
   BarChart3,
   KeyRound,
   MoonStar,
-  Library,
+  Book,
   MessageSquare,
   Plus,
   Search,
@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { UPLOAD_ACCEPT, useDocumentUpload } from '@/hooks/use-document-upload';
+import { getChatGroupLabel } from '@/lib/chat-groups';
 import { filterByQuery } from '@/lib/mention';
 import { cn } from '@/lib/utils';
 
@@ -83,7 +84,7 @@ export function CommandPalette({
 
   const actions: PaletteItem[] = [
     { id: 'new-chat', group: 'Actions', label: 'New chat', icon: Plus, run: onNewChat },
-    { id: 'library', group: 'Actions', label: 'Library', icon: Library, run: onOpenLibrary },
+    { id: 'library', group: 'Actions', label: 'Open library', icon: Book, run: onOpenLibrary },
     {
       id: 'upload',
       group: 'Actions',
@@ -103,12 +104,14 @@ export function CommandPalette({
       query
     ),
     ...filterByQuery(conversations, query)
-      .slice(0, MAX_PER_GROUP)
+      // With a search typed, every matching chat is listed.
+      .slice(0, query.trim() ? undefined : MAX_PER_GROUP)
       .map(
         (c): PaletteItem => ({
           id: `chat-${c.id}`,
           group: 'Chats',
           label: c.title,
+          hint: getChatGroupLabel(c.updatedAt, new Date()),
           icon: MessageSquare,
           run: () => onSelectConversation(c.id),
         })
@@ -174,13 +177,13 @@ export function CommandPalette({
       <Dialog open={isOpen} onOpenChange={(open) => (open ? onOpenChange(true) : close())}>
         <DialogContent
           showCloseButton={false}
-          className="top-[12%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg"
+          className="top-[12vh] w-[min(620px,calc(100vw-24px))] max-w-none translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-none"
         >
           <DialogTitle className="sr-only">Command palette</DialogTitle>
           <DialogDescription className="sr-only">
             Search chats and documents, or choose an action.
           </DialogDescription>
-          <div className="flex items-center gap-2.5 border-b border-border/70 px-4">
+          <div className="flex items-center gap-2.5 border-b border-line px-4">
             <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <input
               autoFocus
@@ -196,15 +199,16 @@ export function CommandPalette({
                 setActiveIndex(0);
               }}
               onKeyDown={handleKeyDown}
-              placeholder="Search chats, documents, actions"
-              className="h-12 min-w-0 flex-1 bg-transparent font-prose text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+              placeholder="Search chats, documents and actions"
+              className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint"
             />
+            <kbd className="rounded-md border border-line2 px-1.5 py-0.5 font-mono text-[11px] text-faint max-sm:hidden">Esc</kbd>
           </div>
           <ul
             id="palette-list"
             role="listbox"
             aria-label="Results"
-            className="max-h-[min(24rem,60dvh)] overflow-y-auto p-1.5"
+            className="max-h-[min(360px,60dvh)] overflow-y-auto p-1.5"
           >
             {items.length === 0 && (
               <li role="presentation" className="px-3 py-8 text-center font-prose text-sm text-muted-foreground">
@@ -217,7 +221,7 @@ export function CommandPalette({
               return (
                 <li key={item.id} role="presentation">
                   {showHeading && (
-                    <p className="px-2.5 pt-2 pb-1 font-prose text-[11px] font-medium text-muted-foreground">
+                    <p className="px-2.5 pt-2 pb-1 text-[12.5px] text-faint">
                       {item.group}
                     </p>
                   )}
@@ -228,16 +232,16 @@ export function CommandPalette({
                     onMouseMove={() => setActiveIndex(index)}
                     onClick={() => choose(item)}
                     className={cn(
-                      'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 sm:min-h-9',
-                      index === active && 'bg-muted'
+                      'flex min-h-11 cursor-pointer items-center gap-3 rounded-[9px] px-2.5 py-1.5 sm:h-[42px]',
+                      index === active && 'bg-sunk'
                     )}
                   >
-                    <item.icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-prose text-[13px]">
+                    <item.icon aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-[14.5px]">
                       {item.label}
                     </span>
                     {item.hint && (
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                      <span className="shrink-0 text-[12.5px] text-faint">
                         {item.hint}
                       </span>
                     )}
