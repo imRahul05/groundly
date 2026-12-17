@@ -24,8 +24,10 @@ import {
 import {
   buildActivity,
   type ActivityRow,
+  type ReadProgress,
   type ActivitySource,
   type ActivityTone,
+  readPercent,
 } from '@/lib/activity';
 import { formatDuration, type ReasoningStep } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -197,6 +199,7 @@ function Row({ row, isLast, children }: RowProps) {
             </span>
           )}
         </div>
+        {row.progress && <ReadProgressBar progress={row.progress} />}
         {row.detail && (
           <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground">
             {row.detail}
@@ -205,6 +208,21 @@ function Row({ row, isLast, children }: RowProps) {
         {children}
       </div>
     </li>
+  );
+}
+
+/** Thin determinate bar; the status line above carries the spoken message. */
+function ReadProgressBar({ progress }: { progress: ReadProgress }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="mt-1.5 h-1 w-full max-w-56 overflow-hidden rounded-full bg-foreground/10"
+    >
+      <div
+        className="h-full rounded-full bg-foreground/55 transition-[width] duration-500 ease-out motion-reduce:transition-none"
+        style={{ width: `${readPercent(progress)}%` }}
+      />
+    </div>
   );
 }
 
@@ -220,7 +238,6 @@ function SourceList({ sources, onSelectCitation }: SourceListProps) {
     return null;
   }
   const visible = isShowingAll ? sources : sources.slice(0, MAX_VISIBLE_SOURCES);
-  const hiddenCount = sources.length - visible.length;
 
   return (
     <ul className="mt-1 space-y-px">
@@ -238,14 +255,16 @@ function SourceList({ sources, onSelectCitation }: SourceListProps) {
           </button>
         </li>
       ))}
-      {hiddenCount > 0 && (
+      {sources.length > MAX_VISIBLE_SOURCES && (
+        // One element for both states, so keyboard focus stays on it.
         <li>
           <button
             type="button"
-            onClick={() => setIsShowingAll(true)}
-            className="rounded-md text-[12.5px] text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            aria-expanded={isShowingAll}
+            onClick={() => setIsShowingAll((showing) => !showing)}
+            className="rounded-md px-0.5 text-[12.5px] text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Show {hiddenCount} more
+            {isShowingAll ? 'Show fewer' : `Show all ${sources.length}`}
           </button>
         </li>
       )}
