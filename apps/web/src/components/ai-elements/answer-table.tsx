@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import type { Element, ElementContent } from 'hast';
 import { ChartColumn, Table2 } from 'lucide-react';
@@ -47,6 +47,54 @@ function readTable(table: Element): string[][] {
   );
 }
 
+/**
+ * Scrolls inside its own box so the page never overflows, and only when the
+ * columns would drop below their minimum width. A soft shade on the right edge
+ * shows there is more to scroll, and goes away at the end.
+ */
+function ScrollableTable({ children }: { children: ReactNode }) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [hasMoreRight, setHasMoreRight] = useState(false);
+
+  const measure = useCallback(() => {
+    const el = scrollerRef.current;
+    if (el) {
+      setHasMoreRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    }
+  }, []);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [measure]);
+
+  return (
+    <div className="relative">
+      <div
+        ref={scrollerRef}
+        role="region"
+        aria-label="Table, scroll sideways for more columns"
+        tabIndex={0}
+        onScroll={measure}
+        className="max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-border/70 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <table className="w-full border-collapse text-xs">{children}</table>
+      </div>
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-y-px right-px w-8 rounded-r-lg bg-linear-to-l from-foreground/15 to-transparent transition-opacity duration-150 motion-reduce:transition-none',
+          hasMoreRight ? 'opacity-100' : 'opacity-0'
+        )}
+      />
+    </div>
+  );
+}
+
 interface AnswerTableProps {
   node: Element | undefined;
   /** The answer is still being written, so the table may be incomplete. */
@@ -79,11 +127,7 @@ export function AnswerTable({
     };
   }, [node, isStreaming]);
 
-  const table = (
-    <div className="overflow-x-auto rounded-lg border border-border/70">
-      <table className="w-full border-collapse text-xs">{children}</table>
-    </div>
-  );
+  const table = <ScrollableTable>{children}</ScrollableTable>;
   if (!spec) {
     return <div className="my-4">{table}</div>;
   }
