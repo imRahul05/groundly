@@ -2,8 +2,6 @@ import { z } from 'zod';
 
 export const RECORD_STATUSES = ['found', 'not_stated', 'unclear'] as const;
 export type RecordStatus = (typeof RECORD_STATUSES)[number];
-export const PERIODS = ['month', 'quarter', 'year', 'one_time', 'other'] as const;
-export type Period = (typeof PERIODS)[number];
 
 /** What the worker model returns for one document. */
 export const workerOutputSchema = z.object({
@@ -16,12 +14,16 @@ export const workerOutputSchema = z.object({
       passageId: z.number().int().describe('Id of the passage the quote is from; 0 if none.'),
       conditions: z.string().describe('Conditions or exceptions that change the value; empty if none.'),
       effectiveDate: z.string().describe('Date from which the value applies; empty if not stated.'),
-      hasNumber: z.boolean().describe('True only if the value is one clean number with a currency or unit.'),
-      amount: z.number().describe('That number; 0 if hasNumber is false.'),
-      currency: z.string().describe('Currency or unit of the number; empty if none.'),
-      period: z.enum(PERIODS).describe('How often the amount recurs.'),
+      calculation: z
+        .string()
+        .describe(
+          'Only when the value is a number: plain arithmetic in the requested unit using numbers written in the document, e.g. "1200 * 8 * 12" for a per-seat price times seats times months. Digits only, no words or units. Empty otherwise.'
+        ),
+      isoDate: z.string().describe('When the value is a date: that date as YYYY-MM-DD; else empty.'),
     })
   ),
+  ownTitle: z.string().describe("The document's own title, as printed in it; empty if none."),
+  parties: z.array(z.string()).describe('The parties named in the document; empty if none.'),
   isAmendment: z
     .boolean()
     .describe('This document is an amendment, addendum or side letter to another document.'),
@@ -45,7 +47,10 @@ export interface FieldRecord {
   chunkId: string;
   conditions: string;
   effectiveDate: string;
-  numeric: { amount: number; currency: string; period: Period } | null;
+  /** A number worked out in code from an expression checked against the document. */
+  computed: number | null;
+  /** ISO date when the value is a date; empty otherwise. */
+  isoDate: string;
   /** Why a record is "unclear" when code, not the document, caused it. */
   note: string;
 }
@@ -60,7 +65,11 @@ export interface Amendment {
 /** One document's records. Small by design: ids, quotes and numbers only. */
 export interface DocumentResult {
   documentId: string;
+  /** File name or stored title. */
   title: string;
+  /** The title printed in the document; empty if unknown. */
+  ownTitle: string;
+  parties: string[];
   records: FieldRecord[];
   isAmendment: boolean;
   amends: Amendment[];

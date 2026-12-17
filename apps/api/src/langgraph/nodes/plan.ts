@@ -47,7 +47,8 @@ export function planNode(deps: PlanDeps, callHelper: HelperCaller) {
     const facts = cleanSearches(plan?.requiredFacts ?? [], [], MAX_REQUIRED_FACTS);
     const fields = (plan?.fields ?? [])
       .filter((f) => f.name.trim() !== '')
-      .slice(0, MAX_FIELDS);
+      .slice(0, MAX_FIELDS)
+      .map((f) => ({ ...f, alsoCalled: f.alsoCalled.map((a) => a.trim()).filter(Boolean).slice(0, 6) }));
     return {
       question,
       searches,

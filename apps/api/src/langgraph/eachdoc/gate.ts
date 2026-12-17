@@ -1,5 +1,6 @@
 import type { FieldSpec } from '../schemas.js';
 import type { DocumentInfo } from '../ports.js';
+import { bestMatch } from './names.js';
 import type { DocumentResult, FieldRecord } from './schemas.js';
 
 export interface DocumentGroup {
@@ -15,16 +16,6 @@ export interface GateResult {
   unlinked: string[];
   /** Fields that had to be filled in by code because no record came back. */
   filledByGate: number;
-}
-
-function normaliseTitle(title: string): string {
-  return title.toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
-function mentions(target: string, title: string): boolean {
-  const a = normaliseTitle(target);
-  const b = normaliseTitle(title);
-  return a.length > 2 && b.length > 2 && (a.includes(b) || b.includes(a));
 }
 
 /**
@@ -56,13 +47,16 @@ export function gateResults(
         chunkId: '',
         conditions: '',
         effectiveDate: '',
-        numeric: null,
+        computed: null,
+        isoDate: '',
         note: 'no record came back for this document',
       };
     });
     return {
       documentId: doc.documentId,
       title: doc.title,
+      ownTitle: found?.ownTitle ?? '',
+      parties: found?.parties ?? [],
       isAmendment: found?.isAmendment ?? false,
       amends: found?.amends ?? [],
       attempts: found?.attempts ?? 0,
@@ -71,10 +65,12 @@ export function gateResults(
     };
   });
 
+  const contracts = complete.filter((c) => !c.isAmendment);
   const baseFor = (doc: DocumentResult): DocumentResult | null => {
     for (const change of doc.amends) {
-      const target = complete.find(
-        (c) => c.documentId !== doc.documentId && mentions(change.targetDocument, c.title)
+      const target = bestMatch(
+        change.targetDocument,
+        contracts.filter((c) => c.documentId !== doc.documentId)
       );
       if (target) {
         return target;

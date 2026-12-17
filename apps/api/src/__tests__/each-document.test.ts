@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { runRagGraph } from '../langgraph/graph.js';
 import { gateResults } from '../langgraph/eachdoc/gate.js';
-import { computeYearly, toYearly } from '../langgraph/eachdoc/compute.js';
+import { computeFields } from '../langgraph/eachdoc/compute.js';
+import { calculateFromDocument, evaluate, numbersIn } from '../langgraph/eachdoc/calc.js';
+import { bestMatch } from '../langgraph/eachdoc/names.js';
 import { normaliseForQuote, quoteAppearsIn } from '../langgraph/eachdoc/verify.js';
 import { MAX_CHAT_DOCUMENTS } from '../langgraph/config.js';
 import {
@@ -10,12 +12,13 @@ import {
   harness,
   memoryDocuments,
   notStatedRecord,
+  workerOutput,
   type FakeDocument,
 } from '../langgraph/testing/fakes.js';
 
 const FIELDS = [
-  { name: 'notice period', meaning: 'days of notice to end the contract', unit: 'days' },
-  { name: 'monthly fee', meaning: 'the recurring fee', unit: 'USD per month' },
+  { name: 'notice period', meaning: 'days of notice to end the contract', unit: 'days', alsoCalled: ['termination notice', 'cure period'] },
+  { name: 'monthly fee', meaning: 'the recurring fee', unit: 'USD per month', alsoCalled: [] },
 ];
 
 function eachDocumentPlan() {
@@ -43,11 +46,7 @@ function setup(docs: FakeDocument[]) {
   h.helper.scripts.worker = (prompt) => {
     const doc = docs.find((d) => d.title === titleOf(prompt));
     const text = doc?.passages[0]?.content ?? '';
-    return {
-      records: FIELDS.map((f) => foundRecord(f.name, text)),
-      isAmendment: false,
-      amends: [],
-    };
+    return workerOutput(FIELDS.map((f) => foundRecord(f.name, text)));
   };
   return { ...h, documents };
 }
@@ -90,7 +89,7 @@ describe('each-document questions', () => {
               foundRecord('notice period', 'Notice period is 60 days.'),
               foundRecord('monthly fee', 'The fee is a lovely $5 per month'),
             ],
-            isAmendment: false,
+            isAmendment: false, ownTitle: '', parties: [],
             amends: [],
           };
         }
@@ -99,11 +98,11 @@ describe('each-document questions', () => {
         expect(prompt).not.toContain('1. notice period');
         return {
           records: [foundRecord('monthly fee', 'Monthly fee is $300.')],
-          isAmendment: false,
+          isAmendment: false, ownTitle: '', parties: [],
           amends: [],
         };
       }
-      return { records: FIELDS.map((f) => foundRecord(f.name, text)), isAmendment: false, amends: [] };
+      return { records: FIELDS.map((f) => foundRecord(f.name, text)), isAmendment: false, ownTitle: '', parties: [], amends: [] };
     };
 
     const result = await runRagGraph(t.deps);
@@ -119,7 +118,7 @@ describe('each-document questions', () => {
     const t = setup([A]);
     t.helper.scripts.worker = () => ({
       records: [foundRecord('notice period', 'made up words')],
-      isAmendment: false,
+      isAmendment: false, ownTitle: '', parties: [],
       amends: [],
     });
 
@@ -139,7 +138,7 @@ describe('each-document questions', () => {
         round === 1
           ? [foundRecord('notice period', 'Notice period is 30 days.')]
           : [notStatedRecord('monthly fee')],
-      isAmendment: false,
+      isAmendment: false, ownTitle: '', parties: [],
       amends: [],
     });
 
@@ -158,7 +157,7 @@ describe('each-document questions', () => {
       if (titleOf(prompt) === amendment.title) {
         return {
           records: [foundRecord('notice period', 'changed to 45 days'), notStatedRecord('monthly fee')],
-          isAmendment: true,
+          isAmendment: true, ownTitle: '', parties: [],
           amends: [{ targetDocument: 'Alpha Lease', clause: 'notice period', effect: '45 days', from: '1 March' }],
         };
       }
@@ -203,14 +202,13 @@ describe('each-document questions', () => {
     t.helper.scripts.worker = (prompt) => {
       const doc = [monthly, quarterly, yearly].find((d) => d.title === titleOf(prompt));
       const text = doc?.passages[0]?.content ?? '';
-      const period = doc === monthly ? 'month' : doc === quarterly ? 'quarter' : 'year';
-      const amount = doc === monthly ? 100 : doc === quarterly ? 300 : 1000;
+      const calculation = doc === monthly ? '100 * 12' : doc === quarterly ? '300 * 4' : '1,000';
       return {
         records: [
           notStatedRecord('notice period'),
-          foundRecord('monthly fee', text, { hasNumber: true, amount, currency: 'USD', period }),
+          foundRecord('monthly fee', text, { calculation }),
         ],
-        isAmendment: false,
+        isAmendment: false, ownTitle: '', parties: [],
         amends: [],
       };
     };
@@ -285,43 +283,6 @@ describe('each-document code checks', () => {
     expect(quoteAppearsIn('fee is $1000', 'The **fee is $1,000** per year')).toBe(true);
     expect(quoteAppearsIn('fee is $2000', 'The fee is $1,000')).toBe(false);
     expect(quoteAppearsIn('', 'anything')).toBe(false);
-  });
-
-  it('converts periods to a year and leaves out what cannot be summed', () => {
-    expect(toYearly(100, 'month')).toBe(1200);
-    expect(toYearly(50, 'quarter')).toBe(200);
-    expect(toYearly(7, 'one_time')).toBeNull();
-    const document = (title: string, amount: number, currency: string) => ({
-      base: {
-        documentId: title,
-        title,
-        isAmendment: false,
-        amends: [],
-        attempts: 1,
-        failed: false,
-        records: [
-          {
-            field: 'fee',
-            status: 'found' as const,
-            value: '',
-            quote: 'q',
-            chunkId: 'c',
-            conditions: '',
-            effectiveDate: '',
-            note: '',
-            numeric: { amount, currency, period: 'month' as const },
-          },
-        ],
-      },
-      amendments: [],
-    });
-    const out = computeYearly(
-      [{ name: 'fee', meaning: '', unit: '' }],
-      [document('A', 10, 'USD'), document('B', 20, 'USD'), document('C', 5, 'EUR')]
-    );
-    expect(out[0]?.total).toBe(360);
-    expect(out[0]?.ranking.map((l) => l.title)).toEqual(['B', 'A']);
-    expect(out[0]?.excluded[0]).toContain('C');
   });
 
   it('fills a missing record with "unclear" rather than leaving a gap', () => {

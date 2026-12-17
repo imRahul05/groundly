@@ -241,6 +241,7 @@ export interface JobFieldSpec {
   name: string;
   meaning: string;
   unit: string;
+  alsoCalled: string[];
 }
 
 export interface JobEstimate {

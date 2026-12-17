@@ -7,7 +7,7 @@ import type { DocumentInfo } from '../ports.js';
 import type { FieldSpec } from '../schemas.js';
 import { buildPromptTurns } from '../nodes/prompt.js';
 import type { State, Update } from '../state.js';
-import { computeYearly, formatComputations } from './compute.js';
+import { computeFields, formatComputations } from './compute.js';
 import { gateResults } from './gate.js';
 import { SYNTHESIS_INSTRUCTIONS, citedChunkIds, formatMatrix } from './matrix.js';
 import type { DocumentResult } from './schemas.js';
@@ -125,7 +125,7 @@ export async function synthesise(
   const citations = passages.map((p, i) => ({ ...p, index: i + 1 }));
   const citeOf = new Map(citations.map((c) => [c.chunkId, c.index]));
   const matrix = formatMatrix(gate.groups, gate.unlinked, citeOf);
-  const computed = formatComputations(computeYearly(input.fields, gate.groups));
+  const computed = formatComputations(computeFields(input.fields, gate.groups));
   const anyFound = input.results.some((r) => r.records.some((rec) => rec.status === 'found'));
   const confidence = anyFound ? CONFIDENCE_LEVELS.MEDIUM : CONFIDENCE_LEVELS.ABSTAINED;
   deps.onCitations(citations, confidence);

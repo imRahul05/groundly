@@ -10,6 +10,9 @@ export const fieldSpecSchema = z.object({
   unit: z
     .string()
     .describe('Unit or period to report, e.g. "USD per month"; empty if none.'),
+  alsoCalled: z
+    .array(z.string())
+    .describe('3 to 6 other names a document may use for this field.'),
 });
 export type FieldSpec = z.infer<typeof fieldSpecSchema>;
 

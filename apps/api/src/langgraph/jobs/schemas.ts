@@ -3,7 +3,9 @@ import { REASONING_EFFORTS, reasoningEffortSchema } from '@groundly/shared';
 import { fieldSpecSchema } from '../schemas.js';
 import { MAX_FIELDS } from '../config.js';
 
-const fieldsSchema = z.array(fieldSpecSchema).min(1).max(MAX_FIELDS);
+// Users may leave out the other names; the planner's output must not.
+const fieldsSchema = z
+  .array(fieldSpecSchema.extend({ alsoCalled: z.array(z.string()).default([]) })).min(1).max(MAX_FIELDS);
 
 export const createJobSchema = z.object({
   question: z.string().trim().min(1).max(2_000),

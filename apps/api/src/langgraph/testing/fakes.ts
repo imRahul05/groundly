@@ -262,10 +262,8 @@ export function foundRecord(
     passageId: 1,
     conditions: '',
     effectiveDate: '',
-    hasNumber: false,
-    amount: 0,
-    currency: '',
-    period: 'other' as const,
+    calculation: '',
+    isoDate: '',
     ...extra,
   };
 }
@@ -279,9 +277,26 @@ export function notStatedRecord(field: string) {
     passageId: 0,
     conditions: '',
     effectiveDate: '',
-    hasNumber: false,
-    amount: 0,
-    currency: '',
-    period: 'other' as const,
+    calculation: '',
+    isoDate: '',
+  };
+}
+
+/** A worker's whole answer for one document. */
+export function workerOutput(
+  records: object[],
+  extra: {
+    isAmendment?: boolean;
+    amends?: { targetDocument: string; clause: string; effect: string; from: string }[];
+    ownTitle?: string;
+    parties?: string[];
+  } = {}
+) {
+  return {
+    records,
+    isAmendment: extra.isAmendment ?? false,
+    amends: extra.amends ?? [],
+    ownTitle: extra.ownTitle ?? '',
+    parties: extra.parties ?? [],
   };
 }

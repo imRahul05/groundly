@@ -1,0 +1,225 @@
+import { describe, expect, it } from 'vitest';
+import { calculateFromDocument, evaluate, numbersIn } from '../langgraph/eachdoc/calc.js';
+import { computeFields, formatComputations } from '../langgraph/eachdoc/compute.js';
+import { gateResults } from '../langgraph/eachdoc/gate.js';
+import { displayName } from '../langgraph/eachdoc/names.js';
+import type { DocumentResult, FieldRecord } from '../langgraph/eachdoc/schemas.js';
+import { runRagGraph } from '../langgraph/graph.js';
+import {
+  fakeDocument,
+  foundRecord,
+  harness,
+  memoryDocuments,
+  notStatedRecord,
+  workerOutput,
+} from '../langgraph/testing/fakes.js';
+
+const LIMIT = { name: 'liability cap', meaning: 'the cap', unit: 'USD', alsoCalled: ['limit of liability'] };
+const FIELDS = [LIMIT];
+
+function record(over: Partial<FieldRecord>): FieldRecord {
+  return {
+    field: 'liability cap', status: 'found', value: 'v', quote: 'q', chunkId: 'c',
+    conditions: '', effectiveDate: '', computed: null, isoDate: '', note: '', ...over,
+  };
+}
+
+function result(title: string, records: FieldRecord[], over: Partial<DocumentResult> = {}): DocumentResult {
+  return {
+    documentId: title, title, ownTitle: '', parties: [], records, isAmendment: false,
+    amends: [], attempts: 1, failed: false, ...over,
+  };
+}
+
+describe('safe calculation', () => {
+  it('evaluates + - * / and brackets, and refuses anything else', () => {
+    expect(evaluate('1200 * 8 * 12')?.value).toBe(115200);
+    expect(evaluate('(5 + 3) * 2 - 6 / 3')?.value).toBe(14);
+    expect(evaluate('1,20,000 * 2')?.value).toBe(240000);
+    for (const bad of ['process.exit()', '2 ** 3', '1 / 0', 'abc', '', '(1 + 2', '1 +']) {
+      expect(evaluate(bad), bad).toBeNull();
+    }
+  });
+
+  it('finds numbers written as digits, lakh, crore and words', () => {
+    expect(numbersIn('Rs. 5,00,000 and 2.5 crore')).toEqual(expect.arrayContaining([500000, 25000000]));
+    expect(numbersIn('five lakh rupees')).toContain(500000);
+    expect(numbersIn('twenty five seats')).toContain(25);
+    expect(numbersIn('one hundred and twenty days')).toContain(120);
+  });
+
+  it('accepts numbers from the document or the allowed list, and rejects others', () => {
+    const text = 'Price per seat is 1,200. The licence covers eight seats.';
+    expect(calculateFromDocument('1200 * 8 * 12', text)).toEqual({ ok: true, value: 115200 });
+    expect(calculateFromDocument('500000 * 2', 'Cover is 5 lakh').ok).toBe(true);
+    const stray = calculateFromDocument('1200 * 9', text);
+    expect(stray.ok).toBe(false);
+    expect(stray.ok ? '' : stray.reason).toContain('9');
+  });
+});
+
+describe('ranking and totals in code', () => {
+  it('ranks and totals amounts that do not recur, and ranks dates', () => {
+    const groups = [
+      { base: result('A', [record({ computed: 500000 })]), amendments: [] },
+      { base: result('B', [record({ computed: 2500000 })]), amendments: [] },
+      { base: result('C', [record({ status: 'not_stated', value: '' })]), amendments: [] },
+      { base: result('D', [record({ value: 'unlimited' })]), amendments: [] },
+    ];
+    const [c] = computeFields(FIELDS, groups);
+    expect(c?.ranking.map((l) => l.name)).toEqual(['B', 'A']);
+    expect(c?.total).toBe(3000000);
+    expect(c?.excluded.join(' ')).toContain('C: not stated');
+    expect(c?.excluded.join(' ')).toContain('D: its value is not one number or date');
+
+    const dateGroups = ['2025-03-01', '2024-01-15'].map((isoDate, i) => ({
+      base: result(`T${i}`, [record({ isoDate })]),
+      amendments: [],
+    }));
+    const [d] = computeFields(FIELDS, dateGroups);
+    expect(d?.dates.map((x) => x.date)).toEqual(['2024-01-15', '2025-03-01']);
+  });
+
+  it('keeps the base value and shows the amended value and the total with it applied', () => {
+    const base = result('A', [record({ computed: 100 })]);
+    const amendment = result('A side', [record({ computed: 150, effectiveDate: '1 April 2025' })], { isAmendment: true });
+    const untouched = result('B side', [record({ status: 'not_stated', value: '' })], { isAmendment: true });
+    const other = result('B', [record({ computed: 50 })]);
+    const [c] = computeFields(FIELDS, [
+      { base, amendments: [amendment] },
+      { base: other, amendments: [untouched] },
+    ]);
+    expect(c?.total).toBe(150);
+    expect(c?.amended).toEqual([{ name: 'A', base: 100, amended: 150, from: '1 April 2025' }]);
+    expect(c?.amendedTotal).toBe(200);
+    const text = formatComputations(c ? [c] : []);
+    expect(text).toContain('A: 100 -> 150 (from 1 April 2025)');
+    expect(text).toContain('Total with amendments applied: 200');
+    expect(text).not.toContain('B: 50 ->');
+  });
+});
+
+describe('naming and linking', () => {
+  it('names a contract by its own title and parties, else its file name', () => {
+    expect(displayName(result('f1.pdf', [], { ownTitle: 'Master Services Agreement', parties: ['Acme Ltd', 'Zeta Corp'] })))
+      .toBe('Master Services Agreement (Acme Ltd and Zeta Corp)');
+    expect(displayName(result('f2.pdf', []))).toBe('f2.pdf');
+  });
+
+  const msa = (file: string, party: string) =>
+    result(file, [], { ownTitle: 'Master Services Agreement', parties: [party, 'Zeta Corp'] });
+
+  it('links by distinctive words in the parties when the file name says nothing', () => {
+    const docs = [msa('scan_001.pdf', 'Acme Ltd'), msa('scan_002.pdf', 'Borealis Ltd')];
+    const side = result('scan_003.pdf', [], {
+      isAmendment: true,
+      amends: [{ targetDocument: 'Master Services Agreement between Borealis Ltd and Zeta Corp', clause: 'fees', effect: 'x', from: '' }],
+    });
+    expect(bestMatchOf(docs, side)?.title).toBe('scan_002.pdf');
+  });
+
+  it('leaves an amendment unlinked when two contracts tie', () => {
+    const docs = [msa('scan_001.pdf', 'Acme Ltd'), msa('scan_002.pdf', 'Acme Ltd')];
+    const side = result('scan_003.pdf', [], {
+      isAmendment: true,
+      amends: [{ targetDocument: 'Master Services Agreement with Acme Ltd', clause: 'fees', effect: 'x', from: '' }],
+    });
+    expect(bestMatchOf(docs, side)).toBeNull();
+  });
+
+  function bestMatchOf(docs: DocumentResult[], side: DocumentResult): DocumentResult | null {
+    const gate = gateResults(
+      [...docs, side].map((d) => ({ documentId: d.documentId, title: d.title, tokenCount: 10 })),
+      [],
+      [...docs, side]
+    );
+    return gate.groups.find((g) => g.amendments.length > 0)?.base ?? null;
+  }
+});
+
+describe('worker second look and checked calculations (graph)', () => {
+  function setup(content: string) {
+    const doc = fakeDocument('Lease', content);
+    const documents = memoryDocuments([doc]);
+    const h = harness({ retrieve: () => [], overrides: { documents: documents.access } });
+    h.helper.scripts.plan = () => ({
+      question: 'q', searches: [], requiredFacts: [], scope: 'each_document', wantsEveryItem: false,
+      fields: FIELDS,
+    });
+    return { doc, h };
+  }
+
+  it('shows the other names, looks again only at not-stated fields, and accepts a verified find', async () => {
+    const { h } = setup('Either party may end this deal on prior written notice of 90 days.');
+    h.helper.scripts.worker = (_prompt, round) =>
+      round === 1
+        ? workerOutput([notStatedRecord('liability cap')])
+        : workerOutput([foundRecord('liability cap', 'prior written notice of 90 days')]);
+
+    const result = await runRagGraph(h.deps);
+
+    expect(h.helper.calls.worker).toBe(2);
+    expect(h.helper.prompts.worker?.[0]).toContain('limit of liability');
+    expect(h.helper.prompts.worker?.[0]).not.toContain('Second look');
+    expect(h.helper.prompts.worker?.[1]).toContain('Second look');
+    expect(h.helper.prompts.worker?.[1]).toContain('schedules, tables, definitions');
+    expect(result.workerRetries).toBe(1);
+    expect(h.answerer.requests[0]?.at(-1)?.text).toContain('prior written notice of 90 days');
+  });
+
+  it('keeps "not stated" when the second look only invents a quote, and never makes a third call', async () => {
+    const { h } = setup('This lease has a rent clause only.');
+    h.helper.scripts.worker = (_p, round) =>
+      round === 1
+        ? workerOutput([notStatedRecord('liability cap')])
+        : workerOutput([foundRecord('liability cap', 'liability is capped at ten million')]);
+
+    await runRagGraph(h.deps);
+
+    expect(h.helper.calls.worker).toBe(2);
+    const text = h.answerer.requests[0]?.at(-1)?.text ?? '';
+    expect(text).toContain('liability cap: not stated');
+    expect(text).not.toContain('could not be read');
+  });
+
+  it('does not look twice at an amendment', async () => {
+    const { h } = setup('This side letter changes the fees.');
+    h.helper.scripts.worker = () =>
+      workerOutput([notStatedRecord('liability cap')], { isAmendment: true });
+    await runRagGraph(h.deps);
+    expect(h.helper.calls.worker).toBe(1);
+  });
+
+  it('drops a number that is not in the document and says it was not computed', async () => {
+    const { h } = setup('Cover is 5 lakh per claim. Eight seats are licensed.');
+    h.helper.scripts.worker = () =>
+      workerOutput([foundRecord('liability cap', 'Cover is 5 lakh per claim', { calculation: '500000 * 9' })]);
+
+    await runRagGraph(h.deps);
+
+    const text = h.answerer.requests[0]?.at(-1)?.text ?? '';
+    expect(text).toContain('not computed: the number 9 is not in the document');
+    expect(text).toContain('Cover is 5 lakh per claim');
+    expect(text).not.toContain('computed exactly');
+  });
+
+  it('computes a lakh amount in code', async () => {
+    const { h } = setup('Cover is 5 lakh per claim.');
+    h.helper.scripts.worker = () =>
+      workerOutput([foundRecord('liability cap', 'Cover is 5 lakh per claim', { calculation: '5 * 100000' })]);
+    await runRagGraph(h.deps);
+    expect(h.answerer.requests[0]?.at(-1)?.text).toContain('Lease: 500000');
+  });
+
+  it('uses the document\'s own title and parties in the matrix', async () => {
+    const { h } = setup('Cover is 5 lakh per claim.');
+    h.helper.scripts.worker = () =>
+      workerOutput([foundRecord('liability cap', 'Cover is 5 lakh per claim')], {
+        ownTitle: 'Master Services Agreement', parties: ['Acme Ltd', 'Zeta Corp'],
+      });
+    await runRagGraph(h.deps);
+    const text = h.answerer.requests[0]?.at(-1)?.text ?? '';
+    expect(text).toContain('Contract: Master Services Agreement (Acme Ltd and Zeta Corp)');
+    expect(h.answerer.systems[0]).toContain('ONE short line');
+  });
+});

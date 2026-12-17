@@ -1,74 +1,113 @@
 import type { FieldSpec } from '../schemas.js';
 import type { DocumentGroup } from './gate.js';
-import type { Period } from './schemas.js';
+import { displayName } from './names.js';
+import type { DocumentResult, FieldRecord } from './schemas.js';
 
-const PER_YEAR: Partial<Record<Period, number>> = { month: 12, quarter: 4, year: 1 };
+export interface ValueLine {
+  name: string;
+  value: number;
+}
 
-export interface YearlyLine {
-  title: string;
-  yearly: number;
+export interface AmendedLine {
+  name: string;
+  base: number;
+  amended: number;
+  /** When the amended value applies; empty if the amendment does not say. */
+  from: string;
 }
 
 export interface FieldComputation {
   field: string;
-  currency: string;
-  /** Highest first. */
-  ranking: YearlyLine[];
+  unit: string;
+  /** Highest first. Base values; amendments are not applied here. */
+  ranking: ValueLine[];
   total: number;
+  /** Only contracts whose amendment gives its own value for this field. */
+  amended: AmendedLine[];
+  /** Highest first, with every amendment applied. */
+  amendedRanking: ValueLine[];
+  amendedTotal: number;
+  /** Earliest first, for date fields. */
+  dates: { name: string; date: string }[];
   /** Documents left out, with the reason. */
   excluded: string[];
 }
 
-export function toYearly(amount: number, period: Period): number | null {
-  const factor = PER_YEAR[period];
-  return factor === undefined ? null : Math.round(amount * factor * 100) / 100;
+const round = (n: number): number => Math.round(n * 100) / 100;
+const byValue = (a: ValueLine, b: ValueLine): number =>
+  b.value - a.value || a.name.localeCompare(b.name);
+
+function recordFor(doc: DocumentResult, field: string): FieldRecord | undefined {
+  return doc.records.find((r) => r.field === field);
+}
+
+function whyLeftOut(record: FieldRecord | undefined): string {
+  if (!record || record.status === 'unclear') {
+    return 'could not be read';
+  }
+  if (record.status === 'not_stated') {
+    return 'not stated';
+  }
+  return record.note || 'its value is not one number or date';
 }
 
 /**
- * Yearly values, a total and a ranking, worked out here and handed to the
- * model as given facts. A document is left out when it has an amendment, a
- * different currency, or an amount that does not recur monthly/quarterly/yearly.
+ * Ranks and totals every field whose documents share a unit (the field's
+ * requested unit), worked out here from checked calculations and handed to
+ * the model as given facts. An amendment that gives its own value is shown on
+ * a second line with the total with it applied; one that is silent on the
+ * field changes nothing.
  */
-export function computeYearly(
-  fields: FieldSpec[],
-  groups: DocumentGroup[]
-): FieldComputation[] {
+export function computeFields(fields: FieldSpec[], groups: DocumentGroup[]): FieldComputation[] {
   const out: FieldComputation[] = [];
   for (const spec of fields) {
-    const lines: (YearlyLine & { currency: string })[] = [];
+    const lines: ValueLine[] = [];
+    const amended: AmendedLine[] = [];
+    const applied: ValueLine[] = [];
+    const dates: { name: string; date: string }[] = [];
     const excluded: string[] = [];
     for (const group of groups) {
-      const record = group.base.records.find((r) => r.field === spec.name);
-      if (!record || record.status !== 'found' || !record.numeric) {
-        continue;
+      const name = displayName(group.base);
+      const record = recordFor(group.base, spec.name);
+      if (record?.status === 'found' && record.computed !== null) {
+        lines.push({ name, value: record.computed });
+        let value = record.computed;
+        const changes = group.amendments
+          .map((a) => ({ a, r: recordFor(a, spec.name) }))
+          .filter((x) => x.r?.status === 'found');
+        const last = changes[changes.length - 1];
+        if (last?.r) {
+          if (last.r.computed !== null) {
+            value = last.r.computed;
+            amended.push({
+              name,
+              base: record.computed,
+              amended: value,
+              from: last.r.effectiveDate || last.a.amends[0]?.from || '',
+            });
+          } else {
+            excluded.push(`${name}: its amendment changes this, but not to a number`);
+          }
+        }
+        applied.push({ name, value });
+      } else if (record?.status === 'found' && record.isoDate) {
+        dates.push({ name, date: record.isoDate });
+      } else {
+        excluded.push(`${name}: ${whyLeftOut(record)}`);
       }
-      if (group.amendments.length > 0) {
-        excluded.push(`${group.base.title} (amended: see its amendment)`);
-        continue;
-      }
-      const yearly = toYearly(record.numeric.amount, record.numeric.period);
-      if (yearly === null) {
-        excluded.push(`${group.base.title} (not a recurring amount)`);
-        continue;
-      }
-      lines.push({ title: group.base.title, yearly, currency: record.numeric.currency });
     }
-    if (lines.length === 0) {
+    if (lines.length === 0 && dates.length === 0) {
       continue;
     }
-    const currency = lines[0]?.currency ?? '';
-    const sameCurrency = lines.filter((l) => l.currency === currency);
-    for (const l of lines.filter((x) => x.currency !== currency)) {
-      excluded.push(`${l.title} (${l.currency || 'no currency'}, not ${currency || 'no currency'})`);
-    }
-    const ranking = sameCurrency
-      .map(({ title, yearly }) => ({ title, yearly }))
-      .sort((a, b) => b.yearly - a.yearly || a.title.localeCompare(b.title));
     out.push({
       field: spec.name,
-      currency,
-      ranking,
-      total: Math.round(ranking.reduce((sum, l) => sum + l.yearly, 0) * 100) / 100,
+      unit: spec.unit,
+      ranking: [...lines].sort(byValue),
+      total: round(lines.reduce((sum, l) => sum + l.value, 0)),
+      amended,
+      amendedRanking: [...applied].sort(byValue),
+      amendedTotal: round(applied.reduce((sum, l) => sum + l.value, 0)),
+      dates: [...dates].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
       excluded,
     });
   }
@@ -76,17 +115,32 @@ export function computeYearly(
 }
 
 export function formatComputations(items: FieldComputation[]): string {
-  if (items.length === 0) {
-    return '';
-  }
   return items
-    .map((c) =>
-      [
-        `${c.field} per year${c.currency ? ` (${c.currency})` : ''}, computed exactly:`,
-        ...c.ranking.map((l, i) => `  ${i + 1}. ${l.title}: ${l.yearly}`),
-        `  Total of these ${c.ranking.length}: ${c.total}`,
-        ...(c.excluded.length > 0 ? [`  Left out of the total: ${c.excluded.join('; ')}`] : []),
-      ].join('\n')
-    )
+    .map((c) => {
+      const lines = [`${c.field}${c.unit ? ` (${c.unit})` : ''}, computed exactly:`];
+      if (c.ranking.length > 0) {
+        lines.push(
+          ...c.ranking.map((l, i) => `  ${i + 1}. ${l.name}: ${l.value}`),
+          `  Total of these ${c.ranking.length}: ${c.total}`
+        );
+      }
+      if (c.amended.length > 0) {
+        lines.push(
+          '  With amendments applied:',
+          ...c.amended.map(
+            (a) => `    ${a.name}: ${a.base} -> ${a.amended}${a.from ? ` (from ${a.from})` : ''}`
+          ),
+          ...c.amendedRanking.map((l, i) => `    ${i + 1}. ${l.name}: ${l.value}`),
+          `    Total with amendments applied: ${c.amendedTotal}`
+        );
+      }
+      if (c.dates.length > 0) {
+        lines.push('  Dates, earliest first:', ...c.dates.map((d) => `    ${d.name}: ${d.date}`));
+      }
+      if (c.excluded.length > 0) {
+        lines.push(`  Left out: ${c.excluded.join('; ')}`);
+      }
+      return lines.join('\n');
+    })
     .join('\n');
 }

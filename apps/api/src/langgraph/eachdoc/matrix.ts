@@ -1,11 +1,14 @@
 import type { DocumentGroup } from './gate.js';
+import { displayName } from './names.js';
 import type { DocumentResult, FieldRecord } from './schemas.js';
 
 export const SYNTHESIS_INSTRUCTIONS = `This question covers several documents. After the passages you get a matrix with one block per contract (its amendments are inside its block), and sometimes numbers already computed in code.
-- Account for EVERY contract in the matrix: answer for it, or say in one line why it does not matter for the question.
+- Name each contract exactly as the matrix does (its title and parties), never by file name.
+- Account for EVERY contract: answer for it, or cover those that do not matter for the question together in ONE short line that says why, not one line each.
+- If the question asks for a table, put every requested row in the table and do not repeat the same rows in a list.
 - "not stated" means the document does not say; "could not be read" means the text was unclear or could not be read. Never mix them up, and never fill either with a guess.
-- A linked amendment changes its own contract; it is not an extra contract. Say which value applies and from when, or that it is unclear.
-- Numbers marked "computed exactly" are correct; use them as given and do not calculate them again.
+- A linked amendment changes its own contract; it is not an extra contract. Give the base value and the amended value with its date when both exist, or say it is unclear.
+- Numbers marked "computed exactly" are correct; use them as given and do not calculate them again. A value marked "not computed" is shown as written in the document only.
 - Cite with the [n] shown beside each quote.`;
 
 function describeRecord(record: FieldRecord, citeOf: Map<string, number>): string {
@@ -19,6 +22,7 @@ function describeRecord(record: FieldRecord, citeOf: Map<string, number>): strin
   return [
     `${record.field}: ${record.value}`,
     record.quote ? `quote "${record.quote}"${n ? ` [${n}]` : ''}` : '',
+    record.note ? `(${record.note})` : '',
     record.conditions ? `conditions: ${record.conditions}` : '',
     record.effectiveDate ? `effective: ${record.effectiveDate}` : '',
   ]
@@ -55,11 +59,11 @@ export function formatMatrix(
 ): string {
   const blocks = groups.map((group) => {
     const lines = [
-      `Contract: ${group.base.title}${group.amendments.length > 0 ? ` (with ${group.amendments.length} amendment${group.amendments.length === 1 ? '' : 's'})` : ''}`,
+      `Contract: ${displayName(group.base)}${group.amendments.length > 0 ? ` (with ${group.amendments.length} amendment${group.amendments.length === 1 ? '' : 's'})` : ''}`,
       ...describeDocument(group.base, citeOf),
     ];
     for (const amendment of group.amendments) {
-      lines.push(`  Amendment document: ${amendment.title}`);
+      lines.push(`  Amendment document: ${displayName(amendment)}`);
       for (const change of amendment.amends) {
         lines.push(
           `    amends ${change.targetDocument}: ${change.clause} -> ${change.effect}${change.from ? ` (from ${change.from})` : ''}`
