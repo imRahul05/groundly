@@ -13,8 +13,8 @@ function emptyTotals(): UsageTotals {
 }
 
 /** Postgres returns numeric and bigint sums as strings; absent means 0. */
-function toNumber(value: unknown): number {
-  const parsed = typeof value === 'number' ? value : Number(value);
+function toNumber(value: string | number): number {
+  const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
