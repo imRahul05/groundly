@@ -14,7 +14,7 @@ import { assessNode } from './nodes/assess.js';
 import { abstainNode, checkNode, generateNode } from './nodes/answer.js';
 import { planNode } from './nodes/plan.js';
 import { retrieveNode } from './nodes/retrieve.js';
-import { gateNode, listDocumentsNode, synthesiseNode, workerNode, WorkerInputState, type WorkerInput } from './eachdoc/nodes.js';
+import { gateNode, listDocumentsNode, secondLookNode, synthesiseNode, workerNode, WorkerInputState, type WorkerInput } from './eachdoc/nodes.js';
 import type { AnswerFinishReason } from './ports.js';
 
 export type { RagGraphDeps } from './context.js';
@@ -36,7 +36,8 @@ export interface RagGraphResult {
   searchCount: number;
   stillMissing: string[];
   documentCount: number;
-  workerRetries: number;
+  secondLooks: number;
+  secondLookFinds: number;
   retrievalMs: number;
 }
 
@@ -50,6 +51,7 @@ export interface RagGraphResult {
  */
 export function buildRagGraph(deps: RagGraphDeps) {
   const callHelper = createHelperCaller(deps);
+  const callLooker = createHelperCaller({ helper: deps.looker, ledger: deps.ledger, signal: deps.signal });
 
   /** Gives a node deps whose token callbacks write to LangGraph's custom stream. */
   const streaming =
@@ -97,13 +99,15 @@ export function buildRagGraph(deps: RagGraphDeps) {
     .addNode('check', checkNode(deps, callHelper), { timeout: NODE_TIMEOUT_MS })
     .addNode('list_documents', listDocumentsNode(deps), { timeout: NODE_TIMEOUT_MS })
     .addNode('worker', workerNode(deps, callHelper), { input: WorkerInputState, timeout: NODE_TIMEOUT_MS })
+    .addNode('second_look', secondLookNode(deps, callLooker), { timeout: NODE_TIMEOUT_MS })
     .addNode('gate', gateNode(deps))
     .addNode('synthesise', streaming(synthesiseNode), { timeout: NODE_TIMEOUT_MS })
     .addNode('abstain', abstainNode(deps))
     .addEdge(START, 'plan')
     .addConditionalEdges('plan', afterPlan, ['retrieve', 'list_documents'])
     .addConditionalEdges('list_documents', fanOut, ['worker', 'abstain', END])
-    .addEdge('worker', 'gate')
+    .addEdge('worker', 'second_look')
+    .addEdge('second_look', 'gate')
     .addEdge('gate', 'synthesise')
     .addEdge('synthesise', 'check')
     .addConditionalEdges('retrieve', afterRetrieve, ['assess', 'generate', 'abstain'])
@@ -155,7 +159,8 @@ export async function runRagGraph(deps: RagGraphDeps): Promise<RagGraphResult> {
     searchCount: final.searched.length,
     stillMissing: final.stillMissing,
     documentCount: final.documentCount,
-    workerRetries: final.workerRetries,
+    secondLooks: final.secondLooks,
+    secondLookFinds: final.secondLookFinds,
     retrievalMs: final.retrievalMs,
   };
 }

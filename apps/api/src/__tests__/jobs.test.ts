@@ -17,6 +17,7 @@ import {
   type JobView,
 } from '../langgraph/jobs/service.js';
 import {
+  ANSWER_ID,
   FakeAnswerer,
   FakeHelper,
   fakeDocument,
@@ -55,6 +56,11 @@ interface Rig {
 
 function rig(documents: FakeDocument[]): Rig {
   const helper = new FakeHelper();
+  const looker = new FakeHelper();
+  looker.modelId = ANSWER_ID;
+  looker.scripts.look = () => ({
+    records: FIELDS.map((f) => ({ ...notStatedRecord(f.name), status: 'unclear' as const })),
+  });
   const answerer = new FakeAnswerer();
   const pending: Promise<unknown>[] = [];
   const hang = new Set<string>();
@@ -71,7 +77,7 @@ function rig(documents: FakeDocument[]): Rig {
   const memory = memoryDocuments(documents);
   const runtime: JobRuntime = {
     checkpointer: getCheckpointer(),
-    resolveModels: async () => ({ helper, answerer, answerThinks: false, usesDemoKey: false }),
+    resolveModels: async () => ({ helper, looker, answerer, answerThinks: false, usesDemoKey: false }),
     documents: ({ signal }) => ({
       ...memory.access,
       loadWhole: async (id) => {

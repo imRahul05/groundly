@@ -578,7 +578,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
           addOverhead(totals.helperTokens, totals.helperCostUsd);
           // One line per answer; counts only, never question or document text.
           console.info(
-            `[langgraph] outcome=${turn.outcome} scope=${turn.scope} modelCalls=${totals.modelCalls} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} searches=${turn.searchCount} rounds=${turn.rounds} documents=${turn.documentCount} workers=${totals.workerCalls} workerRetries=${turn.workerRetries} answerTokens=${totals.answerTokens} helperTokens=${totals.helperTokens}`
+            `[langgraph] outcome=${turn.outcome} scope=${turn.scope} modelCalls=${totals.modelCalls} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} searches=${turn.searchCount} rounds=${turn.rounds} documents=${turn.documentCount} workers=${totals.workerCalls} secondLooks=${turn.secondLooks} secondLookFinds=${turn.secondLookFinds} answerTokens=${totals.answerTokens} helperTokens=${totals.helperTokens}`
           );
 
           if (turn.outcome === 'needs_job') {

@@ -1,7 +1,7 @@
 import { Annotation } from '@langchain/langgraph';
 import type { CitationItem } from '@groundly/shared';
 import type { JobEstimate } from '../../db/schema.js';
-import type { DocumentResult } from '../eachdoc/schemas.js';
+import { mergeResults, type DocumentResult } from '../eachdoc/schemas.js';
 import type { DocumentInfo } from '../ports.js';
 import type { FieldSpec } from '../schemas.js';
 
@@ -19,14 +19,9 @@ export const JobState = Annotation.Root({
   fields: last<FieldSpec[]>([]),
   documents: last<DocumentInfo[]>([]),
   estimate: last<JobEstimate | null>(null),
-  results: Annotation<DocumentResult[]>({
-    reducer: (previous, next) => [...previous, ...next],
-    default: () => [],
-  }),
-  workerRetries: Annotation<number>({
-    reducer: (previous, next) => previous + next,
-    default: () => 0,
-  }),
+  results: Annotation<DocumentResult[]>({ reducer: mergeResults, default: () => [] }),
+  secondLooks: Annotation<number>({ reducer: (a, b) => a + b, default: () => 0 }),
+  secondLookFinds: Annotation<number>({ reducer: (a, b) => a + b, default: () => 0 }),
   /** Conflicts and unclear items the user is asked about. */
   review: last<string[]>([]),
   cancelled: last(false),

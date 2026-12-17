@@ -9,8 +9,8 @@ export const workerOutputSchema = z.object({
     z.object({
       field: z.string().describe('The field name, copied.'),
       status: z.enum(RECORD_STATUSES),
-      value: z.string().describe('The value in words; empty if not stated.'),
       quote: z.string().describe('An exact copy of the words in the passage that state it; empty if not stated.'),
+      value: z.string().describe('The value in words; empty if not stated.'),
       passageId: z.number().int().describe('Id of the passage the quote is from; 0 if none.'),
       conditions: z.string().describe('Conditions or exceptions that change the value; empty if none.'),
       effectiveDate: z.string().describe('Date from which the value applies; empty if not stated.'),
@@ -42,6 +42,50 @@ export const workerOutputSchema = z.object({
   ),
 });
 export type WorkerOutput = z.infer<typeof workerOutputSchema>;
+
+/** The second look: a much smaller form, only what a found value needs. */
+export const lookOutputSchema = z.object({
+  records: z.array(
+    z.object({
+      field: z.string().describe('The field name, copied.'),
+      status: z.enum(RECORD_STATUSES),
+      quote: z.string().describe('An exact copy of the words that state or settle it; empty if not stated.'),
+      value: z.string().describe('The value in words, including zero, none or no; empty if not stated.'),
+      passageId: z.number().int().describe('Id of the passage the quote is from; 0 if none.'),
+      calculation: z.string().describe('Only for a number: plain arithmetic using numbers written in the document; else empty.'),
+      isoDate: z.string().describe('A date the document states, as YYYY-MM-DD; else empty.'),
+      dateFrom: z.string().describe('A START date as YYYY-MM-DD when only a start and a length are given; else empty.'),
+      addMonths: z.number().int().describe('That length in months; 0 if none.'),
+      addDays: z.number().int().describe('That length in days; 0 if none.'),
+    })
+  ),
+});
+export type LookOutput = z.infer<typeof lookOutputSchema>;
+
+/** What both forms share; conditions and dates are only in the first read. */
+export interface ReadRecord {
+  field: string;
+  status: RecordStatus;
+  quote: string;
+  value: string;
+  passageId: number;
+  calculation: string;
+  isoDate: string;
+  dateFrom: string;
+  addMonths: number;
+  addDays: number;
+  conditions?: string;
+  effectiveDate?: string;
+}
+
+/** Merges by document: a later result for a document replaces the earlier one. */
+export function mergeResults(previous: DocumentResult[], next: DocumentResult[]): DocumentResult[] {
+  const merged = new Map(previous.map((r) => [r.documentId, r]));
+  for (const result of next) {
+    merged.set(result.documentId, result);
+  }
+  return [...merged.values()];
+}
 
 export interface FieldRecord {
   field: string;

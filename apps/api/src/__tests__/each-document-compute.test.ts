@@ -4,7 +4,7 @@ import { computeFields, formatComputations } from '../langgraph/eachdoc/compute.
 import { gateResults } from '../langgraph/eachdoc/gate.js';
 import { endOfTerm, datesIn } from '../langgraph/eachdoc/dates.js';
 import { displayName, makeNamer } from '../langgraph/eachdoc/names.js';
-import type { DocumentResult, FieldRecord } from '../langgraph/eachdoc/schemas.js';
+import { lookOutputSchema, workerOutputSchema, type DocumentResult, type FieldRecord } from '../langgraph/eachdoc/schemas.js';
 import { runRagGraph } from '../langgraph/graph.js';
 import {
   fakeDocument,
@@ -150,37 +150,58 @@ describe('worker second look and checked calculations (graph)', () => {
     return { doc, h };
   }
 
-  it('shows the other names, looks again only at not-stated fields, and accepts a verified find', async () => {
+  it('shows the other names, and the chosen model looks again only at not-stated fields', async () => {
     const { h } = setup('Either party may end this deal on prior written notice of 90 days.');
-    h.helper.scripts.worker = (_prompt, round) =>
-      round === 1
-        ? workerOutput([notStatedRecord('liability cap')])
-        : workerOutput([foundRecord('liability cap', 'prior written notice of 90 days')]);
+    h.helper.scripts.worker = () => workerOutput([notStatedRecord('liability cap')]);
+    h.looker.scripts.look = () => ({ records: [foundRecord('liability cap', 'prior written notice of 90 days')] });
 
     const result = await runRagGraph(h.deps);
 
-    expect(h.helper.calls.worker).toBe(2);
+    expect(h.helper.calls.worker).toBe(1);
+    expect(h.looker.calls.look).toBe(1);
     expect(h.helper.prompts.worker?.[0]).toContain('limit of liability');
-    expect(h.helper.prompts.worker?.[0]).not.toContain('Second look');
-    expect(h.helper.prompts.worker?.[1]).toContain('Second look');
-    expect(h.helper.prompts.worker?.[1]).toContain('schedules, tables, definitions');
-    expect(result.workerRetries).toBe(1);
+    expect(h.looker.prompts.look?.[0]).toContain('limit of liability');
+    const system = h.looker.systems.look?.[0] ?? '';
+    expect(system).toContain('start date plus a length settles an end date');
+    expect(system).toContain('clause headings that name the subject in other words');
+    expect(system).toContain('Never infer from what is usual');
+    expect(result.secondLooks).toBe(1);
+    expect(result.secondLookFinds).toBe(1);
     expect(h.answerer.requests[0]?.at(-1)?.text).toContain('prior written notice of 90 days');
   });
 
-  it('keeps "not stated" when the second look only invents a quote, and never makes a third call', async () => {
+  it('books the second look at the answer model\'s price, not the helper\'s', async () => {
+    const { h } = setup('Either party may end this deal on prior written notice of 90 days.');
+    h.helper.scripts.worker = () => workerOutput([notStatedRecord('liability cap')]);
+    h.looker.scripts.look = () => ({ records: [notStatedRecord('liability cap')] });
+    await runRagGraph(h.deps);
+    const look = h.deps.ledger.calls.find((c) => c.role === 'look');
+    expect(look?.modelId).toBe(h.looker.modelId);
+    expect(look?.modelId).not.toBe(h.helper.modelId);
+    expect(h.deps.ledger.totals().lookCalls).toBe(1);
+  });
+
+  it('keeps "not stated" when the second look only invents a quote', async () => {
     const { h } = setup('This lease has a rent clause only.');
-    h.helper.scripts.worker = (_p, round) =>
-      round === 1
-        ? workerOutput([notStatedRecord('liability cap')])
-        : workerOutput([foundRecord('liability cap', 'liability is capped at ten million')]);
+    h.helper.scripts.worker = () => workerOutput([notStatedRecord('liability cap')]);
+    h.looker.scripts.look = () => ({ records: [foundRecord('liability cap', 'liability is capped at ten million')] });
 
     await runRagGraph(h.deps);
 
-    expect(h.helper.calls.worker).toBe(2);
+    expect(h.helper.calls.worker).toBe(1);
+    expect(h.looker.calls.look).toBe(1);
     const text = h.answerer.requests[0]?.at(-1)?.text ?? '';
     expect(text).toContain('liability cap: not stated');
     expect(text).not.toContain('could not be read');
+  });
+
+  it('uses a much smaller form for the second look, with the quote before the value', () => {
+    const first = Object.keys(workerOutputSchema.shape.records.element.shape);
+    const look = Object.keys(lookOutputSchema.shape.records.element.shape);
+    expect(look.length).toBeLessThan(first.length);
+    expect(look).not.toContain('conditions');
+    expect(first.indexOf('quote')).toBeLessThan(first.indexOf('value'));
+    expect(look.indexOf('quote')).toBeLessThan(look.indexOf('value'));
   });
 
   it('does not look twice at an amendment', async () => {
@@ -189,6 +210,7 @@ describe('worker second look and checked calculations (graph)', () => {
       workerOutput([notStatedRecord('liability cap')], { isAmendment: true });
     await runRagGraph(h.deps);
     expect(h.helper.calls.worker).toBe(1);
+    expect(h.looker.calls.look ?? 0).toBe(0);
   });
 
   it('drops a number that is not in the document and says it was not computed', async () => {
@@ -252,15 +274,13 @@ describe('planner scope and settling rules', () => {
     expect((await runRagGraph(planned({ scope: 'each_document', about: true, every: false, titles: 2 }).deps)).scope).toBe('each_document');
   });
 
-  it('tells the worker, in both reads, that a settling rule counts as found', async () => {
+  it('tells the worker, in the first read and the second look, that a settling rule counts as found', async () => {
     const h = planned({ scope: 'each_document', about: true, every: false, titles: 1 });
     await runRagGraph(h.deps);
-    expect(h.helper.calls.worker).toBe(2);
-    // The rule is in the system prompt of every worker call, and repeated in the second look.
     expect(h.helper.systems.worker?.[0]).toContain('payment is accepted in cash only');
     expect(h.helper.systems.worker?.[0]).toContain('including zero, none or no');
-    expect(h.helper.prompts.worker?.[1]).toContain('settles the value without using the field');
-    expect(h.helper.prompts.worker?.[1]).toContain('including zero, none or no');
+    expect(h.looker.systems.look?.[0]).toContain('payment is accepted in cash only');
+    expect(h.looker.systems.look?.[0]).toContain('including zero, none or no');
   });
 
   it('asks the writer for "not applicable" when the parent item is absent', async () => {

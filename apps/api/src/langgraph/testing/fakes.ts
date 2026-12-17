@@ -128,6 +128,7 @@ export const NO_DOCUMENTS: DocumentAccess = {
 export interface Harness {
   deps: RagGraphDeps;
   helper: FakeHelper;
+  looker: FakeHelper;
   answerer: FakeAnswerer;
   ledger: UsageLedger;
   steps: TraceStep[];
@@ -142,6 +143,8 @@ export function harness(options: {
   overrides?: Partial<RagGraphDeps>;
 }): Harness {
   const helper = new FakeHelper();
+  const looker = new FakeHelper();
+  looker.modelId = ANSWER_ID;
   const answerer = new FakeAnswerer();
   const ledger = new UsageLedger();
   const steps: TraceStep[] = [];
@@ -153,6 +156,7 @@ export function harness(options: {
     outline: 'Contract: Fees; Termination',
     documentTitles: ['Contract'],
     helper,
+    looker,
     answerer,
     answerThinks: false,
     retrieve: async (request): Promise<RetrievalResult> => {
@@ -197,7 +201,7 @@ export function harness(options: {
       },
     ],
   });
-  return { deps, helper, answerer, ledger, steps, events, queries };
+  return { deps, helper, looker, answerer, ledger, steps, events, queries };
 }
 
 export { NO_USAGE };

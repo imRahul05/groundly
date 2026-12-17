@@ -8,6 +8,7 @@ import type { CreateJobRequest } from './schemas.js';
 export interface JobModels {
   answerer: AnswerModel;
   helper: HelperModel;
+  looker: HelperModel;
   answerThinks: boolean;
   /** Demo jobs spend the shared budget, so they are booked and settled. */
   usesDemoKey: boolean;

@@ -11,6 +11,7 @@ import { computeFields, formatComputations } from './compute.js';
 import { gateResults } from './gate.js';
 import { SYNTHESIS_INSTRUCTIONS, citedChunkIds, formatMatrix } from './matrix.js';
 import type { DocumentResult } from './schemas.js';
+import { secondLooks } from './looks.js';
 import { runWorker } from './worker.js';
 
 /** Input of one worker, sent with `Send`. */
@@ -80,9 +81,21 @@ export function listDocumentsNode(deps: RagGraphDeps) {
 }
 
 export function workerNode(deps: RagGraphDeps, callHelper: HelperCaller) {
-  return async (input: WorkerInput): Promise<{ results: DocumentResult[]; workerRetries: number }> => {
-    const { result, retries } = await runWorker(deps, callHelper, input.document, input.fields);
-    return { results: [result], workerRetries: retries };
+  return async (input: WorkerInput): Promise<{ results: DocumentResult[] }> => {
+    const result = await runWorker(deps, callHelper, input.document, input.fields);
+    return { results: [result] };
+  };
+}
+
+/** After every first read: documents still missing fields are read again by the chosen model. */
+export function secondLookNode(deps: RagGraphDeps, callLooker: HelperCaller) {
+  return async (state: State): Promise<Update> => {
+    const outcome = await secondLooks(deps, callLooker, state.documents, state.fields, state.results);
+    return {
+      results: outcome.results,
+      secondLooks: outcome.looks,
+      secondLookFinds: outcome.finds,
+    };
   };
 }
 

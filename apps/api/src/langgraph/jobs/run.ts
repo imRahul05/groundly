@@ -48,6 +48,7 @@ export async function runStep(params: {
   const graph = buildJobGraph(
     {
       helper: models.helper,
+      looker: models.looker,
       answerer: models.answerer,
       answerThinks: models.answerThinks,
       documents: runtime.documents({
@@ -92,7 +93,7 @@ export async function runStep(params: {
     // Added up across every step of the job, resumes included.
     const spent = await addUsage(userId, job.id, { tokens, costUsd: cost });
     console.info(
-      `[langgraph-job] step=${interrupted?.kind ?? 'finished'} documents=${state.documents.length} workers=${totals.workerCalls} workerRetries=${state.workerRetries} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} tokens=${tokens}`
+      `[langgraph-job] step=${interrupted?.kind ?? 'finished'} documents=${state.documents.length} workers=${totals.workerCalls} secondLooks=${state.secondLooks} secondLookFinds=${state.secondLookFinds} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} tokens=${tokens}`
     );
 
     if (state.failure) {

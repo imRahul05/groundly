@@ -64,6 +64,7 @@ describe('each-document questions', () => {
     expect(result.outcome).toBe('answered');
     expect(result.scope).toBe('each_document');
     expect(t.helper.calls.worker).toBe(3);
+    expect(t.looker.calls.look ?? 0).toBe(0);
     expect(t.documents.reads.whole).toHaveLength(3);
     const prompt = t.answerer.requests[0]?.at(-1)?.text ?? '';
     for (const doc of [A, B, C]) {
@@ -75,78 +76,112 @@ describe('each-document questions', () => {
     expect(result.documentCount).toBe(3);
   });
 
-  it('rejects an invented quote, asks again for that field only, and keeps the good one', async () => {
+  const lookOut = (...records: object[]) => ({ records });
+
+  it('rejects an invented quote, then the chosen model re-reads only that field', async () => {
     const t = setup([A, B]);
-    let betaCalls = 0;
     t.helper.scripts.worker = (prompt) => {
       const doc = [A, B].find((d) => d.title === titleOf(prompt));
       const text = doc?.passages[0]?.content ?? '';
       if (doc === B) {
-        betaCalls += 1;
-        if (betaCalls === 1) {
-          return {
-            records: [
-              foundRecord('notice period', 'Notice period is 60 days.'),
-              foundRecord('monthly fee', 'The fee is a lovely $5 per month'),
-            ],
-            isAmendment: false, ownTitle: '', parties: [],
-            amends: [],
-          };
-        }
-        // The retry asks only for the field that failed.
-        expect(prompt).toContain('monthly fee');
-        expect(prompt).not.toContain('1. notice period');
-        return {
-          records: [foundRecord('monthly fee', 'Monthly fee is $300.')],
-          isAmendment: false, ownTitle: '', parties: [],
-          amends: [],
-        };
+        return workerOutput([
+          foundRecord('notice period', 'Notice period is 60 days.'),
+          foundRecord('monthly fee', 'The fee is a lovely $5 per month'),
+        ]);
       }
-      return { records: FIELDS.map((f) => foundRecord(f.name, text)), isAmendment: false, ownTitle: '', parties: [], amends: [] };
+      return workerOutput(FIELDS.map((f) => foundRecord(f.name, text)));
+    };
+    t.looker.scripts.look = (prompt) => {
+      expect(prompt).toContain('monthly fee');
+      expect(prompt).not.toContain('1. notice period');
+      return lookOut(foundRecord('monthly fee', 'Monthly fee is $300.'));
     };
 
     const result = await runRagGraph(t.deps);
 
-    expect(result.workerRetries).toBe(1);
-    expect(betaCalls).toBe(2);
+    expect(t.helper.calls.worker).toBe(2);
+    expect(t.looker.calls.look).toBe(1);
+    expect(result.secondLooks).toBe(1);
+    expect(result.secondLookFinds).toBe(1);
     const prompt = t.answerer.requests[0]?.at(-1)?.text ?? '';
     expect(prompt).toContain('Monthly fee is $300.');
     expect(prompt).not.toContain('lovely');
   });
 
-  it('marks a field unclear, never empty, when the retry is still invalid', async () => {
+  it('marks a field unclear, never empty, when the second look is invalid too', async () => {
     const t = setup([A]);
-    t.helper.scripts.worker = () => ({
-      records: [foundRecord('notice period', 'made up words')],
-      isAmendment: false, ownTitle: '', parties: [],
-      amends: [],
-    });
+    t.helper.scripts.worker = () => workerOutput([foundRecord('notice period', 'made up words')]);
+    t.looker.scripts.look = () => lookOut(foundRecord('notice period', 'more made up words'));
 
     await runRagGraph(t.deps);
 
-    expect(t.helper.calls.worker).toBe(2);
+    // Two calls at most for a document: one first read, one second look.
+    expect(t.helper.calls.worker).toBe(1);
+    expect(t.looker.calls.look).toBe(1);
     const prompt = t.answerer.requests[0]?.at(-1)?.text ?? '';
     expect(prompt).toContain('- notice period: could not be read');
     expect(prompt).toContain('- monthly fee: could not be read');
     expect(prompt).not.toContain('made up words');
   });
 
-  it('asks again when a field has no record at all', async () => {
+  it('looks again when a field has no record at all, and a verified "not stated" is kept', async () => {
     const t = setup([A]);
-    t.helper.scripts.worker = (_prompt, round) => ({
-      records:
-        round === 1
-          ? [foundRecord('notice period', 'Notice period is 30 days.')]
-          : [notStatedRecord('monthly fee')],
-      isAmendment: false, ownTitle: '', parties: [],
-      amends: [],
-    });
+    t.helper.scripts.worker = () => workerOutput([foundRecord('notice period', 'Notice period is 30 days.')]);
+    t.looker.scripts.look = () => lookOut(notStatedRecord('monthly fee'));
 
     const result = await runRagGraph(t.deps);
 
-    expect(result.workerRetries).toBe(1);
-    const prompt = t.answerer.requests[0]?.at(-1)?.text ?? '';
-    expect(prompt).toContain('- monthly fee: not stated');
+    expect(result.secondLooks).toBe(1);
+    expect(result.secondLookFinds).toBe(0);
+    expect(t.answerer.requests[0]?.at(-1)?.text).toContain('- monthly fee: not stated');
+  });
+
+  describe('when no document at all has a field', () => {
+    const many = Array.from({ length: 8 }, (_, i) => fakeDocument(`Many ${i}`, `Monthly fee is $${i}.`));
+    function absent() {
+      const t = setup(many);
+      t.helper.scripts.worker = (prompt) => {
+        const text = many.find((d) => d.title === titleOf(prompt))?.passages[0]?.content ?? '';
+        return workerOutput([notStatedRecord('notice period'), foundRecord('monthly fee', text)]);
+      };
+      return t;
+    }
+
+    it('re-checks only 3 documents, so "nobody mentions it" stays cheap', async () => {
+      const t = absent();
+      t.looker.scripts.look = () => lookOut(notStatedRecord('notice period'));
+      const result = await runRagGraph(t.deps);
+      expect(t.looker.calls.look).toBe(3);
+      expect(result.secondLooks).toBe(3);
+      expect(result.secondLookFinds).toBe(0);
+    });
+
+    it('re-checks the rest when one of those 3 finds it', async () => {
+      const t = absent();
+      let calls = 0;
+      t.looker.scripts.look = (prompt) => {
+        calls += 1;
+        const title = titleOf(prompt);
+        return title === 'Many 0'
+          ? lookOut(foundRecord('notice period', 'Monthly fee is $0.'))
+          : lookOut(notStatedRecord('notice period'));
+      };
+      const result = await runRagGraph(t.deps);
+      expect(calls).toBe(8);
+      expect(result.secondLookFinds).toBe(1);
+    });
+
+    it('looks at every document that has the field in some other document', async () => {
+      const t = absent();
+      const base = t.helper.scripts.worker;
+      t.helper.scripts.worker = (prompt, round) =>
+        titleOf(prompt) === 'Many 7'
+          ? workerOutput([foundRecord('notice period', 'Monthly fee is $7.'), foundRecord('monthly fee', 'Monthly fee is $7.')])
+          : (base?.(prompt, round) ?? {});
+      t.looker.scripts.look = () => lookOut(notStatedRecord('notice period'));
+      await runRagGraph(t.deps);
+      expect(t.looker.calls.look).toBe(7);
+    });
   });
 
   it('links an amendment to its base document and does not count it as a contract', async () => {

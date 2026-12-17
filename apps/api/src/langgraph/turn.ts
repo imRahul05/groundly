@@ -48,6 +48,8 @@ export interface LangGraphTurnParams {
 export interface GraphModels {
   answerer: AnswerModel;
   helper: HelperModel;
+  /** The chosen answer model at low reasoning, for the second look. */
+  looker: HelperModel;
   answerThinks: boolean;
 }
 
@@ -104,7 +106,19 @@ export async function createGraphModels(params: {
       ...HELPER_SETTINGS,
     })
   );
-  return { answerer, helper, answerThinks: answerThinkingLevel !== null };
+  // The same model and key as the answer (so the same free-tier rule),
+  // asked for structured output at low reasoning.
+  const looker = createLangChainHelper(
+    createGoogleChat({
+      apiKey: key.apiKey,
+      modelId: answerModel.modelOption.id,
+      thinkingLevel: toThinkingLevel(REASONING_EFFORTS.LOW),
+      includeThoughts: false,
+      temperature: undefined,
+      ...HELPER_SETTINGS,
+    })
+  );
+  return { answerer, helper, looker, answerThinks: answerThinkingLevel !== null };
 }
 
 /** Runs one question through the LangGraph pipeline with Google models. */
@@ -133,6 +147,7 @@ export async function runLangGraphTurn(
     outline: outline.text,
     documentTitles: params.documentTitles,
     helper: models.helper,
+    looker: models.looker,
     answerer: models.answerer,
     answerThinks: models.answerThinks,
     retrieve: async (request) => {

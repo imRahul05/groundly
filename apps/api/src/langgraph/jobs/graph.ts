@@ -12,6 +12,7 @@ import { createHelperCaller, type RagGraphDeps } from '../context.js';
 import { gateResults } from '../eachdoc/gate.js';
 import { WorkerInputState, type WorkerInput } from '../eachdoc/nodes.js';
 import { synthesise } from '../eachdoc/nodes.js';
+import { secondLooks } from '../eachdoc/looks.js';
 import { runWorker } from '../eachdoc/worker.js';
 import type { UsageLedger } from '../ledger.js';
 import { planNode } from '../nodes/plan.js';
@@ -23,6 +24,8 @@ import { JobState, type JobStateType, type JobUpdate } from './state.js';
 
 export interface JobGraphDeps {
   helper: HelperModel;
+  /** The chosen model at low reasoning; reads again what the helper missed. */
+  looker: HelperModel;
   answerer: AnswerModel;
   answerThinks: boolean;
   documents: DocumentAccess;
@@ -42,6 +45,7 @@ const NODE_TIMEOUT_MS = 10 * 60_000;
  */
 export function buildJobGraph(deps: JobGraphDeps, checkpointer: BaseCheckpointSaver) {
   const callHelper = createHelperCaller(deps);
+  const callLooker = createHelperCaller({ helper: deps.looker, ledger: deps.ledger, signal: deps.signal });
   const noop = (): void => undefined;
   const chatDeps = (question: string): Pick<
     RagGraphDeps,
@@ -113,15 +117,20 @@ export function buildJobGraph(deps: JobGraphDeps, checkpointer: BaseCheckpointSa
 
   const worker = async (
     input: WorkerInput
-  ): Promise<Pick<JobUpdate, 'results' | 'workerRetries'>> => {
-    const { result, retries } = await runWorker(
-      deps,
-      callHelper,
-      input.document,
-      input.fields
-    );
+  ): Promise<Pick<JobUpdate, 'results'>> => {
+    const result = await runWorker(deps, callHelper, input.document, input.fields);
     await deps.onProgress();
-    return { results: [result], workerRetries: retries };
+    return { results: [result] };
+  };
+
+  /** After every first read: documents still missing fields are read again by the chosen model. */
+  const secondLook = async (state: JobStateType): Promise<JobUpdate> => {
+    const outcome = await secondLooks(deps, callLooker, state.documents, state.fields, state.results);
+    return {
+      results: outcome.results,
+      secondLooks: outcome.looks,
+      secondLookFinds: outcome.finds,
+    };
   };
 
   /** Code only; safe to repeat. */
@@ -165,13 +174,15 @@ export function buildJobGraph(deps: JobGraphDeps, checkpointer: BaseCheckpointSa
     .addNode('prepare', prepare, { timeout: NODE_TIMEOUT_MS })
     .addNode('approve', approve)
     .addNode('worker', worker, { input: WorkerInputState, timeout: NODE_TIMEOUT_MS })
+    .addNode('second_look', secondLook, { timeout: NODE_TIMEOUT_MS })
     .addNode('gate', gate)
     .addNode('ask_review', askReview)
     .addNode('write', write, { timeout: NODE_TIMEOUT_MS })
     .addEdge(START, 'prepare')
     .addConditionalEdges('prepare', afterPrepare, ['approve', END])
     .addConditionalEdges('approve', fanOut, ['worker', END])
-    .addEdge('worker', 'gate')
+    .addEdge('worker', 'second_look')
+    .addEdge('second_look', 'gate')
     .addEdge('gate', 'ask_review')
     .addConditionalEdges('ask_review', afterReview, ['write', END])
     .addEdge('write', END)

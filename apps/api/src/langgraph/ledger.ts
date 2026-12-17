@@ -5,6 +5,7 @@ export type CallRole =
   | 'plan'
   | 'assess'
   | 'worker'
+  | 'look'
   | 'check'
   | 'generate';
 
@@ -20,6 +21,8 @@ export interface UsageTotals {
   helperCalls: number;
   answerCalls: number;
   workerCalls: number;
+  /** Second looks, made with the answer model. */
+  lookCalls: number;
   /** Sum over the answer calls; a regenerated answer counts twice. */
   answer: ModelUsage;
   answerTokens: number;
@@ -90,6 +93,7 @@ export class UsageLedger {
       helperCalls: this.records.length - answerCalls,
       answerCalls,
       workerCalls: this.countCalls('worker'),
+      lookCalls: this.countCalls('look'),
       answer,
       answerTokens: totalTokens(answer),
       helperTokens,

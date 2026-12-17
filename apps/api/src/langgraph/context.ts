@@ -18,6 +18,8 @@ export interface RagGraphDeps {
   outline: string;
   documentTitles: string[];
   helper: HelperModel;
+  /** The user's chosen model at low reasoning, for the second look at a document. */
+  looker: HelperModel;
   answerer: AnswerModel;
   /** Whether the answer model thinks, which decides the "Thinking" step. */
   answerThinks: boolean;
