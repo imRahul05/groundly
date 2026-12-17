@@ -349,7 +349,7 @@ function ActivitySummary({
     >
       <CollapsibleTrigger
         className={cn(
-          'group -ml-2 flex min-h-8 max-w-full items-center gap-2 rounded-lg px-2 py-1 text-left outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring',
+          'group -ml-2 flex min-h-11 sm:min-h-8 max-w-full items-center gap-2 rounded-lg px-2 py-1 text-left outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring',
           TONE_CLASSES[activity.tone],
           activity.tone === 'neutral' && 'hover:text-foreground'
         )}

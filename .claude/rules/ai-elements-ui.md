@@ -9,3 +9,10 @@
 - **Charts**: `AnswerTable` shows a chart when `buildChartSpec` accepts the table, and always keeps the table one click away. Keep Recharts behind the dynamic import, and Markdown components defined outside the render function.
 - **Chat URLs**: `/chat/<id>` and `/` share the `(workspace)` layout so the shell never remounts. Change the address only through `src/lib/chat-url.ts`.
 - **React Hygiene**: Never call `setState` synchronously inside `useEffect`. Derive state cleanly via `useMemo` or event handlers.
+- **Source panel**: `useViewerPanel` owns open state. At 1024px and wider with room for a 320px panel it docks beside the chat; otherwise the same `ViewerBody` shows in a sheet. Never fork the viewer body. Panel state is stored through `lib/safe-storage.ts`, which never throws.
+- **Library**: `/library` renders `DocumentLibrary` inside the `(workspace)` layout while the chat stays mounted (hidden), so a running answer is not lost. Use `LIBRARY_PATH` from `lib/chat-url.ts`.
+- **Composer**: the document picker and `@` mentions share `lib/mention.ts`. The Enter handler must ignore IME composition. Notices (free limit, failed answer) live in `composer-notices.tsx`; detect the limit with `isFreeLimitMessage`, never auto-open the key dialog.
+- **Colour**: stage, cited-passage and warning colours come from the muted `--stage-*`, `--cite*` and `--warn*` tokens in `globals.css`. No green as an accent; colour only on the running stage, the cited highlight and warnings.
+- **Meter and Ask next**: the token meter shows four plain lines and the rest under "Details"; no tokens or prices inside answers. "Ask next" is built from `lib/ask-next.ts` with no model call.
+- **Touch targets**: controls on phones are at least 44px (`max-sm:min-h-11`); keep citation chips as they are.
+

@@ -21,7 +21,7 @@ export function CheckpointDivider({
         size="sm"
         disabled={isRestoring}
         onClick={onRestore}
-        className="h-6 gap-1.5 px-2 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+        className="h-6 gap-1.5 px-2 font-mono text-[10px] max-sm:min-h-11 text-muted-foreground hover:text-foreground"
       >
         <History className="h-3 w-3" />
         <span>Restore checkpoint</span>

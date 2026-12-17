@@ -165,7 +165,7 @@ export function PromptInput({
               <button
                 type="button"
                 onClick={() => onRemoveScopedDoc(doc.id)}
-                className="rounded-full p-0.5 hover:bg-foreground/10"
+                className="rounded-full p-0.5 hover:bg-foreground/10 max-sm:-my-4 max-sm:p-4"
                 aria-label={`Remove ${doc.title} filter`}
               >
                 <X className="h-2.5 w-2.5" />
@@ -305,7 +305,7 @@ export function PromptInput({
                   size="icon"
                   disabled={isTranscribing || isStreaming}
                   onClick={onToggleVoice}
-                  className={`relative size-9 rounded-full transition-all sm:size-8 ${
+                  className={`relative size-11 rounded-full transition-all sm:size-8 ${
                     isRecording
                       ? 'ring-4 ring-red-500/20'
                       : ''
@@ -337,7 +337,7 @@ export function PromptInput({
               size="icon"
               variant="secondary"
               onClick={onStop}
-              className="ml-1 size-9 rounded-full sm:ml-0 sm:size-8"
+              className="ml-1 size-11 rounded-full sm:ml-0 sm:size-8"
               aria-label="Stop generating"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
@@ -347,7 +347,7 @@ export function PromptInput({
               type="submit"
               size="icon"
               disabled={value.trim().length === 0}
-              className="ml-1 size-9 rounded-full sm:ml-0 sm:size-8"
+              className="ml-1 size-11 rounded-full sm:ml-0 sm:size-8"
               aria-label="Send message"
             >
               <ArrowUp className="h-4 w-4" />
