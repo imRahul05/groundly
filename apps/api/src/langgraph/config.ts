@@ -28,6 +28,11 @@ export const GRAPH_RECURSION_LIMIT = 120;
 
 /** Searches the plan may add to the question. A question needing more facts is assessed instead. */
 export const MAX_SEARCH_QUERIES = 8;
+/**
+ * From this many required facts, the evidence is always assessed: one strong hit
+ * makes retrieval look confident while another fact is still missing.
+ */
+export const MIN_FACTS_TO_ASSESS = 3;
 /** Extra rounds of searching for facts the evidence does not yet hold. */
 export const MAX_SEARCH_ROUNDS = 2;
 /** Required facts the assessor may grow the plan's list to. */

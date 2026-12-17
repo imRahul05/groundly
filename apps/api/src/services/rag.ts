@@ -113,6 +113,9 @@ const LARGE_SECTION_MIN_SELECTED = 4;
 const SHORT_DOCUMENT_MAX_TOKENS = 600;
 const SHORT_DOCUMENTS_MAX = 2;
 const SECTION_ADDED_MAX_TOKENS_BROAD = 2_000;
+/** One clause stored as several passages ("set out below" + its table) is kept together up to this size. */
+const CLAUSE_MAX_TOKENS = 400;
+const CLAUSES_ADDED_MAX_TOKENS = 800;
 /** With this many extra searches the question's own tail is mostly noise. */
 const CROWDED_EXTRA_SEARCHES = 3;
 const CROWDED_MAIN_MAX_CHUNKS = 5;
@@ -671,8 +674,11 @@ export function sectionParentPath(sectionPath: string): string {
 
 export interface SectionGroup {
   key: string;
-  /** `document` is a whole short document version; default is a section. */
-  kind?: 'document' | 'section';
+  /**
+   * `document` is a whole short document version, `clause` the passages that
+   * share one heading; default is a section.
+   */
+  kind?: 'document' | 'section' | 'clause';
   versionId?: string;
   selectedCount: number;
   /** Position of the best-ranked selected passage; lower is better. */
@@ -702,9 +708,11 @@ export function chooseSectionGroups(
   const chosen: string[] = [];
   const wholeVersions = new Set<string>();
   let added = 0;
+  /** Clauses have their own cap, so they never use up the sections' share. */
+  let clauseTokens = 0;
   const fits = (group: SectionGroup) =>
     added + group.missingTokens <= maxAdded &&
-    options.currentTokens + added + group.missingTokens <= hardMax;
+    options.currentTokens + added + clauseTokens + group.missingTokens <= hardMax;
 
   // One selected passage is enough to complete a short document.
   const documents = groups
@@ -724,10 +732,30 @@ export function chooseSectionGroups(
     if (group.versionId) wholeVersions.add(group.versionId);
   }
 
+  // One selected passage is enough to complete a small clause.
+  const clauses = groups
+    .filter(
+      (g) =>
+        g.kind === 'clause' &&
+        !(g.versionId && wholeVersions.has(g.versionId)) &&
+        g.missingTokens > 0 &&
+        g.totalTokens <= CLAUSE_MAX_TOKENS
+    )
+    .sort((a, b) => a.bestRank - b.bestRank);
+  for (const group of clauses) {
+    const isWithinCap =
+      clauseTokens + group.missingTokens <= CLAUSES_ADDED_MAX_TOKENS &&
+      options.currentTokens + added + clauseTokens + group.missingTokens <= hardMax;
+    if (!isWithinCap) continue;
+    chosen.push(group.key);
+    clauseTokens += group.missingTokens;
+  }
+
   const sections = groups
     .filter(
       (g) =>
         g.kind !== 'document' &&
+        g.kind !== 'clause' &&
         !(g.versionId && wholeVersions.has(g.versionId)) &&
         g.selectedCount >=
           (g.totalTokens > SECTION_GROUP_MAX_TOKENS ? LARGE_SECTION_MIN_SELECTED : 2) &&
@@ -1484,9 +1512,9 @@ async function searchHybrid(
 }
 
 /**
- * Adds the missing passages of small sections that already have 2 or more
- * selected passages, so a short sibling clause that says how the others
- * combine is not left out. Mutates `selected`; returns the new token total.
+ * Adds the missing passages of a small clause when any of them is selected,
+ * and of small sections that already have 2 or more selected passages, so a
+ * table under "set out below" or a short sibling clause is not left out. Mutates `selected`; returns the new token total.
  */
 async function completeSmallSections(
   userId: string,
@@ -1505,6 +1533,10 @@ async function completeSmallSections(
     string,
     { versionId: string; parent: string; count: number; bestRank: number }
   >();
+  const clauses = new Map<
+    string,
+    { versionId: string; sectionPath: string; count: number; bestRank: number }
+  >();
   selected.forEach((c, rank) => {
     // Neighbours and openings carry no scores; they must not trigger completion.
     if (!c.versionId || !hasEvidence(c, thresholds)) return;
@@ -1517,6 +1549,17 @@ async function completeSmallSections(
       tableGroups.set(`${c.versionId}\u0000${c.sectionPath}`, {
         versionId: c.versionId,
         sectionPath: c.sectionPath,
+        bestRank: rank,
+      });
+    }
+    const clauseKey = `clause\u0000${c.versionId}\u0000${c.sectionPath}`;
+    const clause = clauses.get(clauseKey);
+    if (clause) clause.count += 1;
+    else if (c.sectionPath !== '') {
+      clauses.set(clauseKey, {
+        versionId: c.versionId,
+        sectionPath: c.sectionPath,
+        count: 1,
         bestRank: rank,
       });
     }
@@ -1577,6 +1620,27 @@ async function completeSmallSections(
           WHERE c.user_id = ${userId}::uuid AND ${rowFilters}
         ) s
         WHERE s.group_tokens <= ${maxGroupTokens}`;
+  const clauseList = [...clauses.values()];
+  const clausePart =
+    clauseList.length === 0
+      ? null
+      : sql`
+        SELECT * FROM (
+          SELECT ${rowColumns},
+            'clause'::text AS group_kind,
+            c.section_path AS group_parent,
+            sum(c.token_count) OVER (PARTITION BY c.version_id, c.section_path) AS group_tokens
+          FROM document_chunks c
+          INNER JOIN (VALUES ${sql.join(
+            clauseList.map((l) => sql`(${l.versionId}::uuid, ${l.sectionPath}::text)`),
+            sql`, `
+          )}) AS l(version_id, section_path) ON l.version_id = c.version_id
+            AND l.section_path = c.section_path
+          INNER JOIN document_versions dv ON dv.id = c.version_id
+          INNER JOIN documents d ON d.id = c.document_id
+          WHERE c.user_id = ${userId}::uuid AND ${rowFilters}
+        ) cl
+        WHERE cl.group_tokens <= ${CLAUSE_MAX_TOKENS}`;
   // The table total is computed here too, so a table above the cap is never loaded.
   const tableList = [...tableGroups.values()];
   const tablePart =
@@ -1630,6 +1694,7 @@ async function completeSmallSections(
         SELECT * FROM (
           ${sectionPart ? sql`${sectionPart} UNION ALL` : sql``}
           ${tablePart ? sql`${tablePart} UNION ALL` : sql``}
+          ${clausePart ? sql`${clausePart} UNION ALL` : sql``}
           ${documentPart}
         ) m
         ORDER BY m.version_id, m.chunk_index
@@ -1706,6 +1771,23 @@ async function completeSmallSections(
           r.group_kind === 'section' &&
           r.version_id === w.versionId &&
           r.group_parent === w.parent
+      )
+    );
+  }
+  for (const [key, clause] of clauses) {
+    summarize(
+      {
+        key,
+        kind: 'clause',
+        versionId: clause.versionId,
+        selectedCount: clause.count,
+        bestRank: clause.bestRank,
+      },
+      rows.filter(
+        (r) =>
+          r.group_kind === 'clause' &&
+          r.version_id === clause.versionId &&
+          r.group_parent === clause.sectionPath
       )
     );
   }

@@ -265,6 +265,16 @@ describe('chooseSectionGroups', () => {
     ).toEqual([]);
   });
 
+  it('completes a small clause from a single passage, best ranked first, within its own cap', () => {
+    const clause = (key: string, o: Partial<SectionGroup> = {}) =>
+      group(key, { kind: 'clause', selectedCount: 1, totalTokens: 200, ...o });
+    expect(chooseSectionGroups([clause('a')], opts)).toEqual(['a']);
+    expect(chooseSectionGroups([clause('a', { totalTokens: 401 })], opts)).toEqual([]);
+    expect(chooseSectionGroups([clause('a')], { ...opts, currentTokens: 8_950 })).toEqual([]);
+    const many = [3, 1, 2].map((rank) => clause(`c${rank}`, { bestRank: rank, missingTokens: 350 }));
+    expect(chooseSectionGroups(many, opts)).toEqual(['c1', 'c2']);
+  });
+
   it('orders by selected count, then best rank', () => {
     const out = chooseSectionGroups(
       [

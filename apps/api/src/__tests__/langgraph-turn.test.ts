@@ -218,16 +218,19 @@ describe('planning, ported from the old router tests', () => {
     h.helper.scripts.plan = plan({ searches, requiredFacts: searches });
     await runRagGraph(h.deps);
     expect(h.planned[0]).toEqual(searches);
-    expect(h.helper.calls.assess).toBeUndefined();
   });
 
-  it('assesses the evidence when a question needs more facts than there are searches', async () => {
+  it.each([
+    [2, undefined],
+    [3, 1],
+  ])('with %i required facts and a confident search, assesses %s times', async (count, calls) => {
     const h = harness({ retrieve: () => [passage(BASE)] });
-    const parts = Array.from({ length: 10 }, (_, i) => `part ${i + 1}`);
+    const parts = Array.from({ length: count }, (_, i) => `part ${i + 1}`);
     h.helper.scripts.plan = plan({ searches: parts, requiredFacts: parts });
     await runRagGraph(h.deps);
-    expect(h.helper.calls.assess).toBeGreaterThanOrEqual(1);
+    expect(h.helper.calls.assess).toBe(calls);
   });
+
 
   it('tells the planner how many documents there are and keeps the list short', async () => {
     const h = harness({ retrieve: () => [passage(BASE)] });
