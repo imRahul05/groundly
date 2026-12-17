@@ -88,7 +88,8 @@ export function SettingsDialog({
       <DialogContent className="flex h-[min(640px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl sm:flex-row">
         <nav
           aria-label="Settings"
-          className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/70 p-2 sm:w-52 sm:flex-col sm:overflow-x-visible sm:border-r sm:border-b-0 sm:bg-muted/30 sm:p-3"
+          // On phones the tabs scroll sideways and stop short of the close button.
+          className="mr-12 flex shrink-0 gap-1 overflow-x-auto border-border/70 p-2 sm:mr-0 sm:w-52 sm:flex-col sm:overflow-x-visible sm:border-r sm:bg-muted/30 sm:p-3"
         >
           <p className="hidden px-2 pt-1 pb-2 font-prose text-[11.5px] font-medium text-muted-foreground sm:block">
             Settings
@@ -102,7 +103,7 @@ export function SettingsDialog({
                 onClick={() => onSectionChange(id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-2.5 text-left font-prose text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
+                  'flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2.5 text-left font-prose text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-9',
                   isActive
                     ? 'bg-muted font-medium text-foreground'
                     : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
@@ -115,7 +116,7 @@ export function SettingsDialog({
           })}
         </nav>
 
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-border/70 sm:border-t-0">
           <header className="shrink-0 border-b border-border/70 px-5 py-4 pr-12">
             <DialogTitle className="text-sm font-semibold">
               {active.label}
