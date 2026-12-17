@@ -1,6 +1,6 @@
 'use client';
 
-import type { FormEvent, KeyboardEvent } from 'react';
+import { useRef, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
   Loader2,
@@ -26,6 +26,8 @@ import {
 import type { VoiceMode } from '@/hooks/use-voice-input';
 import { ModelSelector, ReasoningSelector } from './model-selector';
 import { ContextMeter } from './context-meter';
+import { MentionMenu, MENTION_LISTBOX_ID, mentionOptionId } from './mention-menu';
+import { useMention, type MentionOption } from '@/hooks/use-mention';
 
 interface PromptInputProps {
   value: string;
@@ -42,6 +44,9 @@ interface PromptInputProps {
   onOpenVault: () => void;
   scopedDocumentTitles: Array<{ id: string; title: string }>;
   onRemoveScopedDoc: (id: string) => void;
+  /** Documents that "@" can add to the limit. */
+  mentionOptions: MentionOption[];
+  onMentionDocument: (documentId: string) => void;
   isRecording: boolean;
   isTranscribing: boolean;
   voiceMode: VoiceMode;
@@ -75,6 +80,8 @@ export function PromptInput({
   onOpenVault,
   scopedDocumentTitles,
   onRemoveScopedDoc,
+  mentionOptions,
+  onMentionDocument,
   isRecording,
   isTranscribing,
   voiceMode,
@@ -87,6 +94,14 @@ export function PromptInput({
   chatTotalCostUsd,
 }: PromptInputProps) {
   const activeModel = getModelById(modelId);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const mention = useMention({
+    value,
+    onChange,
+    options: mentionOptions,
+    onPick: onMentionDocument,
+    textareaRef,
+  });
 
   function handleFormSubmit(event: FormEvent) {
     event.preventDefault();
@@ -99,6 +114,13 @@ export function PromptInput({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (mention.handleKeyDown(event)) {
+      return;
+    }
+    // Enter that confirms an input-method composition is not a send.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       if (!isStreaming && value.trim().length > 0) {
@@ -120,7 +142,7 @@ export function PromptInput({
   return (
     <form
       onSubmit={handleFormSubmit}
-      className={`rounded-2xl border bg-card shadow-sm transition-all ${
+      className={`relative rounded-2xl border bg-card shadow-sm transition-all ${
         isRecording
           ? 'border-red-500/60 ring-2 ring-red-500/15'
           : 'border-border/90 focus-within:border-foreground/40'
@@ -200,10 +222,35 @@ export function PromptInput({
         </div>
       )}
 
+      {mention.isOpen && (
+        <MentionMenu
+          options={mention.options}
+          activeIndex={mention.activeIndex}
+          left={mention.menuLeft}
+          onPick={mention.pick}
+        />
+      )}
+
       <Textarea
+        ref={textareaRef}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          mention.handleChange(e.target);
+        }}
+        onSelect={(e) => mention.handleSelect(e.currentTarget)}
+        onCompositionStart={mention.handleCompositionStart}
+        onCompositionEnd={(e) => mention.handleCompositionEnd(e.currentTarget)}
         onKeyDown={handleKeyDown}
+        role="combobox"
+        aria-label="Ask about your documents"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded={mention.isOpen}
+        aria-controls={mention.isOpen ? MENTION_LISTBOX_ID : undefined}
+        aria-activedescendant={
+          mention.isOpen ? mentionOptionId(mention.activeIndex) : undefined
+        }
         placeholder={
           isRecording
             ? 'Speak naturally — words appear live here…'

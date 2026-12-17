@@ -2,7 +2,9 @@
 
 import type { Ref } from 'react';
 import { PanelRight } from 'lucide-react';
+import type { DocumentItem } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
+import { DocumentPicker } from './document-picker';
 import {
   Tooltip,
   TooltipContent,
@@ -15,6 +17,10 @@ interface ChatToolbarProps {
   isPanelOpen: boolean;
   onTogglePanel: () => void;
   toggleRef: Ref<HTMLButtonElement>;
+  readyDocuments: DocumentItem[];
+  selectedDocumentIds: string[];
+  onToggleDocument: (documentId: string) => void;
+  onClearDocuments: () => void;
 }
 
 /** One quiet row at the top right of the chat. */
@@ -23,12 +29,20 @@ export function ChatToolbar({
   isPanelOpen,
   onTogglePanel,
   toggleRef,
+  readyDocuments,
+  selectedDocumentIds,
+  onToggleDocument,
+  onClearDocuments,
 }: ChatToolbarProps) {
-  if (!isPanelDocked) {
-    return null;
-  }
   return (
-    <div className="flex h-11 shrink-0 items-center justify-end gap-2 px-3 sm:px-5">
+    <div className="flex min-h-11 shrink-0 items-center justify-end gap-2 px-3 pt-1 sm:px-5">
+      <DocumentPicker
+        documents={readyDocuments}
+        selectedIds={selectedDocumentIds}
+        onToggle={onToggleDocument}
+        onClear={onClearDocuments}
+      />
+      {isPanelDocked && (
       <Tooltip>
         <TooltipTrigger
           render={
@@ -51,6 +65,7 @@ export function ChatToolbar({
           {isPanelOpen ? 'Hide sources' : 'Show sources'}
         </TooltipContent>
       </Tooltip>
+      )}
     </div>
   );
 }

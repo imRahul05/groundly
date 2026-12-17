@@ -375,6 +375,11 @@ export function WorkspaceShell({
     return collected;
   }, [docs.documents]);
 
+  const readyDocuments = useMemo(
+    () => docs.documents.filter((d) => d.activeVersion !== null),
+    [docs.documents]
+  );
+
   const scopedDocumentTitles = useMemo(
     () =>
       docs.documents
@@ -407,6 +412,21 @@ export function WorkspaceShell({
   ) {
     setIsMobileSidebarOpen(false);
     panel.openDocument(doc, version);
+  }
+
+  const mentionOptions = useMemo(
+    () =>
+      readyDocuments.map((d) => ({
+        id: d.id,
+        title: d.title,
+        detail: `v${d.activeVersion?.versionNumber ?? 1} · ${d.activeVersion?.pageCount ?? 0} pages`,
+        isSelected: selectedDocIds.includes(d.id),
+      })),
+    [readyDocuments, selectedDocIds]
+  );
+
+  function handleMentionDocument(docId: string) {
+    setSelectedDocIds((prev) => (prev.includes(docId) ? prev : [...prev, docId]));
   }
 
   function handleToggleSelectDocument(docId: string) {
@@ -912,6 +932,10 @@ export function WorkspaceShell({
             isPanelOpen={panel.isPanelOpen}
             onTogglePanel={panel.toggle}
             toggleRef={panel.toggleRef}
+            readyDocuments={readyDocuments}
+            selectedDocumentIds={selectedDocIds}
+            onToggleDocument={handleToggleSelectDocument}
+            onClearDocuments={() => setSelectedDocIds([])}
           />
           {!hasAnyLlmKey && (
             <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
@@ -1140,6 +1164,8 @@ export function WorkspaceShell({
                 onOpenVault={() => setIsVaultOpen(true)}
                 scopedDocumentTitles={scopedDocumentTitles}
                 onRemoveScopedDoc={handleToggleSelectDocument}
+                mentionOptions={mentionOptions}
+                onMentionDocument={handleMentionDocument}
                 isRecording={voice.isRecording}
                 isTranscribing={voice.isTranscribing}
                 voiceMode={voice.voiceMode}
