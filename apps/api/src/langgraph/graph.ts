@@ -4,6 +4,7 @@ import { CONFIDENCE_LEVELS, type CitationItem, type ConfidenceLevel } from '@gro
 import {
   GRAPH_RECURSION_LIMIT,
   MAX_EMPTY_RETRIES,
+  MAX_SEARCH_QUERIES,
   WORKER_CONCURRENCY,
   ANSWER_TIMEOUT_MS,
 } from './config.js';
@@ -102,6 +103,8 @@ export function buildRagGraph(deps: RagGraphDeps) {
       const hasGap =
         state.confidence !== CONFIDENCE_LEVELS.HIGH ||
         state.emptyExtraSearches > 0 ||
+        // More facts than searches: some were never looked for.
+        state.facts.length > MAX_SEARCH_QUERIES ||
         state.degraded && state.facts.length > 1;
       return hasGap ? 'assess' : 'generate';
     }

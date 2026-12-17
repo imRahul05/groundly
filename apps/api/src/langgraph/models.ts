@@ -173,10 +173,11 @@ export function createAiSdkAnswerer(resolved: ResolvedLanguageModel): AnswerMode
       // The stream ends quietly when it is aborted or times out. That is never
       // a finished answer: the caller keeps what was streamed and sees an error.
       if (aborted || !finished || !providerFinished || call.signal.aborted) {
-        const stopped: unknown = call.signal.reason;
-        if (call.signal.aborted && !isTimeout(stopped)) {
+        if (call.signal.aborted && !isTimeout(call.signal.reason)) {
           // The user pressed stop or disconnected.
-          throw stopped instanceof Error ? stopped : new Error('The request was cancelled.');
+          throw call.signal.reason instanceof Error
+            ? call.signal.reason
+            : new Error('The request was cancelled.');
         }
         throw new UserFacingError(TOOK_TOO_LONG_MESSAGE, 504);
       }
