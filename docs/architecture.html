@@ -609,7 +609,7 @@
       <div class="hero-kicker">End-to-End Technical Guide &bull; Production Topology</div>
       <h1>Answers you can verify. Privacy you can prove.</h1>
       <p class="subtitle">
-        Groundly is a multi-tenant, citation-verified Document Intelligence &amp; Grounded RAG platform built as a strict TypeScript monorepo (Next.js 16 + Express 5 + Neon Postgres/pgvector + Vercel AI SDK v7). Every answer is grounded strictly in active document chunks, sandboxed against prompt injection, and protected by PostgreSQL Row-Level Security and write-only AES-256-GCM BYOK encryption.
+        Groundly is a multi-tenant, citation-verified Document Intelligence &amp; Grounded RAG platform built as a strict TypeScript monorepo (Next.js 16 + Express 5 + Neon Postgres/pgvector + LangGraph + Vercel AI SDK v7). Every answer is grounded strictly in active document chunks, sandboxed against prompt injection, and protected by PostgreSQL Row-Level Security and write-only AES-256-GCM BYOK encryption.
       </p>
       <div class="hero-pills">
         <span class="pill"><span class="dot dot-green"></span>Web: verilens-neon.vercel.app</span>
@@ -1153,12 +1153,13 @@
         title: 'Flow C: Grounded Hybrid RAG, Prompt-Injection Sandboxing & SSE Streaming',
         summary: 'How Groundly retrieves evidence, decides whether to answer or abstain, and streams verifiable citations.',
         steps: [
-          { n: '1', title: 'Query Embedding & Scope Check', text: 'Checks active ready documents for the tenant and embeds the user query using the matching 1536-dim embedding provider (optionally filtered to selected <code>documentIds</code>).' },
-          { n: '2', title: 'Hybrid SQL CTE (Vector + FTS)', text: 'Executes <code>pgvector</code> cosine similarity (Top 20) and PostgreSQL <code>websearch_to_tsquery</code> lexical ranking (Top 20) strictly where <code>dv.is_active = true</code>.' },
-          { n: '3', title: 'Reciprocal Rank Fusion (k=60)', text: 'Combines both ranked lists with <code>1/(60+sem_rank) + 1/(60+lex_rank)</code> so both conceptual phrasing and exact identifiers (dollar amounts, clause numbers) surface at the top.' },
-          { n: '4', title: 'Strict Abstention & Token Budget', text: 'If no passage reaches the semantic or lexical floor, Groundly abstains cleanly without guessing. Otherwise deduplicates up to 16 chunks / 12,000 tokens and assigns <code>high</code> (&ge;0.52) or <code>medium</code> confidence.' },
-          { n: '5', title: 'XML Prompt-Injection Sandbox', text: 'Every passage is wrapped in <code>&lt;untrusted_document_chunk citation="1" page="2" ...&gt;</code>. The system prompt mandates inline <code>[1]</code> citations and explicitly ignores any instructions embedded inside documents.' },
-          { n: '6', title: 'Vercel AI SDK v7 SSE Stream', text: 'Streams live trace steps, clickable citation payloads, model reasoning tokens, answer text, and token usage to the browser, then persists the complete turn to Postgres.' }
+          { n: '1', title: 'Plan & Path (LangGraph)', text: 'LangGraph runs the steps of every turn. A question about one topic is searched. A question that needs the same facts from every document reads each one separately (up to 25 in chat), checks every quote in code and does the sums in code.' },
+          { n: '2', title: 'Query Embedding & Scope Check', text: 'Checks active ready documents for the tenant and embeds the user query using the matching 1536-dim embedding provider (optionally filtered to selected <code>documentIds</code>).' },
+          { n: '3', title: 'Hybrid SQL CTE (Vector + FTS)', text: 'Executes <code>pgvector</code> cosine similarity (Top 20) and PostgreSQL <code>websearch_to_tsquery</code> lexical ranking (Top 20) strictly where <code>dv.is_active = true</code>.' },
+          { n: '4', title: 'Reciprocal Rank Fusion (k=60)', text: 'Combines both ranked lists with <code>1/(60+sem_rank) + 1/(60+lex_rank)</code> so both conceptual phrasing and exact identifiers (dollar amounts, clause numbers) surface at the top.' },
+          { n: '5', title: 'Strict Abstention & Token Budget', text: 'If no passage reaches the semantic or lexical floor, Groundly abstains cleanly without guessing. Otherwise deduplicates up to 16 chunks / 12,000 tokens and assigns <code>high</code> (&ge;0.52) or <code>medium</code> confidence.' },
+          { n: '6', title: 'XML Prompt-Injection Sandbox', text: 'Every passage is wrapped in <code>&lt;untrusted_document_chunk citation="1" page="2" ...&gt;</code>. The system prompt mandates inline <code>[1]</code> citations and explicitly ignores any instructions embedded inside documents.' },
+          { n: '7', title: 'Vercel AI SDK v7 SSE Stream', text: 'Streams live trace steps, clickable citation payloads, model reasoning tokens, answer text, and token usage to the browser, then persists the complete turn to Postgres.' }
         ]
       },
       stt: {

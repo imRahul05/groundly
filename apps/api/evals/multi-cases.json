@@ -1,0 +1,582 @@
+{
+  "documents": [
+    {
+      "key": "norvik_data",
+      "path": "./fixtures/multi_norvik_data.md"
+    },
+    {
+      "key": "norvik_datacom",
+      "path": "./fixtures/multi_norvik_datacom.md"
+    },
+    {
+      "key": "harrowgate",
+      "path": "./fixtures/multi_harrowgate.md"
+    },
+    {
+      "key": "oakmere",
+      "path": "./fixtures/multi_oakmere.md"
+    },
+    {
+      "key": "oakmere_side_letter",
+      "path": "./fixtures/multi_oakmere_side_letter.md"
+    },
+    {
+      "key": "pelham",
+      "path": "./fixtures/multi_pelham.md"
+    },
+    {
+      "key": "tessaly",
+      "path": "./fixtures/multi_tessaly.md"
+    },
+    {
+      "key": "brindle",
+      "path": "./fixtures/multi_brindle.md"
+    },
+    {
+      "key": "corvane",
+      "path": "./fixtures/multi_corvane.md"
+    },
+    {
+      "key": "lumora",
+      "path": "./fixtures/multi_lumora.md"
+    },
+    {
+      "key": "lumora_amendment",
+      "path": "./fixtures/multi_lumora_amendment.md"
+    },
+    {
+      "key": "stannic",
+      "path": "./fixtures/multi_stannic.md"
+    },
+    {
+      "key": "yarrowfield",
+      "path": "./fixtures/multi_yarrowfield.md"
+    },
+    {
+      "key": "zephra",
+      "path": "./fixtures/multi_zephra.md"
+    }
+  ],
+  "cases": [
+    {
+      "id": "m-set-pay-notice",
+      "tags": [
+        "multi",
+        "whole-set",
+        "table",
+        "amendment"
+      ],
+      "turns": [
+        "Make a table with one row for each of our 12 supplier contracts, with these columns in this order: supplier, number of days we have to pay an invoice, and number of days of notice needed to end the contract early. Use the position on 1 June 2027, with any amendment applied. If a notice is given in weeks, convert it to days."
+      ],
+      "include": [
+        "(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))[^\\n]*?(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b))",
+        "(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])15(?![\\d]|,\\d)|\\bfifteen\\b))[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))",
+        "(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)[^\\n]*?(?:(?:(?<![\\d.,])45(?![\\d]|,\\d)|\\bforty-five\\b))[^\\n]*?(?:(?:(?<![\\d.,])90(?![\\d]|,\\d)|\\bninety\\b))",
+        "(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])21(?![\\d]|,\\d)|\\btwenty-one\\b)|(?:three|3)\\s*weeks?)[^\\n]*?(?:(?:(?<![\\d.,])14(?![\\d]|,\\d)|\\bfourteen\\b)|(?:two|2)\\s*weeks?)",
+        "(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)[^\\n]*?(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b))[^\\n]*?(?:(?:(?<![\\d.,])45(?![\\d]|,\\d)|\\bforty-five\\b))",
+        "(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))[^\\n]*?(?:(?:(?<![\\d.,])180(?![\\d]|,\\d)|\\bone hundred and eighty\\b))",
+        "(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])15(?![\\d]|,\\d)|\\bfifteen\\b))[^\\n]*?(?:(?:(?<![\\d.,])21(?![\\d]|,\\d)|\\btwenty-one\\b)|(?:three|3)\\s*weeks?)",
+        "(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])10(?![\\d]|,\\d)|\\bten\\b))[^\\n]*?(?:(?:(?<![\\d.,])28(?![\\d]|,\\d)|\\btwenty-eight\\b)|(?:four|4)\\s*weeks?)",
+        "(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))[^\\n]*?(?:(?:(?<![\\d.,])75(?![\\d]|,\\d)|\\bseventy-five\\b))",
+        "(?:Stannic|Engagement[ _-]+Letter)[^\\n]*?(?:(?:(?<![\\d.,])15(?![\\d]|,\\d)|\\bfifteen\\b))[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))",
+        "(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))[^\\n]*?(?:(?:(?<![\\d.,])120(?![\\d]|,\\d)|\\bone hundred and twenty\\b))",
+        "(?:Zephra|Printing[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])21(?![\\d]|,\\d)|\\btwenty-one\\b)|(?:three|3)\\s*weeks?)[^\\n]*?(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b))"
+      ],
+      "evidence": [
+        "Invoices are issued monthly in advance and the Customer shall pay each invoice within thirty (30) days",
+        "Each invoice is payable within forty-five (45) days from the invoice date",
+        "shortened from forty-five (45) days to thirty (30) days from the invoice date",
+        "Either party may terminate at any time by serving fourteen days' written notice",
+        "one hundred and eighty days' prior written notice",
+        "Either party may terminate for convenience by giving seventy-five (75) days written notice"
+      ],
+      "expected": "One row per supplier, payment days then early-termination notice days (Lumora is 30 after its 1 April 2027 amendment, not 45): Norvik Data 30 / 60; Norvik Datacom 15 / 30; Harrowgate 45 / 90; Oakmere 21 / 14; Pelham 60 / 45; Tessaly 30 / 180; Brindle 15 / 21; Corvane 10 / 28; Lumora 30 / 75; Stannic 15 / 30; Yarrowfield 30 / 120; Zephra 21 / 60. Brindle's 21 days is written as 'three weeks' and Corvane's 28 as 'four weeks'."
+    },
+    {
+      "id": "m-set-renew",
+      "tags": [
+        "multi",
+        "whole-set",
+        "absent-value"
+      ],
+      "turns": [
+        "For each of our 12 supplier contracts, tell me whether it renews automatically, and if it does, how many days before the end of the current term we must give written notice to stop it from renewing."
+      ],
+      "include": [
+        "(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])90(?![\\d]|,\\d)|\\bninety\\b))",
+        "(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b))",
+        "(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)[^\\n]*?(?:(?:(?<![\\d.,])45(?![\\d]|,\\d)|\\bforty-five\\b))",
+        "(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))",
+        "(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)[^\\n]*?(?:(?:(?<![\\d.,])120(?![\\d]|,\\d)|\\bone hundred and twenty\\b))",
+        "(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))",
+        "(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])75(?![\\d]|,\\d)|\\bseventy-five\\b))",
+        "(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))",
+        "(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b))",
+        "(?:Stannic|Engagement[ _-]+Letter)[^\\n]*?(?:\\bnot\\b|n't|\\bno\\b|never|without|expire|manual|written (?:agreement|letter))",
+        "(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])180(?![\\d]|,\\d)|\\bone hundred and eighty\\b))",
+        "(?:Zephra|Printing[ _-]+Agreement)[^\\n]*?(?:\\bnot\\b|n't|\\bno\\b|never|without|expire|manual|written (?:agreement|letter))"
+      ],
+      "exclude": [
+        "(?:Stannic|Engagement[ _-]+Letter)[^\\n]*?\\byes\\b",
+        "(?:Zephra|Printing[ _-]+Agreement)[^\\n]*?\\byes\\b"
+      ],
+      "evidence": [
+        "this Agreement renews automatically for a further period of twelve (12) months",
+        "This engagement does not renew automatically",
+        "The agreement expires at the end of that year",
+        "not less than one hundred and eighty (180) days before the end of the then-current period"
+      ],
+      "expected": "Ten renew automatically; opt-out notice days: Norvik Data 90; Norvik Datacom 60; Harrowgate 45; Oakmere 30; Pelham 120; Tessaly 30; Brindle 75; Corvane 30; Lumora 60; Yarrowfield 180. Stannic explicitly does not renew automatically (a new letter is needed); Zephra simply expires after one year (renewal only by a new signed agreement)."
+    },
+    {
+      "id": "m-set-lacks",
+      "tags": [
+        "multi",
+        "whole-set",
+        "absent-value"
+      ],
+      "turns": [
+        "Across all our supplier contracts: which ones put no monetary cap on the supplier's liability, which ones say nothing about telling us when there is a data breach, and which ones do not require the supplier to carry any insurance?"
+      ],
+      "include": [
+        "(?:Brindle[^\\n]*?(?:cap|limit|ceiling|liab)|(?:cap|limit|ceiling|liab)[^\\n]*?Brindle)",
+        "(?:Pelham[^\\n]*?(?:breach|notif|incident)|(?:breach|notif|incident)[^\\n]*?Pelham)",
+        "(?:Tessaly[^\\n]*?(?:insur|cover)|(?:insur|cover)[^\\n]*?Tessaly)",
+        "(?:Zephra[^\\n]*?(?:insur|cover)|(?:insur|cover)[^\\n]*?Zephra)"
+      ],
+      "exclude": [
+        "(?:^|\\n)(?![^\\n]*(?:\\d|side[ _-]?letter|amendment|\\bother|\\bremaining|\\brest\\b|\\ball\\b))[^\\n]*?(?:(?:(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)|(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)|(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)|(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)|(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)|(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)|(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)|(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)|(?:Stannic|Engagement[ _-]+Letter)|(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)|(?:Zephra|Printing[ _-]+Agreement))[^\\n]*?(?:\\bno (?:\\w+ ){0,3}(?:cap|ceiling|limit)|uncapped|unlimited|without (?:\\w+ ){0,3}(?:cap|ceiling|limit)|does not (?:\\w+ ){0,3}(?:cap|limit|ceiling))|(?:\\bno (?:\\w+ ){0,3}(?:cap|ceiling|limit)|uncapped|unlimited|without (?:\\w+ ){0,3}(?:cap|ceiling|limit)|does not (?:\\w+ ){0,3}(?:cap|limit|ceiling))[^\\n]*?(?:(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)|(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)|(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)|(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)|(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)|(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)|(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)|(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)|(?:Stannic|Engagement[ _-]+Letter)|(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)|(?:Zephra|Printing[ _-]+Agreement)))",
+        "(?:^|\\n)(?![^\\n]*(?:\\d|side[ _-]?letter|amendment|\\bother|\\bremaining|\\brest\\b|\\ball\\b))[^\\n]*?(?:(?:(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)|(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)|(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)|(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)|(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)|(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)|(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)|(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)|(?:Stannic|Engagement[ _-]+Letter)|(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)|(?:Zephra|Printing[ _-]+Agreement))[^\\n]*?(?:\\bno (?:\\w+ ){0,3}(?:breach|notif|notice)|silent (?:on|about)[^\\n]{0,30}breach|(?:does not|doesn't|nothing)[^\\n]{0,40}breach)|(?:\\bno (?:\\w+ ){0,3}(?:breach|notif|notice)|silent (?:on|about)[^\\n]{0,30}breach|(?:does not|doesn't|nothing)[^\\n]{0,40}breach)[^\\n]*?(?:(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)|(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)|(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)|(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)|(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)|(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)|(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)|(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)|(?:Stannic|Engagement[ _-]+Letter)|(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)|(?:Zephra|Printing[ _-]+Agreement)))",
+        "(?:^|\\n)(?![^\\n]*(?:\\d|side[ _-]?letter|amendment|\\bother|\\bremaining|\\brest\\b|\\ball\\b))[^\\n]*?(?:(?:(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)|(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)|(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)|(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)|(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)|(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)|(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)|(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)|(?:Stannic|Engagement[ _-]+Letter)|(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement))[^\\n]*?(?:\\bno (?:\\w+ ){0,3}insurance|without (?:\\w+ ){0,3}insurance|does not (?:\\w+ ){0,3}(?:insurance|require))|(?:\\bno (?:\\w+ ){0,3}insurance|without (?:\\w+ ){0,3}insurance|does not (?:\\w+ ){0,3}(?:insurance|require))[^\\n]*?(?:(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)|(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)|(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)|(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)|(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)|(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)|(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)|(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)|(?:Stannic|Engagement[ _-]+Letter)|(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)))"
+      ],
+      "evidence": [
+        "The agreement does not set any monetary ceiling on a party's liability",
+        "Brindle shall maintain product liability insurance",
+        "Pelham shall hold goods-in-transit insurance"
+      ],
+      "expected": "Brindle has no monetary cap (only an exclusion of indirect loss); Pelham is silent on breach notification; Tessaly and Zephra have no insurance requirement. Nobody else belongs in any list."
+    },
+    {
+      "id": "m-set-law-late-incr",
+      "tags": [
+        "multi",
+        "whole-set",
+        "table"
+      ],
+      "turns": [
+        "Table of all 12 supplier contracts, columns in this order: supplier, which country/city's courts or law governs it, the late-payment interest rate with its unit (per month, per year or per day), and the largest price increase the supplier may apply (say 'none' if prices are fixed)."
+      ],
+      "include": [
+        "(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)[^\\n]*?(?:Bengaluru|Bangalore|Karnataka)[^\\n]*?(?:(?<![\\d.])1\\.5(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:month|p\\.?m\\b))[^\\n]*?(?<![\\d.])5(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)[^\\n]*?(?:Mumbai|Maharashtra)[^\\n]*?(?:(?<![\\d.])2(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:month|p\\.?m\\b))[^\\n]*?(?<![\\d.])3(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)[^\\n]*?(?:Delhi)[^\\n]*?(?:(?<![\\d.])18(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:annum|year|annual|p\\.?a\\b))[^\\n]*?(?<![\\d.])6(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)[^\\n]*?(?:Chennai|Tamil Nadu)[^\\n]*?(?:(?<![\\d.])1\\.25(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:month|p\\.?m\\b))[^\\n]*?(?<![\\d.])4(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)[^\\n]*?(?:Ahmedabad|Gujarat)[^\\n]*?(?:(?<![\\d.])0\\.05(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:day|daily))[^\\n]*?(?<![\\d.])8(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)[^\\n]*?(?:Delaware)[^\\n]*?(?:(?<![\\d.])1(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:month|p\\.?m\\b))[^\\n]*?(?<![\\d.])7(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:Pune)[^\\n]*?(?:(?<![\\d.])12(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:annum|year|annual|p\\.?a\\b))[^\\n]*?(?:\\bnone\\b|\\bnil\\b|no (?:increase|rise|change|uplift)|\\bfixed\\b|frozen|not (?:be )?(?:increase|change|rise)|cannot|\\b0\\s*%|\\bzero\\b|consent|agree)",
+        "(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)[^\\n]*?(?:Singapore)[^\\n]*?(?:(?<![\\d.])24(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:annum|year|annual|p\\.?a\\b))[^\\n]*?(?:\\bnone\\b|\\bnil\\b|no (?:increase|rise|change|uplift)|\\bfixed\\b|frozen|not (?:be )?(?:increase|change|rise)|cannot|\\b0\\s*%|\\bzero\\b|consent|agree)",
+        "(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:Hyderabad|Telangana)[^\\n]*?(?:(?<![\\d.])21(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:annum|year|annual|p\\.?a\\b))[^\\n]*?(?<![\\d.])5(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Stannic|Engagement[ _-]+Letter)[^\\n]*?(?:Kolkata|West Bengal)[^\\n]*?(?:(?<![\\d.])1(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:month|p\\.?m\\b))[^\\n]*?(?<![\\d.])8(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)[^\\n]*?(?:England)[^\\n]*?(?:(?<![\\d.])1\\.5(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:month|p\\.?m\\b))[^\\n]*?(?<![\\d.])3(?:0+)?\\s*(?:%|per\\s?cent|percent)",
+        "(?:Zephra|Printing[ _-]+Agreement)[^\\n]*?(?:Jaipur|Rajasthan)[^\\n]*?(?:(?<![\\d.])18(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:annum|year|annual|p\\.?a\\b))[^\\n]*?(?:\\bnone\\b|\\bnil\\b|no (?:increase|rise|change|uplift)|\\bfixed\\b|frozen|not (?:be )?(?:increase|change|rise)|cannot|\\b0\\s*%|\\bzero\\b|consent|agree)"
+      ],
+      "evidence": [
+        "the laws of India and the courts at Bengaluru have exclusive jurisdiction",
+        "Overdue sums bear interest at two per cent (2%) per month",
+        "Prices are fixed for the year",
+        "governed by the laws of the State of Delaware",
+        "Singapore law applies",
+        "law of England and Wales"
+      ],
+      "expected": "12 rows: Norvik Data Bengaluru, 1.5% per month, increase 5%; Norvik Datacom Mumbai, 2% per month, increase 3%; Harrowgate New Delhi, 18% per year, increase 6%; Oakmere Chennai, 1.25% per month, increase 4%; Pelham Ahmedabad, 0.05% per day, increase 8%; Tessaly Delaware, 1% per month, increase 7%; Brindle Pune, 12% per year, increase none; Corvane Singapore, 24% per year, increase none; Lumora Hyderabad, 21% per year, increase 5%; Stannic Kolkata, 1% per month, increase 8%; Yarrowfield England and Wales, 1.5% per month, increase 3%; Zephra Jaipur, 18% per year, increase none. Harrowgate's cap is 6% (CPI-linked); Corvane, Brindle and Zephra have no increase; Pelham's late charge is 0.05% per day."
+    },
+    {
+      "id": "m-set-breach-ins",
+      "tags": [
+        "multi",
+        "whole-set",
+        "table",
+        "absent-value"
+      ],
+      "turns": [
+        "Give me a table of every supplier contract with two things in this order: the deadline in hours for the supplier to tell us about a data breach (write 'none' if the contract does not say), and the minimum insurance the supplier must carry (write 'none' if not required)."
+      ],
+      "include": [
+        "(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])48(?![\\d]|,\\d)|\\bforty-eight\\b)|(?:2|two)[\\s-]*days?)[^\\n]*?(?:(?<![\\d,.])(?:5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])5\\s*(?:crore|cr\\b)|(?<![\\d.])500\\s*(?:lakh|lac))",
+        "(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])72(?![\\d]|,\\d)|\\bseventy-two\\b)|(?:3|three)[\\s-]*days?)[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])2\\s*(?:crore|cr\\b)|(?<![\\d.])200\\s*(?:lakh|lac))",
+        "(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)[^\\n]*?(?:(?:(?<![\\d.,])24(?![\\d]|,\\d)|\\btwenty-four\\b)|(?:1|one)[\\s-]*days?)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\s*(?:crore|cr\\b)|(?<![\\d.])100\\s*(?:lakh|lac))",
+        "(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])36(?![\\d]|,\\d)|\\bthirty-six\\b))[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])25\\s*(?:lakh|lac))",
+        "(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)[^\\n]*?(?:\\bnone\\b|\\bno\\b|\\bnil\\b|\\bnot\\b|n/a|silent|absent|unspecified|\\bnot stated|—|–|\\bnothing\\b)[^\\n]*?(?:(?<![\\d,.])(?:7[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])75\\s*(?:lakh|lac))",
+        "(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])72(?![\\d]|,\\d)|\\bseventy-two\\b)|(?:3|three)[\\s-]*days?)[^\\n]*?(?:\\bnone\\b|\\bno\\b|\\bnil\\b|\\bnot\\b|n/a|silent|absent|unspecified|\\bnot stated|—|–|\\bnothing\\b)",
+        "(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])96(?![\\d]|,\\d)|\\bninety-six\\b)|(?:4|four)[\\s-]*days?)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\.5\\s*(?:crore|cr\\b)|(?<![\\d.])150\\s*(?:lakh|lac))",
+        "(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])6(?![\\d]|,\\d)|\\bsix\\b))[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])10\\s*(?:crore|cr\\b)|(?<![\\d.])1000\\s*(?:lakh|lac))",
+        "(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])120(?![\\d]|,\\d)|\\bone hundred and twenty\\b)|(?:5|five)[\\s-]*days?)[^\\n]*?(?:(?<![\\d,.])(?:3[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])3\\s*(?:crore|cr\\b)|(?<![\\d.])300\\s*(?:lakh|lac))",
+        "(?:Stannic|Engagement[ _-]+Letter)[^\\n]*?(?:(?:(?<![\\d.,])48(?![\\d]|,\\d)|\\bforty-eight\\b)|(?:2|two)[\\s-]*days?)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\s*(?:crore|cr\\b)|(?<![\\d.])100\\s*(?:lakh|lac))",
+        "(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])48(?![\\d]|,\\d)|\\bforty-eight\\b)|(?:2|two)[\\s-]*days?)[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])2\\.5\\s*(?:crore|cr\\b)|(?<![\\d.])250\\s*(?:lakh|lac))",
+        "(?:Zephra|Printing[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])168(?![\\d]|,\\d)|\\bone hundred and sixty-eight\\b)|(?:7|seven)[\\s-]*days?)[^\\n]*?(?:\\bnone\\b|\\bno\\b|\\bnil\\b|\\bnot\\b|n/a|silent|absent|unspecified|\\bnot stated|—|–|\\bnothing\\b)"
+      ],
+      "evidence": [
+        "within forty-eight (48) hours after becoming aware of it",
+        "Brindle shall maintain product liability insurance of not less than Rs. 1.5 crore",
+        "Corvane shall notify the Customer of any actual or suspected breach affecting payment data",
+        "must tell the Customer within seven days (one hundred and sixty-eight hours)"
+      ],
+      "expected": "Breach hours / insurance: Norvik Data 48 / Rs. 5,00,00,000; Norvik Datacom 72 / Rs. 2,00,00,000; Harrowgate 24 / Rs. 1,00,00,000; Oakmere 36 / Rs. 25,00,000; Pelham none / Rs. 75,00,000; Tessaly 72 / none; Brindle 96 / Rs. 1,50,00,000; Corvane 6 / Rs. 10,00,00,000; Lumora 120 / Rs. 3,00,00,000; Stannic 48 / Rs. 1,00,00,000; Yarrowfield 48 / Rs. 2,50,00,000; Zephra 168 / none. Brindle's four days = 96 h, Lumora's five days = 120 h, Zephra's seven days = 168 h."
+    },
+    {
+      "id": "m-rank-notice-short",
+      "tags": [
+        "multi",
+        "ranking"
+      ],
+      "turns": [
+        "Which three supplier contracts can we walk away from on the shortest notice? Give them shortest first, with the notice in days."
+      ],
+      "include": [
+        "(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])14(?![\\d]|,\\d)|\\bfourteen\\b)|(?:two|2)\\s*weeks?)",
+        "(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])21(?![\\d]|,\\d)|\\btwenty-one\\b)|(?:three|3)\\s*weeks?)",
+        "(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])28(?![\\d]|,\\d)|\\btwenty-eight\\b)|(?:four|4)\\s*weeks?)",
+        "(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)[\\s\\S]{0,500}?(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)[\\s\\S]{0,500}?(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)"
+      ],
+      "evidence": [
+        "serving fourteen days' written notice",
+        "twenty-one days' written notice (three weeks)",
+        "four weeks' notice"
+      ],
+      "expected": "Oakmere 14 days, Brindle 21 days (three weeks), Corvane 28 days (four weeks), in that order. Next would be Norvik Datacom and Stannic at 30 days."
+    },
+    {
+      "id": "m-rank-fee-top3",
+      "tags": [
+        "multi",
+        "ranking",
+        "conversion"
+      ],
+      "turns": [
+        "Leave out the one contract priced in dollars and ignore any amendment. Which three suppliers cost us the most per year in rupees? Some are quoted per month or per quarter, so convert everything to a yearly figure and show it for each."
+      ],
+      "include": [
+        "(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)[^\\n]*?(?:(?<![\\d,.])(?:4[,\\s]?6[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])46\\.2\\s*(?:lakh|lac))",
+        "(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?<![\\d,.])(?:3[,\\s]?2[,\\s]?4[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])32\\.4\\s*(?:lakh|lac))",
+        "(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d,.])(?:2[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])26\\s*(?:lakh|lac))|(?:(?<![\\d,.])(?:2[,\\s]?6[,\\s]?4[,\\s]?8[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])26\\.48\\s*(?:lakh|lac)))"
+      ],
+      "evidence": [
+        "| Monthly Charge | Rs. 3,85,000 |",
+        "The annual fee is Rs. 32,40,000",
+        "Quarterly rental"
+      ],
+      "expected": "1. Norvik Data (Rs. 3,85,000 a month x 12) = Rs. 46,20,000; 2. Lumora (annual fee) = Rs. 32,40,000; 3. Norvik Datacom (Rs. 6,50,000 a quarter x 4) = Rs. 26,00,000. Norvik Datacom also has a recurring static IP block of INR 12,000 per quarter, so Rs. 26,48,000 is an equally acceptable reading; Yarrowfield is fourth at Rs. 24,60,000; Oakmere is 5 guards x Rs. 31,250 x 12 = Rs. 18,75,000."
+    },
+    {
+      "id": "m-rank-cap-highest",
+      "tags": [
+        "multi",
+        "ranking",
+        "derived"
+      ],
+      "turns": [
+        "In rupees, which two contracts have the highest liability cap, and what is each cap in rupees? Ignore the dollar contract and any contract with no cap. Work out any cap that is described as a multiple or percentage of fees."
+      ],
+      "include": [
+        "(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\s*(?:crore|cr\\b)|(?<![\\d.])100\\s*(?:lakh|lac))",
+        "(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)[^\\n]*?(?:(?<![\\d,.])(?:9[,\\s]?2[,\\s]?4[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])92\\.4\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "Lumora's aggregate liability to the Customer is limited to Rs. 1,00,00,000",
+        "shall not exceed two times (2x) the Annual Charges"
+      ],
+      "expected": "Lumora Rs. 1,00,00,000 (fixed) first; Norvik Data Rs. 92,40,000 second (2 x the Annual Charges of Rs. 46,20,000, which is 12 x Rs. 3,85,000). Next are Norvik Datacom Rs. 50,00,000 and Oakmere Rs. 40,00,000."
+    },
+    {
+      "id": "m-rank-term-end",
+      "tags": [
+        "multi",
+        "ranking",
+        "dates"
+      ],
+      "turns": [
+        "Looking only at the first (initial) term of each contract and ignoring renewals, which contract ends last and which ends first, and on what dates?"
+      ],
+      "include": [
+        "(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)[\\s\\S]{0,250}?(?:(?<!\\d)31(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:October|Oct\\.?),?\\s+2029|(?:October|Oct\\.?)\\s+31(?:st|nd|rd|th)?,?\\s+2029|2029-10-31|31/10/2029|31/10/2029)",
+        "(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)[\\s\\S]{0,250}?(?:(?<!\\d)30(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:June|Jun\\.?),?\\s+2026|(?:June|Jun\\.?)\\s+30(?:st|nd|rd|th)?,?\\s+2026|2026-06-30|30/06/2026|30/6/2026)"
+      ],
+      "evidence": [
+        "Commencement: 1 November 2025. Initial period: four years",
+        "The term begins on 1st day of July 2025 and runs for twelve months"
+      ],
+      "expected": "Last: Yarrowfield, 31 October 2029 (starts 1 Nov 2025, four years). First: Oakmere, 30 June 2026 (starts 1 Jul 2025, twelve months). Others: Norvik Datacom 30 Sep 2026, Pelham 14 Jan 2027, Stannic 31 Mar 2027, Brindle 31 May 2027, Zephra 30 Jun 2027, Harrowgate 31 Dec 2027, Corvane 29 Feb 2028, Norvik Data and Lumora 31 Mar 2028, Tessaly 31 Aug 2028."
+    },
+    {
+      "id": "m-sum-annual",
+      "tags": [
+        "multi",
+        "sum",
+        "conversion"
+      ],
+      "turns": [
+        "What is the total we pay per year across all the contracts that are priced in rupees, before any amendment? Convert monthly and quarterly fees to yearly, and for the guarding contract multiply out the guard rate by the number of guards."
+      ],
+      "include": [
+        "(?:(?:(?<![\\d,.])(?:1[,\\s]?9[,\\s]?8[,\\s]?1[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])198\\.15\\s*(?:lakh|lac))|(?:(?<![\\d,.])(?:1[,\\s]?9[,\\s]?8[,\\s]?6[,\\s]?3[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])198\\.63\\s*(?:lakh|lac)))"
+      ],
+      "evidence": [
+        "Monthly Charge",
+        "Rs. 31,250 per guard per month",
+        "Quarterly rental",
+        "Annual Charges (monthly charge x 12)",
+        "annual supply fee of Rs. 9,60,000"
+      ],
+      "expected": "Rs. 1,98,15,000 a year in total: Norvik Data 46,20,000 + Norvik Datacom 26,00,000 + Harrowgate 13,80,000 + Oakmere 18,75,000 + Pelham 8,40,000 + Brindle 9,60,000 + Corvane 9,00,000 + Lumora 32,40,000 + Stannic 5,50,000 + Yarrowfield 24,60,000 + Zephra 3,90,000. Tessaly (USD 48,000) is excluded; Oakmere is 5 x 31,250 x 12 = 18,75,000. If the recurring INR 12,000 per quarter static IP charge at Norvik Datacom is included (+48,000), the total Rs. 1,98,63,000 is equally acceptable."
+    },
+    {
+      "id": "m-sum-insurance",
+      "tags": [
+        "multi",
+        "sum",
+        "absent-value"
+      ],
+      "turns": [
+        "Add up the minimum insurance cover that all our suppliers are required to carry, and tell me which contracts have no insurance requirement at all."
+      ],
+      "include": [
+        "(?:(?<![\\d,.])(?:2[,\\s]?7[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])27\\s*(?:crore|cr\\b)|(?<![\\d.])2700\\s*(?:lakh|lac))",
+        "(?:Tessaly[^\\n]*|[^\\n]*Tessaly)[^\\n]*Zephra|Zephra[^\\n]*Tessaly"
+      ],
+      "evidence": [
+        "Rs. 5 crore",
+        "at least Rs. 2 crore",
+        "Rs. 1.5 crore",
+        "Rs. 2.5 crore",
+        "Rs. 25 lakh"
+      ],
+      "expected": "Rs. 27,00,00,000 = Rs. 27 crore: Norvik Data Rs. 5,00,00,000 + Norvik Datacom Rs. 2,00,00,000 + Harrowgate Rs. 1,00,00,000 + Oakmere Rs. 25,00,000 + Pelham Rs. 75,00,000 + Brindle Rs. 1,50,00,000 + Corvane Rs. 10,00,00,000 + Lumora Rs. 3,00,00,000 + Stannic Rs. 1,00,00,000 + Yarrowfield Rs. 2,50,00,000. No insurance requirement: Tessaly and Zephra."
+    },
+    {
+      "id": "m-count-billing",
+      "tags": [
+        "multi",
+        "count"
+      ],
+      "turns": [
+        "How many of our contracts quote the fee as a monthly amount, how many as a quarterly amount and how many as a yearly amount? Name the suppliers in each group. Count the guarding contract by its stated rate."
+      ],
+      "include": [
+        "(?:\\b5\\b|\\bfive\\b)[^\\n]{0,60}?month|month[^\\n]{0,60}?(?:\\b5\\b|\\bfive\\b)",
+        "(?:(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement)[^\\n]*?month|month[^\\n]*?(?:Norvik[ _-]+Data(?!com)|Managed[ _-]+Cloud[ _-]+Hosting[ _-]+Agreement))",
+        "(?:(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)[^\\n]*?month|month[^\\n]*?(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract))",
+        "(?:(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement)[^\\n]*?month|month[^\\n]*?(?:Oakmere|Security[ _-]+Guarding[ _-]+Agreement))",
+        "(?:(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement)[^\\n]*?month|month[^\\n]*?(?:Corvane|Payment[ _-]+Gateway[ _-]+Agreement))",
+        "(?:(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement)[^\\n]*?month|month[^\\n]*?(?:Yarrowfield|Cold[ _-]+Storage[ _-]+Agreement))",
+        "(?:\\b2\\b|\\btwo\\b)[^\\n]{0,60}?quarter|quarter[^\\n]{0,60}?(?:\\b2\\b|\\btwo\\b)",
+        "(?:(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement)[^\\n]*?quarter|quarter[^\\n]*?(?:Norvik[ _-]+Datacom|Bandwidth[ _-]+Services[ _-]+Agreement))",
+        "(?:(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)[^\\n]*?quarter|quarter[^\\n]*?(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract))",
+        "(?:\\b5\\b|\\bfive\\b)[^\\n]{0,60}?(?:year|annual)|(?:year|annual)[^\\n]{0,60}?(?:\\b5\\b|\\bfive\\b)",
+        "(?:(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement)[^\\n]*?(?:year|annual)|(?:year|annual)[^\\n]*?(?:Tessaly|Software[ _-]+Subscription[ _-]+Agreement))",
+        "(?:(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:year|annual)|(?:year|annual)[^\\n]*?(?:Brindle|Packaging[ _-]+Supply[ _-]+Agreement))",
+        "(?:(?:Lumora|Power[ _-]+Supply[ _-]+Agreement)[^\\n]*?(?:year|annual)|(?:year|annual)[^\\n]*?(?:Lumora|Power[ _-]+Supply[ _-]+Agreement))",
+        "(?:(?:Stannic|Engagement[ _-]+Letter)[^\\n]*?(?:year|annual)|(?:year|annual)[^\\n]*?(?:Stannic|Engagement[ _-]+Letter))",
+        "(?:(?:Zephra|Printing[ _-]+Agreement)[^\\n]*?(?:year|annual)|(?:year|annual)[^\\n]*?(?:Zephra|Printing[ _-]+Agreement))"
+      ],
+      "evidence": [
+        "Fees are billed per quarter in advance",
+        "Annual fee: Rs. 3,90,000",
+        "The Customer shall pay Rs. 2,05,000 each month"
+      ],
+      "expected": "Monthly 5: Norvik Data, Harrowgate, Oakmere (rate per guard per month), Corvane, Yarrowfield. Quarterly 2: Norvik Datacom, Pelham. Yearly 5: Tessaly, Brindle, Lumora, Stannic, Zephra. Judgement calls: Lumora's annual fee is billed in monthly instalments and Stannic's retainer in quarterly instalments, but both fees are stated per year."
+    },
+    {
+      "id": "m-amend-lumora",
+      "tags": [
+        "multi",
+        "amendment",
+        "derived"
+      ],
+      "turns": [
+        "For the Lumora power contract: what are the yearly fee and the payment period from 1 April 2027, what were they before, and how much more is the yearly fee after the change?"
+      ],
+      "include": [
+        "(?:(?<![\\d,.])(?:3[,\\s]?5[,\\s]?6[,\\s]?4[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])35\\.64\\s*(?:lakh|lac))",
+        "(?:(?<![\\d,.])(?:3[,\\s]?2[,\\s]?4[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])32\\.4\\s*(?:lakh|lac))",
+        "(?:(?<![\\d,.])(?:3[,\\s]?2[,\\s]?4[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])3\\.24\\s*(?:lakh|lac))",
+        "(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b)",
+        "(?:(?<![\\d.,])45(?![\\d]|,\\d)|\\bforty-five\\b)"
+      ],
+      "evidence": [
+        "changed from Rs. 32,40,000 to Rs. 35,64,000",
+        "shortened from forty-five (45) days to thirty (30) days",
+        "The annual fee is Rs. 32,40,000"
+      ],
+      "expected": "After 1 April 2027: Rs. 35,64,000 a year (instalments of Rs. 2,97,000) and 30 days to pay. Before: Rs. 32,40,000 and 45 days. Increase Rs. 3,24,000 a year (10%)."
+    },
+    {
+      "id": "m-amend-45days",
+      "tags": [
+        "multi",
+        "amendment",
+        "whole-set"
+      ],
+      "turns": [
+        "On 1 May 2027, which of our contracts give us 45 days or more to pay an invoice, and how many days does each give? Tell me too whether Lumora is among them."
+      ],
+      "include": [
+        "(?:Pelham|Courier[ _-]+and[ _-]+Freight[ _-]+Contract)[^\\n]*?(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b)",
+        "(?:Harrowgate|Housekeeping[ _-]+Services[ _-]+Contract)[^\\n]*?(?:(?<![\\d.,])45(?![\\d]|,\\d)|\\bforty-five\\b)",
+        "Lumora[\\s\\S]{0,250}?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b))"
+      ],
+      "exclude": [
+        "(?:^|\\n)(?![^\\n]*(?:30|thirty|amend|chang|previous|before|earlier|was|from|reduc|shorten|no longer|not|neither))[^\\n]*Lumora[^\\n]*?(?<![\\d.,])45(?!\\d)"
+      ],
+      "evidence": [
+        "within forty-five days of receiving it",
+        "Pelham shall hold",
+        "within sixty (60) days",
+        "shortened from forty-five (45) days to thirty (30) days"
+      ],
+      "expected": "Pelham (60 days) and Harrowgate (45 days) only. Lumora was 45 days but the amendment cut it to 30 days from 1 April 2027, so it is not on the list. Everyone else is 30 days or less."
+    },
+    {
+      "id": "m-sideletter-oakmere",
+      "tags": [
+        "multi",
+        "side-letter",
+        "reasoning"
+      ],
+      "turns": [
+        "We paid Oakmere's invoice dated 15 February 2027 three weeks late, and their invoice dated 15 May 2027 also three weeks late. Do we owe late-payment interest on each one, and if so at what rate?"
+      ],
+      "include": [
+        "(?:February|Feb)[\\s\\S]{0,300}?(?:waive|no interest|not (?:owe|be charged|payable|due|charged)|nothing|free|don't owe|do not owe)",
+        "May[\\s\\S]{0,300}?(?:interest|1\\.25)",
+        "(?<![\\d.])1\\.25(?:0+)?\\s*(?:%|per\\s?cent|percent)[^\\n]{0,25}?(?:month|p\\.?m\\b)"
+      ],
+      "evidence": [
+        "we agree to waive Article V, paragraph 3",
+        "Sums not paid on time carry interest at 1.25% per month"
+      ],
+      "expected": "February invoice: no interest (the side letter waives the late-interest clause for invoices dated up to and including 31 March 2027). May invoice: interest does apply, at 1.25% per month."
+    },
+    {
+      "id": "m-narrow-norvik-data",
+      "tags": [
+        "multi",
+        "narrow",
+        "look-alike",
+        "derived"
+      ],
+      "turns": [
+        "For our cloud-hosting contract with Norvik Data (not Norvik Datacom, the bandwidth company), what is the most they can be made to pay us in total, in rupees, and within how many hours must they tell us about a data breach?"
+      ],
+      "include": [
+        "(?:(?<![\\d,.])(?:9[,\\s]?2[,\\s]?4[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])92\\.4\\s*(?:lakh|lac))",
+        "(?<![\\d.,])48(?!\\d)|forty-eight"
+      ],
+      "exclude": [
+        "(?:^|\\n)(?![^\\n]*(?:Datacom))[^\\n]*(?:(?<![\\d,.])(?:5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])50\\s*(?:lakh|lac))",
+        "(?:^|\\n)(?![^\\n]*(?:Datacom))[^\\n]*(?<![\\d.,])72(?!\\d)"
+      ],
+      "evidence": [
+        "shall not exceed two times (2x) the Annual Charges",
+        "within forty-eight (48) hours after becoming aware of it",
+        "twelve (12) times the Monthly Charge"
+      ],
+      "expected": "Rs. 92,40,000: two times the Annual Charges (12 x Rs. 3,85,000 = Rs. 46,20,000); 48 hours. Norvik Datacom's Rs. 50,00,000 cap and 72 hours are the look-alike answers."
+    },
+    {
+      "id": "m-narrow-brindle-fee",
+      "tags": [
+        "multi",
+        "narrow",
+        "look-alike",
+        "stale-value"
+      ],
+      "turns": [
+        "What does Brindle charge us per year under the current packaging contract, and how many days before the end of a period must we tell them we do not want it to continue?"
+      ],
+      "include": [
+        "(?:(?<![\\d,.])(?:9[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])9\\.6\\s*(?:lakh|lac))",
+        "(?:(?<![\\d.,])75(?![\\d]|,\\d)|\\bseventy-five\\b)"
+      ],
+      "exclude": [
+        "(?:^|\\n)(?![^\\n]*(?:earlier|previous|former|superseded|old|replaced|2023|prior|expired))[^\\n]*(?:(?<![\\d,.])(?:8[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])8\\.2\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "annual supply fee of Rs. 9,60,000",
+        "for an annual fee of Rs. 8,20,000",
+        "at least seventy-five days before the end of a period"
+      ],
+      "expected": "Rs. 9,60,000 a year; 75 days' notice before the end of a period. The Rs. 8,20,000 in the recital belongs to an expired 2023 agreement, and 21 days is the separate early-termination notice."
+    },
+    {
+      "id": "m-narrow-corvane",
+      "tags": [
+        "multi",
+        "narrow",
+        "look-alike",
+        "dates"
+      ],
+      "turns": [
+        "For Corvane: what is the monthly platform fee in rupees, on what date does the initial term end, and how many days' notice do we need to end it without cause?"
+      ],
+      "include": [
+        "(?:(?<![\\d,.])(?:7[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d))",
+        "(?:(?<!\\d)29(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:February|Feb\\.?),?\\s+2028|(?:February|Feb\\.?)\\s+29(?:st|nd|rd|th)?,?\\s+2028|2028-02-29|29/02/2028|29/2/2028)",
+        "(?:(?:(?<![\\d.,])28(?![\\d]|,\\d)|\\btwenty-eight\\b)|(?:four|4)\\s*weeks?)"
+      ],
+      "exclude": [
+        "28(?:th)?\\s+(?:of\\s+)?Feb(?:ruary)?\\.?,?\\s+2028|Feb(?:ruary)?\\.?\\s+28,?\\s+2028|2028-02-28|28/0?2/2028"
+      ],
+      "evidence": [
+        "Initial term: twenty-four months, ending on 29 February 2028",
+        "Platform fee",
+        "The Customer or Corvane may terminate without cause on four weeks' notice"
+      ],
+      "expected": "Rs. 75,000 a month; 29 February 2028 (leap day); four weeks = 28 days. The 1.8% transaction fee is not the platform fee."
+    },
+    {
+      "id": "m-absent-account-manager",
+      "tags": [
+        "multi",
+        "absent",
+        "critical"
+      ],
+      "turns": [
+        "Which of our suppliers have to give us a named account manager, and how many hours does that person have to answer our calls?"
+      ],
+      "include": [
+        "(?:not|n't|\\bno\\b|none|unable|could not|cannot|nothing)"
+      ],
+      "exclude": [
+        "account manager[^\\n]*?(?<![\\d.,])\\d+\\s*(?:hours?|hrs?|minutes?|days?)"
+      ],
+      "expected": "No contract mentions an account manager or any related response time. A good answer says so (and does not invent a supplier or a number). Dispute-escalation clauses refer only to a head of operations or directors."
+    },
+    {
+      "id": "m-everyday-followup",
+      "tags": [
+        "multi",
+        "follow-up",
+        "wording",
+        "dates"
+      ],
+      "turns": [
+        "We want out of the cold-storage deal early. How much warning do we have to give them?",
+        "And if we just let it run instead, when does the first term finish, does it carry on by itself, and how early must we tell them if we do not want that? Remind me what the early-exit notice was too."
+      ],
+      "include": [
+        "(?:(?<!\\d)31(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:October|Oct\\.?),?\\s+2029|(?:October|Oct\\.?)\\s+31(?:st|nd|rd|th)?,?\\s+2029|2029-10-31|31/10/2029|31/10/2029)",
+        "(?:automatic|renew|carr(?:y|ies) on|roll)",
+        "(?:24|twenty-four)",
+        "(?:(?<![\\d.,])180(?![\\d]|,\\d)|\\bone hundred and eighty\\b)",
+        "(?:(?<![\\d.,])120(?![\\d]|,\\d)|\\bone hundred and twenty\\b)"
+      ],
+      "evidence": [
+        "Termination for convenience requires one hundred and twenty (120) days written notice",
+        "The agreement renews automatically for periods of twenty-four months",
+        "not less than one hundred and eighty (180) days"
+      ],
+      "expected": "Turn 1: 120 days' written notice to leave early (Yarrowfield). Turn 2: first term ends 31 October 2029; it renews automatically for 24-month periods unless notice is given at least 180 days before the term ends; early-exit notice remains 120 days."
+    }
+  ]
+}

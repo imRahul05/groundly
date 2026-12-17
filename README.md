@@ -39,7 +39,7 @@ pnpm dev
 ```bash
 pnpm run doctor # Color-coded local & Docker diagnostics
 pnpm lint       # Typecheck shared + api, ESLint web
-pnpm test       # 45 tests including live Neon Postgres RLS isolation
+pnpm test       # API tests, including Postgres RLS isolation
 pnpm build      # Production build for all packages
 ```
 
@@ -50,8 +50,9 @@ pnpm build      # Production build for all packages
 Groundly is a `pnpm` TypeScript monorepo: Next.js 16 + Tailwind v4 + TanStack Query on the frontend, Express 5 + Drizzle + Neon Postgres on the backend, and shared Zod schemas in `packages/shared`.
 
 - **Ingestion & tables:** PDFs and DOCX files are uploaded to private S3 storage via presigned URLs and parsed with LlamaParse v2 (push webhooks in production, 1-second polling locally), with automatic fallback to local `unpdf` / `mammoth` parsers. A custom chunker preserves Markdown tables and headings across page breaks before embedding into 1536-dim vectors.
-- **Hybrid retrieval & citations:** Every question runs `pgvector` semantic search + Postgres `tsvector` keyword search combined with Reciprocal Rank Fusion, filtered strictly to `is_active = true` document versions. If retrieval scores are too weak, an abstention gate stops before calling the LLM. Answers stream with inline `[N]` citations that open the exact page, version, and verbatim source passage, followed by a post-generation check on citations and numbers.
-- **Privacy, versioning & real deletes:** All 6 tenant tables enforce PostgreSQL `FORCE ROW LEVEL SECURITY` scoped per request via `withTenantDb(userId, ...)`. Uploading a newer version indexes `v2` in the background while `v1` stays live, then flips the active pointer in one SQL transaction. Deleting a document, version, chat, key, or account runs a real SQL `DELETE CASCADE` and removes the raw file from storage.
+- **One question engine (LangGraph), any model (Vercel AI SDK):** [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/overview) decides the steps of a turn: plan, search, check for gaps, answer, check the claims. The Vercel AI SDK makes every model call, so Gemini, Claude and GPT share the same steps. A question about one topic takes the short path. A question about every document ("compare all my contracts") reads each document separately, so none is skipped, and code does the sums and date maths.
+- **Hybrid retrieval & citations:** Every focused question runs `pgvector` semantic search + Postgres `tsvector` keyword search combined with Reciprocal Rank Fusion, filtered strictly to `is_active = true` document versions. If retrieval scores are too weak, an abstention gate stops before calling the LLM. Answers stream with inline `[N]` citations that open the exact page, version, and verbatim source passage, followed by a post-generation check on citations and numbers.
+- **Privacy, versioning & real deletes:** All 7 tenant tables enforce PostgreSQL `FORCE ROW LEVEL SECURITY` scoped per request via `withTenantDb(userId, ...)`. Uploading a newer version indexes `v2` in the background while `v1` stays live, then flips the active pointer in one SQL transaction. Deleting a document, version, chat, key, or account runs a real SQL `DELETE CASCADE` and removes the raw file from storage.
 - **Untrusted document safety:** Uploads are validated by magic bytes, and retrieved chunks are wrapped in per-request random-nonce `<untrusted_document_chunk>` tags with strict grounding instructions so malicious text inside third-party PDFs cannot hijack the prompt.
 
 ---
@@ -67,8 +68,8 @@ Groundly is a `pnpm` TypeScript monorepo: Next.js 16 + Tailwind v4 + TanStack Qu
 - **Stepped status polling (`3s → 5s → 8s`) instead of WebSockets/SSE:**
   Upload status has a few seconds of delay while indexing, which is fine for PDF processing and avoids holding long-lived serverless connections open. Polling stops completely once no document is in progress.
 
-- **Vercel AI SDK directly instead of LangChain:**
-  Writing retrieval, RRF, prompting, and verification directly took a bit more code up front, but gave me full control over prompts, token budgets, streaming traces, and debugging without framework abstractions in the way.
+- **LangGraph for the steps, Vercel AI SDK for the models:**
+  Search alone missed documents when a question needed the same fact from all of them. Reading each document separately needs parallel workers, retries, and jobs that can pause and resume, which LangGraph provides. I use only LangGraph and its Postgres checkpointer. LangChain's model packages are not used: the AI SDK already covers streaming, caching, reasoning and cost for three providers. Retrieval, prompts and verification stay plain TypeScript. LangSmith tracing is switched off in code, so document text is never sent there.
 
 - **Model-independent BYOK vault + capped starter demo keys:**
   Supporting encrypted DB keys, RAM-only session keys, and server demo keys adds key-resolution logic, but lets evaluators test immediately while letting real users bring any provider they prefer.
@@ -79,6 +80,7 @@ Groundly is a `pnpm` TypeScript monorepo: Next.js 16 + Tailwind v4 + TanStack Qu
 
 - **Redis / BullMQ worker cluster:** Push webhooks, Postgres status transitions, and a lightweight reconciler handle async parsing cleanly without operating extra infrastructure for v1.
 - **Separate cross-encoder reranker:** Hybrid `pgvector` + `tsvector` RRF already handles policy codes, numbers, and tables well without adding latency or another external API dependency.
+- **A screen for long jobs:** The API can read up to 200 documents in a job that pauses for approval and resumes after a restart (`/api/jobs`). The chat covers up to 25 documents per question, and there is no job screen yet.
 - **Team workspaces & shared folders:** The core promise is strict privacy (*"nobody else should ever see my documents"*), so airtight single-tenant RLS came before collaboration features.
 - **PDF bounding-box highlights:** Rendering the exact page number, section heading, and verbatim passage/table works consistently across PDF, DOCX, CSV, and Markdown without brittle coordinate mapping.
 

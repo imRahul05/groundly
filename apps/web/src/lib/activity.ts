@@ -21,6 +21,13 @@ export interface ActivityRow {
   /** The user stopped the reply during this step. */
   wasStopped: boolean;
   durationMs: number | null;
+  /** Documents read so far; set only while a per-document read is running. */
+  progress: ReadProgress | null;
+}
+
+export interface ReadProgress {
+  done: number;
+  total: number;
 }
 
 export interface ActivitySource {
@@ -89,10 +96,25 @@ function groupSources(citations: CitationItem[]): ActivitySource[] {
   );
 }
 
+/** The document being read: one past those finished, never past the total. */
+export function currentDocumentNumber({ done, total }: ReadProgress): number {
+  return Math.min(done + 1, total);
+}
+
+/** Share of documents finished, 0 to 100. */
+export function readPercent({ done, total }: ReadProgress): number {
+  return total > 0 ? Math.round((Math.min(done, total) / total) * 100) : 0;
+}
+
 function describeRow(
   kind: ActivityKind,
   step: TraceStep,
-  state: { isActive: boolean; wasStopped: boolean; documentCount: number }
+  state: {
+    isActive: boolean;
+    wasStopped: boolean;
+    documentCount: number;
+    progress: ReadProgress | null;
+  }
 ): string {
   if (step.status === 'error') {
     return kind === 'search' ? 'Could not search your documents' : 'Could not finish the answer';
@@ -103,7 +125,11 @@ function describeRow(
         ? 'Declined without searching'
         : 'Replied without searching';
     case 'search':
-      if (state.isActive) return 'Searching your documents';
+      if (state.isActive) {
+        return state.progress
+          ? `Reading document ${currentDocumentNumber(state.progress)} of ${state.progress.total}`
+          : 'Searching your documents';
+      }
       if (state.wasStopped) return 'Stopped while searching';
       if (step.status === 'abstained') return 'Found no matching passages';
       return state.documentCount > 0
@@ -168,6 +194,14 @@ export function buildActivity({
   hasAnswer,
 }: ActivityInput): ActivityView {
   const sources = groupSources(citations);
+  const readProgress =
+    steps.find((step) => step.id === 'retrieve')?.progress ?? null;
+  // Documents read one by one are counted from progress; citations only show
+  // the ones the answer used.
+  const documentCount =
+    readProgress && readProgress.done > 0
+      ? Math.min(readProgress.done, readProgress.total)
+      : sources.length;
   const thoughts = parseReasoningSteps(reasoning);
 
   // Chats saved before thinking was timed have reasoning but no 'think' step.
@@ -191,7 +225,8 @@ export function buildActivity({
         label: describeRow(kind, step, {
           isActive: isLive && isRunning,
           wasStopped: !isLive && isRunning,
-          documentCount: sources.length,
+          documentCount,
+          progress: isLive && isRunning ? readProgress : null,
         }),
         detail: step.flaggedClaims?.length
           ? `${step.detail} “${step.flaggedClaims[0]}”`
@@ -200,13 +235,17 @@ export function buildActivity({
         isActive: isLive && isRunning,
         wasStopped: !isLive && isRunning,
         durationMs: step.durationMs ? step.durationMs : null,
+        progress:
+          kind === 'search' && isLive && isRunning ? readProgress : null,
       },
     ];
   });
 
   const activeRow = rows.findLast((row) => row.isActive);
+  // Not the "document 5 of 14" label: screen readers hear one message for the
+  // whole read, not one per document.
   const stage =
-    activeRow?.label ??
+    (activeRow?.progress ? 'Reading your documents' : activeRow?.label) ??
     (rows.length > 0 ? 'Preparing the answer' : 'Reading your question');
 
   if (isLive && !hasAnswer) {
@@ -215,7 +254,7 @@ export function buildActivity({
       headline:
         activeRow?.kind === 'think' && currentThought
           ? stripMarkdownInline(currentThought)
-          : stage,
+          : (activeRow?.label ?? stage),
       stage,
       tone: 'neutral',
       rows,
@@ -226,7 +265,7 @@ export function buildActivity({
 
   const totalMs = rows.reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
   return {
-    headline: summarize(rows, sources.length, isLive ? 0 : totalMs),
+    headline: summarize(rows, documentCount, isLive ? 0 : totalMs),
     stage,
     tone: rows.some((row) => row.tone === 'error') ? 'error' : 'neutral',
     rows,

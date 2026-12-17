@@ -246,6 +246,13 @@ export const traceStepSchema = z.object({
   durationMs: z.number().int().nonnegative().optional(),
   /** Answer sentences the claim check could not support from the cited passages. */
   flaggedClaims: z.array(z.string()).optional(),
+  /** Documents read so far, when a question reads each one separately. */
+  progress: z
+    .object({
+      done: z.number().int().nonnegative(),
+      total: z.number().int().positive(),
+    })
+    .optional(),
 });
 
 export const tokenUsageSchema = z.object({

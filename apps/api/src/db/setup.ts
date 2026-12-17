@@ -220,6 +220,36 @@ export async function initializeDatabase(): Promise<void> {
     CREATE INDEX IF NOT EXISTS messages_user_idx ON messages (user_id)
   `);
 
+  await adminDb.execute(sql`
+    CREATE TABLE IF NOT EXISTS jobs (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status text NOT NULL DEFAULT 'planning',
+      question text NOT NULL,
+      model_id text NOT NULL,
+      reasoning text NOT NULL,
+      scope_document_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+      document_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+      fields jsonb NOT NULL DEFAULT '[]'::jsonb,
+      total integer NOT NULL DEFAULT 0,
+      done integer NOT NULL DEFAULT 0,
+      estimate jsonb,
+      review jsonb NOT NULL DEFAULT '[]'::jsonb,
+      result jsonb,
+      usage jsonb NOT NULL DEFAULT '{"tokens":0,"costUsd":0}'::jsonb,
+      error_message text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await adminDb.execute(sql`
+    ALTER TABLE jobs
+    ADD COLUMN IF NOT EXISTS usage jsonb NOT NULL DEFAULT '{"tokens":0,"costUsd":0}'::jsonb
+  `);
+  await adminDb.execute(sql`
+    CREATE INDEX IF NOT EXISTS jobs_user_idx ON jobs (user_id, created_at)
+  `);
+
   // Defense-in-depth Row-Level Security (RLS) on every tenant table
   const tenantTables = [
     'user_api_keys',
@@ -228,6 +258,7 @@ export async function initializeDatabase(): Promise<void> {
     'document_chunks',
     'conversations',
     'messages',
+    'jobs',
   ];
 
   for (const table of tenantTables) {

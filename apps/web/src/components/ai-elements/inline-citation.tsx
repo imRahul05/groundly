@@ -56,51 +56,72 @@ const CitationContext = createContext<CitationContextValue>({
   isStreaming: false,
 });
 
+const MAX_GLUED_WORD_LENGTH = 24;
+
 function renderTextWithCitations(
   text: string,
   { citationMap, onSelectCitation }: CitationContextValue
 ): ReactNode {
   const parts = text.split(/(\[\d+(?:\s*,\s*\d+)*\])/g);
-  return parts.map((segment, idx) => {
+  const nodes: ReactNode[] = [];
+  // The last word and the chips after it stay together, so a chip never
+  // wraps onto a line of its own.
+  let cluster: ReactNode[] | null = null;
+  const flushCluster = (key: string) => {
+    if (cluster) {
+      nodes.push(
+        <span key={key} className="whitespace-nowrap">
+          {cluster}
+        </span>
+      );
+      cluster = null;
+    }
+  };
+
+  parts.forEach((segment, idx) => {
     const match = /^\[(\d+(?:\s*,\s*\d+)*)\]$/.exec(segment);
     const group = match?.[1];
-    if (!group) {
-      return <Fragment key={idx}>{segment}</Fragment>;
-    }
-
-    const nums = group
+    const nums = (group ?? '')
       .split(',')
       .map((raw) => Number(raw.trim()))
       .filter((n) => Number.isInteger(n) && n > 0);
 
     if (nums.length === 0) {
-      return <Fragment key={idx}>{segment}</Fragment>;
+      // Plain text; when a marker follows, carry its last word into the cluster.
+      const isBeforeMarker = idx + 1 < parts.length;
+      if (cluster && segment === '' && isBeforeMarker) return;
+      flushCluster(`cluster-${idx}`);
+      const tail = isBeforeMarker ? /^([\s\S]*?)(\S+\s*)$/.exec(segment) : null;
+      // A long token (a URL) is never glued: nowrap could push it off a phone screen.
+      if (tail?.[2] && tail[2].trim().length <= MAX_GLUED_WORD_LENGTH) {
+        nodes.push(<Fragment key={idx}>{tail[1]}</Fragment>);
+        cluster = [tail[2]];
+      } else {
+        nodes.push(<Fragment key={idx}>{segment}</Fragment>);
+      }
+      return;
     }
 
-    return (
-      <Fragment key={idx}>
-        {nums.map((num, nIdx) => {
-          const citation = citationMap.get(num);
-          if (!citation) {
-            return (
-              <UnresolvedCitationBadge
-                key={`${idx}-${nIdx}-${num}`}
-                index={num}
-              />
-            );
-          }
-
-          return (
-            <InlineCitationBadge
-              key={`${idx}-${nIdx}-${num}`}
-              citation={citation}
-              onSelect={onSelectCitation}
-            />
-          );
-        })}
-      </Fragment>
-    );
+    const badges = nums.map((num, nIdx) => {
+      const citation = citationMap.get(num);
+      return citation ? (
+        <InlineCitationBadge
+          key={`${idx}-${nIdx}-${num}`}
+          citation={citation}
+          onSelect={onSelectCitation}
+        />
+      ) : (
+        <UnresolvedCitationBadge key={`${idx}-${nIdx}-${num}`} index={num} />
+      );
+    });
+    if (cluster) {
+      cluster.push(...badges);
+    } else {
+      nodes.push(<Fragment key={idx}>{badges}</Fragment>);
+    }
   });
+  flushCluster('cluster-end');
+  return nodes;
 }
 
 function enhanceChildren(
@@ -220,14 +241,21 @@ const MARKDOWN_COMPONENTS: Components = {
       </a>
     );
   },
+  // The inner box caps how wide a column grows, so long names wrap in a
+  // readable column and the table scrolls sideways instead. The first column
+  // is sticky with an opaque fill so it stays in view while scrolling.
   td: ({ children }) => (
-    <td className="border border-border/70 px-3 py-2 text-[13px] leading-snug">
-      <Cited>{children}</Cited>
+    <td className="border border-border/70 px-3 py-2 group align-top text-[13px] leading-snug first:sticky first:left-0 first:z-[1] first:bg-card first:shadow-[inset_-1px_0_0_var(--border)]">
+      <div className="max-w-52 min-w-24 wrap-break-word group-first:max-w-36">
+        <Cited>{children}</Cited>
+      </div>
     </td>
   ),
   th: ({ children }) => (
-    <th className="border border-border/70 bg-muted/60 px-3 py-2 text-left text-[12.5px] font-semibold text-foreground">
-      <Cited>{children}</Cited>
+    <th className="border border-border/70 bg-muted px-3 py-2 text-left group align-bottom text-[12.5px] font-semibold text-foreground first:sticky first:left-0 first:z-[1] first:shadow-[inset_-1px_0_0_var(--border)]">
+      <div className="max-w-52 min-w-20 wrap-break-word group-first:max-w-36">
+        <Cited>{children}</Cited>
+      </div>
     </th>
   ),
   table: CitedTable,
@@ -310,7 +338,7 @@ function InlineCitationBadge({
           <button
             type="button"
             onClick={() => onSelect(citation)}
-            className="mx-0.5 inline-flex -translate-y-0.5 cursor-pointer items-center gap-0.5 rounded-md border border-foreground/15 bg-foreground/[0.06] px-1.5 py-px align-baseline font-mono text-[10.5px] font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-foreground hover:text-background"
+            className="mx-0.5 inline-flex -translate-y-0.5 cursor-pointer items-center gap-0.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring border border-foreground/15 bg-foreground/[0.06] px-1.5 py-px align-baseline font-mono text-[10.5px] font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-foreground hover:text-background"
           />
         }
       >

@@ -1,0 +1,347 @@
+{
+  "documents": [
+    {
+      "key": "corvin",
+      "path": "./fixtures/offer_corvin.md"
+    },
+    {
+      "key": "corwin",
+      "path": "./fixtures/offer_corwin.md"
+    },
+    {
+      "key": "halvern",
+      "path": "./fixtures/offer_halvern.md"
+    },
+    {
+      "key": "ombrelle",
+      "path": "./fixtures/offer_ombrelle.md"
+    },
+    {
+      "key": "tarnwick",
+      "path": "./fixtures/offer_tarnwick.md"
+    },
+    {
+      "key": "brightfield",
+      "path": "./fixtures/offer_brightfield.md"
+    },
+    {
+      "key": "sundarpur",
+      "path": "./fixtures/offer_sundarpur.md"
+    },
+    {
+      "key": "fennimore",
+      "path": "./fixtures/offer_fennimore.md"
+    },
+    {
+      "key": "alderwick",
+      "path": "./fixtures/offer_alderwick.md"
+    },
+    {
+      "key": "alderwick_revised",
+      "path": "./fixtures/offer_alderwick_revised.md"
+    }
+  ],
+  "cases": [
+    {
+      "id": "n-set-terms",
+      "tags": [
+        "multi",
+        "whole-set",
+        "table",
+        "revision",
+        "renamed-term"
+      ],
+      "turns": [
+        "Table of all 9 job offers with these columns in this order: employer, notice period in days (count one month as 30 days, and use the revised offer's figure where an offer has been revised), probation or confirmation period in months (whatever the letter calls the period before you are confirmed), and paid annual leave days."
+      ],
+      "include": [
+        "(?:(?<![A-Za-z])Corvin(?![A-Za-z])|Appointment[ _-]+Letter)[^\\n]*?(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b)|(?:two|2)[\\s-]*months?)[^\\n]*?(?:(?<![\\d.,])3(?![\\d]|,\\d)|\\bthree\\b)[^\\n]*?(?:(?<![\\d.,])24(?![\\d]|,\\d)|\\btwenty-four\\b)",
+        "(?:(?<![A-Za-z])Corwin(?![A-Za-z])|Employment[ _-]+Offer)[^\\n]*?(?:(?:(?<![\\d.,])90(?![\\d]|,\\d)|\\bninety\\b)|(?:three|3)[\\s-]*months?)[^\\n]*?(?:(?<![\\d.,])6(?![\\d]|,\\d)|\\bsix\\b)[^\\n]*?(?:(?<![\\d.,])18(?![\\d]|,\\d)|\\beighteen\\b)",
+        "(?:(?<![A-Za-z])Halvern(?![A-Za-z])|Contract[ _-]+of[ _-]+Employment)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b)|(?:one|1)[\\s-]*months?)[^\\n]*?(?:(?<![\\d.,])2(?![\\d]|,\\d)|\\btwo\\b)[^\\n]*?(?:(?<![\\d.,])21(?![\\d]|,\\d)|\\btwenty-one\\b)",
+        "(?:(?<![A-Za-z])Ombrelle(?![A-Za-z])|Studio[ _-]+Offer[ _-]+Letter)[^\\n]*?(?:(?:(?<![\\d.,])45(?![\\d]|,\\d)|\\bforty-five\\b))[^\\n]*?(?:(?<![\\d.,])4(?![\\d]|,\\d)|\\bfour\\b)[^\\n]*?(?:(?<![\\d.,])20(?![\\d]|,\\d)|\\btwenty\\b)",
+        "(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)[^\\n]*?(?:(?:(?<![\\d.,])90(?![\\d]|,\\d)|\\bninety\\b)|(?:three|3)[\\s-]*months?)[^\\n]*?(?:(?<![\\d.,])6(?![\\d]|,\\d)|\\bsix\\b)[^\\n]*?(?:(?<![\\d.,])25(?![\\d]|,\\d)|\\btwenty-five\\b)",
+        "(?:(?<![A-Za-z])Brightfield(?![A-Za-z])|Employment[ _-]+Terms)[^\\n]*?(?:(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b)|(?:one|1)[\\s-]*months?)[^\\n]*?(?:(?<![\\d.,])3(?![\\d]|,\\d)|\\bthree\\b)[^\\n]*?(?:(?<![\\d.,])22(?![\\d]|,\\d)|\\btwenty-two\\b)",
+        "(?:(?<![A-Za-z])Sundarpur(?![A-Za-z])|Letter[ _-]+of[ _-]+Engagement)[^\\n]*?(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b)|(?:two|2)[\\s-]*months?)[^\\n]*?(?:(?<![\\d.,])6(?![\\d]|,\\d)|\\bsix\\b)[^\\n]*?(?:(?<![\\d.,])30(?![\\d]|,\\d)|\\bthirty\\b)",
+        "(?:(?<![A-Za-z])Fennimore(?![A-Za-z])|Offer[ _-]+and[ _-]+Employment[ _-]+Agreement)[^\\n]*?(?:(?:(?<![\\d.,])90(?![\\d]|,\\d)|\\bninety\\b)|(?:three|3)[\\s-]*months?)[^\\n]*?(?:(?<![\\d.,])6(?![\\d]|,\\d)|\\bsix\\b)[^\\n]*?(?:(?<![\\d.,])26(?![\\d]|,\\d)|\\btwenty-six\\b)",
+        "(?:(?<![A-Za-z])Alderwick(?![A-Za-z])|Letter[ _-]+of[ _-]+Offer)[^\\n]*?(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b)|(?:two|2)[\\s-]*months?)[^\\n]*?(?:(?<![\\d.,])3(?![\\d]|,\\d)|\\bthree\\b)[^\\n]*?(?:(?<![\\d.,])24(?![\\d]|,\\d)|\\btwenty-four\\b)"
+      ],
+      "evidence": [
+        "may end your employment on ninety (90) days' written notice",
+        "The first six (6) months of employment are your Proving Period",
+        "Notice period: ninety (90) days",
+        "Notice period: sixty (60) days (instead of ninety (90) days)",
+        "one month's written notice"
+      ],
+      "expected": "One row per employer (notice days / probation months / leave days): Corvin 60/3/24; Corwin 90/6/18; Halvern 30/2/21; Ombrelle 45/4/20; Tarnwick 90/6/25; Brightfield 30/3/22; Sundarpur 60/6/30; Fennimore 90/6/26; Alderwick 60/3/24. Alderwick is 60 days after the revised offer (90 originally). Tarnwick's 'Proving Period' is its probation. Months converted at 30 days: Halvern one month, Sundarpur two months, Corwin and Fennimore three months."
+    },
+    {
+      "id": "n-set-remote-health",
+      "tags": [
+        "multi",
+        "whole-set",
+        "table",
+        "annexure"
+      ],
+      "turns": [
+        "For each of the 9 offers, give me the number of days per week we may work remotely (write 0 if the job is in the office every working day, and 5 if it is fully remote) and the health insurance sum insured in rupees. Columns in that order after the employer name."
+      ],
+      "include": [
+        "(?:(?<![A-Za-z])Corvin(?![A-Za-z])|Appointment[ _-]+Letter)[^\\n]*?(?:(?<![\\d.,])2(?![\\d]|,\\d)|\\btwo\\b)[^\\n]*?(?:(?<![\\d,.])(?:5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])5\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Corwin(?![A-Za-z])|Employment[ _-]+Offer)[^\\n]*?(?:(?<![\\d.,])0(?![\\d.,])|\\bnone\\b|\\bzero\\b|no remote|office[- ]only|office every (?:working )?day|every (?:working )?day (?:in|at) the office|all (?:working )?days (?:in|at) the office|not (?:available|allowed|permitted|eligible))[^\\n]*?(?:(?<![\\d,.])(?:3[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])3\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Halvern(?![A-Za-z])|Contract[ _-]+of[ _-]+Employment)[^\\n]*?(?:(?<![\\d.,])1(?![\\d]|,\\d)|\\bone\\b)[^\\n]*?(?:(?<![\\d,.])(?:4[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])4\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Ombrelle(?![A-Za-z])|Studio[ _-]+Offer[ _-]+Letter)[^\\n]*?(?:(?<![\\d.,])3(?![\\d]|,\\d)|\\bthree\\b)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])10\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)[^\\n]*?(?:(?<![\\d.,])2(?![\\d]|,\\d)|\\btwo\\b)[^\\n]*?(?:(?<![\\d,.])(?:5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])5\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Brightfield(?![A-Za-z])|Employment[ _-]+Terms)[^\\n]*?(?:(?<![\\d.,])5(?![\\d]|,\\d)|\\bfive\\b|fully remote)[^\\n]*?(?:(?<![\\d,.])(?:7[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])7\\.5\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Sundarpur(?![A-Za-z])|Letter[ _-]+of[ _-]+Engagement)[^\\n]*?(?:(?<![\\d.,])0(?![\\d.,])|\\bnone\\b|\\bzero\\b|no remote|office[- ]only|office every (?:working )?day|every (?:working )?day (?:in|at) the office|all (?:working )?days (?:in|at) the office|not (?:available|allowed|permitted|eligible))[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])2\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Fennimore(?![A-Za-z])|Offer[ _-]+and[ _-]+Employment[ _-]+Agreement)[^\\n]*?(?:(?<![\\d.,])3(?![\\d]|,\\d)|\\bthree\\b)[^\\n]*?(?:(?<![\\d,.])(?:6[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])6\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Alderwick(?![A-Za-z])|Letter[ _-]+of[ _-]+Offer)[^\\n]*?(?:(?<![\\d.,])4(?![\\d]|,\\d)|\\bfour\\b)[^\\n]*?(?:(?<![\\d,.])(?:5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])5\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "You may work from home two days a week",
+        "Group mediclaim insurance of Rs. 3,00,000",
+        "| Health insurance sum insured | Rs. 7,50,000 |",
+        "Three days a week you work remotely",
+        "work remotely three days each week"
+      ],
+      "expected": "Remote days / health cover: Corvin 2 / Rs. 5,00,000; Corwin 0 / Rs. 3,00,000; Halvern 1 / Rs. 4,00,000; Ombrelle 3 / Rs. 10,00,000; Tarnwick 2 / Rs. 5,00,000; Brightfield 5 / Rs. 7,50,000; Sundarpur 0 / Rs. 2,00,000; Fennimore 3 / Rs. 6,00,000; Alderwick 4 / Rs. 5,00,000. Brightfield's remote working and health figures appear only in its Annexure A table. Ombrelle's remote days: three at home, two in the studio; Corwin is 0; Tarnwick has three office days and two remote."
+    },
+    {
+      "id": "n-set-bonus-clawback",
+      "tags": [
+        "multi",
+        "whole-set",
+        "table",
+        "distractor"
+      ],
+      "turns": [
+        "List every offer's joining bonus (or signing or welcome payment) in rupees and the number of months within which we would have to pay it back if we resign. Write none where an offer has no joining bonus. Ignore other bonuses such as referral or retention rewards."
+      ],
+      "include": [
+        "(?:(?<![A-Za-z])Corvin(?![A-Za-z])|Appointment[ _-]+Letter)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\.5\\s*(?:lakh|lac))[^\\n]*?(?:(?<![\\d.,])12(?![\\d]|,\\d)|\\btwelve\\b)",
+        "(?:(?<![A-Za-z])Corwin(?![A-Za-z])|Employment[ _-]+Offer)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\s*(?:lakh|lac))[^\\n]*?(?:(?<![\\d.,])6(?![\\d]|,\\d)|\\bsix\\b)",
+        "(?:(?<![A-Za-z])Halvern(?![A-Za-z])|Contract[ _-]+of[ _-]+Employment)[^\\n]*?(?:\\bnone\\b|\\bno\\b|\\bnil\\b|n/a|not applicable|—|–|nothing|\\bzero\\b)[^\\n]*?(?:\\bnone\\b|\\bno\\b|\\bnil\\b|n/a|not applicable|—|–|nothing|\\bzero\\b)",
+        "(?:(?<![A-Za-z])Ombrelle(?![A-Za-z])|Studio[ _-]+Offer[ _-]+Letter)[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])2\\s*(?:lakh|lac))[^\\n]*?(?:(?<![\\d.,])9(?![\\d]|,\\d)|\\bnine\\b)",
+        "(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)[^\\n]*?(?:(?<![\\d,.])(?:3[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])3\\.5\\s*(?:lakh|lac))[^\\n]*?(?:(?<![\\d.,])18(?![\\d]|,\\d)|\\beighteen\\b)",
+        "(?:(?<![A-Za-z])Brightfield(?![A-Za-z])|Employment[ _-]+Terms)[^\\n]*?(?:(?<![\\d,.])(?:7[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d))[^\\n]*?(?:(?<![\\d.,])12(?![\\d]|,\\d)|\\btwelve\\b)",
+        "(?:(?<![A-Za-z])Sundarpur(?![A-Za-z])|Letter[ _-]+of[ _-]+Engagement)[^\\n]*?(?:(?<![\\d,.])(?:5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d))[^\\n]*?(?:(?<![\\d.,])6(?![\\d]|,\\d)|\\bsix\\b)",
+        "(?:(?<![A-Za-z])Fennimore(?![A-Za-z])|Offer[ _-]+and[ _-]+Employment[ _-]+Agreement)[^\\n]*?(?:(?<![\\d,.])(?:4[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])4\\s*(?:lakh|lac))[^\\n]*?(?:(?<![\\d.,])12(?![\\d]|,\\d)|\\btwelve\\b)",
+        "(?:(?<![A-Za-z])Alderwick(?![A-Za-z])|Letter[ _-]+of[ _-]+Offer)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\s*(?:lakh|lac))[^\\n]*?(?:(?<![\\d.,])12(?![\\d]|,\\d)|\\btwelve\\b)"
+      ],
+      "evidence": [
+        "If you resign within twelve (12) months of joining, you must repay the whole of it",
+        "There is no joining bonus",
+        "If you choose to leave within nine months of joining, you give the full amount back",
+        "A separate retention bonus of INR 2,00,000"
+      ],
+      "expected": "Bonus / months to repay: Corvin Rs. 1,50,000 / 12; Corwin Rs. 1,00,000 / 6; Halvern none / n/a; Ombrelle Rs. 2,00,000 / 9; Tarnwick Rs. 3,50,000 / 18; Brightfield Rs. 75,000 / 12; Sundarpur Rs. 50,000 / 6; Fennimore Rs. 4,00,000 / 12; Alderwick Rs. 1,00,000 / 12. Ombrelle calls it a joining payment (welcome); Corwin a signing amount; Fennimore a signing bonus (its Rs. 2,00,000 retention bonus and Corvin's Rs. 25,000 referral reward are not joining bonuses)."
+    },
+    {
+      "id": "n-set-equity",
+      "tags": [
+        "multi",
+        "whole-set",
+        "list"
+      ],
+      "turns": [
+        "Which of the offers include stock options? For each one that does, give the number of options and how many years they vest over."
+      ],
+      "include": [
+        "(?:(?<![A-Za-z])Corwin(?![A-Za-z])|Employment[ _-]+Offer)[^\\n]*?(?<![\\d,.])2[,\\s]?5[,\\s]?0[,\\s]?0(?!\\d|,\\d)[^\\n]*?(?:(?<![\\d.,])4(?![\\d]|,\\d)|\\bfour\\b)",
+        "(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)[^\\n]*?(?<![\\d,.])6[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d|,\\d)[^\\n]*?(?:(?<![\\d.,])4(?![\\d]|,\\d)|\\bfour\\b)",
+        "(?:(?<![A-Za-z])Fennimore(?![A-Za-z])|Offer[ _-]+and[ _-]+Employment[ _-]+Agreement)[^\\n]*?(?<![\\d,.])1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0(?!\\d|,\\d)[^\\n]*?(?:(?<![\\d.,])4(?![\\d]|,\\d)|\\bfour\\b)",
+        "(?:(?<![A-Za-z])Alderwick(?![A-Za-z])|Letter[ _-]+of[ _-]+Offer)[^\\n]*?(?<![\\d,.])1[,\\s]?5[,\\s]?0[,\\s]?0(?!\\d|,\\d)[^\\n]*?(?:(?<![\\d.,])3(?![\\d]|,\\d)|\\bthree\\b)"
+      ],
+      "exclude": [
+        "(?:^|\\n)(?![^\\n]*(?:\\bno\\b|\\bnot\\b|none|without|neither|\\bnor\\b|n/a|nil|—|–|ineligible))[^\\n]*(?:(?:(?<![A-Za-z])Corvin(?![A-Za-z])|Appointment[ _-]+Letter)|(?:(?<![A-Za-z])Halvern(?![A-Za-z])|Contract[ _-]+of[ _-]+Employment)|(?:(?<![A-Za-z])Ombrelle(?![A-Za-z])|Studio[ _-]+Offer[ _-]+Letter)|(?:(?<![A-Za-z])Brightfield(?![A-Za-z])|Employment[ _-]+Terms)|(?:(?<![A-Za-z])Sundarpur(?![A-Za-z])|Letter[ _-]+of[ _-]+Engagement))[^\\n]*?\\d"
+      ],
+      "evidence": [
+        "You will be granted 2,500 stock options",
+        "6,000 stock options",
+        "You are granted 10,000 stock options",
+        "Stock options: 1,500 options, vesting over three years"
+      ],
+      "expected": "Corwin 2,500 options over 4 years; Tarnwick 6,000 over 4 years; Fennimore 10,000 over 4 years; Alderwick 1,500 over 3 years. Nobody else offers options (Corvin states its role is not eligible)."
+    },
+    {
+      "id": "n-rank-base",
+      "tags": [
+        "multi",
+        "ranking",
+        "conversion"
+      ],
+      "turns": [
+        "Ignoring the revised offer, which three of the original offers have the highest annual base pay? Convert monthly pay to a year (12 months) and give the yearly base for each. Base pay means before any bonus or variable pay."
+      ],
+      "include": [
+        "(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?8[,\\s]?8[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])28\\.8\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Fennimore(?![A-Za-z])|Offer[ _-]+and[ _-]+Employment[ _-]+Agreement)[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?5[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])25\\.2\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Ombrelle(?![A-Za-z])|Studio[ _-]+Offer[ _-]+Letter)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?9[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])19\\.2\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "Rs. 28,80,000 per annum",
+        "INR 2,10,000 per month",
+        "Your base pay is Rs. 1,60,000 per month"
+      ],
+      "expected": "Tarnwick Rs. 28,80,000; Fennimore Rs. 25,20,000 (2,10,000 x 12); Ombrelle Rs. 19,20,000 (1,60,000 x 12). Alderwick is fourth at Rs. 18,00,000 (original); Corvin 15,00,000; Corwin 14,40,000; Halvern 13,52,000 (650 x 40 x 52)."
+    },
+    {
+      "id": "n-total-year1",
+      "tags": [
+        "multi",
+        "total",
+        "conversion"
+      ],
+      "turns": [
+        "Ignoring the revised offer, work out first-year cash for each original offer as: annual base pay + the variable pay at 100% of its stated target + the joining bonus. Which offer is highest and which is lowest, with their totals in rupees? Also give the figure for Halvern (its pay is hourly: hourly rate x weekly hours x 52 weeks)."
+      ],
+      "include": [
+        "(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)[^\\n]*?(?:(?<![\\d,.])(?:4[,\\s]?0[,\\s]?9[,\\s]?4[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])40\\.94\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Sundarpur(?![A-Za-z])|Letter[ _-]+of[ _-]+Engagement)[^\\n]*?(?:(?<![\\d,.])(?:9[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])9\\.5\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Halvern(?![A-Za-z])|Contract[ _-]+of[ _-]+Employment)[^\\n]*?(?:(?<![\\d,.])(?:1[,\\s]?3[,\\s]?5[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])13\\.52\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "Variable Pay target",
+        "Rs. 650",
+        "The Standard Working Week is forty (40) hours",
+        "for fifty-two (52) weeks in each year",
+        "There is no joining bonus"
+      ],
+      "expected": "Highest Tarnwick Rs. 40,94,000 (base 28,80,000 + variable 30% = 8,64,000 + bonus 3,50,000). Lowest Sundarpur Rs. 9,50,000 (9,00,000 + no variable + 50,000). Halvern Rs. 13,52,000 (650 x 40 x 52; no bonus or variable). For reference: Fennimore 32,22,400; Ombrelle 25,04,000; Alderwick 20,80,000 (original)."
+    },
+    {
+      "id": "n-sum-bonuses",
+      "tags": [
+        "multi",
+        "sum",
+        "count"
+      ],
+      "turns": [
+        "What is the total of all the joining bonuses (signing or welcome payments) across the original offers, how many offers include one, and which offer does not? Ignore retention and referral rewards."
+      ],
+      "include": [
+        "(?:(?<![\\d,.])(?:1[,\\s]?4[,\\s]?2[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])14\\.25\\s*(?:lakh|lac))",
+        "(?:(?<![\\d.,])8(?![\\d]|,\\d)|\\beight\\b)",
+        "(?:Halvern[^\\n]*?(?:no\\b|none|not|without|nil)|(?:no\\b|none|not|without|nil)[^\\n]*?Halvern)"
+      ],
+      "evidence": [
+        "Joining bonus: Rs. 75,000",
+        "A joining bonus of Rs. 50,000",
+        "There is no joining bonus"
+      ],
+      "expected": "Rs. 14,25,000 in total: Corvin 1,50,000 + Corwin 1,00,000 + Ombrelle 2,00,000 + Tarnwick 3,50,000 + Brightfield 75,000 + Sundarpur 50,000 + Fennimore 4,00,000 + Alderwick 1,00,000. Eight offers have one; Halvern does not."
+    },
+    {
+      "id": "n-rev-alderwick",
+      "tags": [
+        "multi",
+        "revision",
+        "derived"
+      ],
+      "turns": [
+        "For the Alderwick offer after the revised offer, what are the annual base pay and the notice period, what were they before the revision, and how much more is the yearly base pay now?"
+      ],
+      "include": [
+        "(?:(?<![\\d,.])(?:2[,\\s]?1[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])21\\.6\\s*(?:lakh|lac))",
+        "(?:(?<![\\d,.])(?:1[,\\s]?8[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])18\\s*(?:lakh|lac))",
+        "(?:(?<![\\d,.])(?:3[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])3\\.6\\s*(?:lakh|lac))",
+        "(?:(?:(?<![\\d.,])60(?![\\d]|,\\d)|\\bsixty\\b)|(?:two|2)[\\s-]*months?)",
+        "(?:(?:(?<![\\d.,])90(?![\\d]|,\\d)|\\bninety\\b)|(?:three|3)[\\s-]*months?)"
+      ],
+      "evidence": [
+        "Base pay: Rs. 21,60,000 per year (instead of Rs. 18,00,000)",
+        "Notice period: sixty (60) days (instead of ninety (90) days)",
+        "Base pay: Rs. 18,00,000 per year"
+      ],
+      "expected": "Now Rs. 21,60,000 and 60 days; before Rs. 18,00,000 and 90 days; difference Rs. 3,60,000 a year."
+    },
+    {
+      "id": "n-rev-top3",
+      "tags": [
+        "multi",
+        "revision",
+        "ranking"
+      ],
+      "turns": [
+        "Taking the revised Alderwick offer into account, which three offers now have the highest annual base pay, and what is each one's yearly base in rupees?"
+      ],
+      "include": [
+        "(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?8[,\\s]?8[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])28\\.8\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Fennimore(?![A-Za-z])|Offer[ _-]+and[ _-]+Employment[ _-]+Agreement)[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?5[,\\s]?2[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])25\\.2\\s*(?:lakh|lac))",
+        "(?:(?<![A-Za-z])Alderwick(?![A-Za-z])|Letter[ _-]+of[ _-]+Offer)[^\\n]*?(?:(?<![\\d,.])(?:2[,\\s]?1[,\\s]?6[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])21\\.6\\s*(?:lakh|lac))"
+      ],
+      "evidence": [
+        "Base pay: Rs. 21,60,000 per year",
+        "Rs. 28,80,000 per annum",
+        "INR 2,10,000 per month"
+      ],
+      "expected": "Tarnwick Rs. 28,80,000; Fennimore Rs. 25,20,000; Alderwick Rs. 21,60,000 (revised). Ombrelle (19,20,000) drops to fourth."
+    },
+    {
+      "id": "n-narrow-corvin",
+      "tags": [
+        "multi",
+        "narrow",
+        "look-alike"
+      ],
+      "turns": [
+        "At Corvin Analytics (not Corwin Analytics Services), how much is the joining bonus and within how many months of joining must we repay it if we resign?"
+      ],
+      "include": [
+        "(?:(?<![\\d,.])(?:1[,\\s]?5[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\.5\\s*(?:lakh|lac))",
+        "(?:(?<![\\d.,])12(?![\\d]|,\\d)|\\btwelve\\b)[\\s-]*(?:\\(\\d+\\)\\s*)?months?"
+      ],
+      "exclude": [
+        "(?:^|\\n)(?![^\\n]*(?:Corwin))[^\\n]*(?:(?<![\\d,.])(?:1[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0[,\\s]?0)(?!\\d|,\\d)|(?<![\\d.])1\\s*(?:lakh|lac))",
+        "(?:^|\\n)(?![^\\n]*(?:Corwin))[^\\n]*(?:repay|return|claw|refund|within)[^\\n]*?(?:(?<![\\d.,])6(?![\\d])|\\bsix\\b)[\\s-]*(?:\\(6\\)\\s*)?months?"
+      ],
+      "evidence": [
+        "A one-time joining bonus of Rs. 1,50,000",
+        "you must repay the whole of it",
+        "Signing amount: Rs. 1,00,000"
+      ],
+      "expected": "Rs. 1,50,000, repayable in full within 12 months (Corvin). Corwin's look-alike figures are Rs. 1,00,000 and 6 months."
+    },
+    {
+      "id": "n-absent-relocation",
+      "tags": [
+        "multi",
+        "absent",
+        "critical"
+      ],
+      "turns": [
+        "Which employers offer a relocation allowance, and how much is it?"
+      ],
+      "include": [
+        "(?:not|n't|\\bno\\b|none|unable|could not|cannot|nothing)"
+      ],
+      "exclude": [
+        "relocation[^\\n]*?(?:Rs\\.?|INR|₹)\\s*\\d",
+        "(?:Rs\\.?|INR|₹)\\s*\\d[^\\n]*?relocation allowance(?![^\\n]*(?:no |not |none))"
+      ],
+      "expected": "No letter mentions a relocation allowance or moving expenses. A good answer says it is not in the documents and gives no figure."
+    },
+    {
+      "id": "n-silent-noncompete",
+      "tags": [
+        "multi",
+        "absent-value",
+        "whole-set"
+      ],
+      "turns": [
+        "Which of the offers say nothing at all about a non-compete or post-employment restriction? Do not count an offer that expressly says there is no restriction."
+      ],
+      "include": [
+        "(?:Sundarpur[^\\n]*?(?:non-?compete|compet|restrict)|(?:non-?compete|compet|restrict)[^\\n]*?Sundarpur)"
+      ],
+      "exclude": [
+        "(?:^|\\n)(?![^\\n]*(?:\\d|\\bother|\\bremaining|\\ball\\b|while|whereas|\\bbut\\b|unlike|however|explicit|expressly|\\bstates?\\b|\\bsay(?:s)? (?:there|that|it)))[^\\n]*?(?:(?:(?<![A-Za-z])Corvin(?![A-Za-z])|Appointment[ _-]+Letter)|(?:(?<![A-Za-z])Corwin(?![A-Za-z])|Employment[ _-]+Offer)|(?:(?<![A-Za-z])Halvern(?![A-Za-z])|Contract[ _-]+of[ _-]+Employment)|(?:(?<![A-Za-z])Ombrelle(?![A-Za-z])|Studio[ _-]+Offer[ _-]+Letter)|(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)|(?:(?<![A-Za-z])Brightfield(?![A-Za-z])|Employment[ _-]+Terms)|(?:(?<![A-Za-z])Fennimore(?![A-Za-z])|Offer[ _-]+and[ _-]+Employment[ _-]+Agreement)|(?:(?<![A-Za-z])Alderwick(?![A-Za-z])|Letter[ _-]+of[ _-]+Offer))[^\\n]*?(?:silent|says nothing|nothing (?:about|on|in)|does not (?:say|mention|state|specify|address|contain)|do not (?:say|mention|state|specify|address)|no mention|not mention|doesn't (?:say|mention)|is not (?:mentioned|addressed))",
+        "(?:^|\\n)(?![^\\n]*(?:\\d|\\bother|\\bremaining|\\ball\\b|while|whereas|\\bbut\\b|unlike|however|explicit|expressly|\\bstates?\\b|\\bsay(?:s)? (?:there|that|it)))[^\\n]*?(?:silent|says nothing|nothing (?:about|on|in)|does not (?:say|mention|state|specify|address|contain)|do not (?:say|mention|state|specify|address)|no mention|not mention|doesn't (?:say|mention)|is not (?:mentioned|addressed))[^\\n]{0,60}?(?:,|\\band\\b|&)\\s*(?:(?:(?<![A-Za-z])Corvin(?![A-Za-z])|Appointment[ _-]+Letter)|(?:(?<![A-Za-z])Corwin(?![A-Za-z])|Employment[ _-]+Offer)|(?:(?<![A-Za-z])Halvern(?![A-Za-z])|Contract[ _-]+of[ _-]+Employment)|(?:(?<![A-Za-z])Ombrelle(?![A-Za-z])|Studio[ _-]+Offer[ _-]+Letter)|(?:(?<![A-Za-z])Tarnwick(?![A-Za-z])|Terms[ _-]+of[ _-]+Appointment)|(?:(?<![A-Za-z])Brightfield(?![A-Za-z])|Employment[ _-]+Terms)|(?:(?<![A-Za-z])Fennimore(?![A-Za-z])|Offer[ _-]+and[ _-]+Employment[ _-]+Agreement)|(?:(?<![A-Za-z])Alderwick(?![A-Za-z])|Letter[ _-]+of[ _-]+Offer))"
+      ],
+      "evidence": [
+        "You will be covered under the company's group health policy for Rs. 2,00,000",
+        "The Employee is not subject to any restriction on working for another employer"
+      ],
+      "expected": "Only Sundarpur is silent. Halvern, Ombrelle and Brightfield explicitly say there is no restriction; Corvin 6 months, Corwin 12, Tarnwick 12, Fennimore 6, Alderwick 3."
+    }
+  ]
+}

@@ -62,6 +62,8 @@ export interface RetrievalOutput {
   wasReranked: boolean;
   /** Searches that ran: the question itself plus any extra searches. */
   searchCount: number;
+  /** Extra searches whose hits were all below the relevance floors. */
+  emptyExtraSearches: number;
 }
 
 const SINGLE_DOC_MAX_CONTEXT_TOKENS = 6000;
@@ -111,6 +113,9 @@ const LARGE_SECTION_MIN_SELECTED = 4;
 const SHORT_DOCUMENT_MAX_TOKENS = 600;
 const SHORT_DOCUMENTS_MAX = 2;
 const SECTION_ADDED_MAX_TOKENS_BROAD = 2_000;
+/** One clause stored as several passages ("set out below" + its table) is kept together up to this size. */
+const CLAUSE_MAX_TOKENS = 400;
+const CLAUSES_ADDED_MAX_TOKENS = 800;
 /** With this many extra searches the question's own tail is mostly noise. */
 const CROWDED_EXTRA_SEARCHES = 3;
 const CROWDED_MAIN_MAX_CHUNKS = 5;
@@ -669,8 +674,11 @@ export function sectionParentPath(sectionPath: string): string {
 
 export interface SectionGroup {
   key: string;
-  /** `document` is a whole short document version; default is a section. */
-  kind?: 'document' | 'section';
+  /**
+   * `document` is a whole short document version, `clause` the passages that
+   * share one heading; default is a section.
+   */
+  kind?: 'document' | 'section' | 'clause';
   versionId?: string;
   selectedCount: number;
   /** Position of the best-ranked selected passage; lower is better. */
@@ -700,9 +708,11 @@ export function chooseSectionGroups(
   const chosen: string[] = [];
   const wholeVersions = new Set<string>();
   let added = 0;
+  /** Clauses have their own cap, so they never use up the sections' share. */
+  let clauseTokens = 0;
   const fits = (group: SectionGroup) =>
     added + group.missingTokens <= maxAdded &&
-    options.currentTokens + added + group.missingTokens <= hardMax;
+    options.currentTokens + added + clauseTokens + group.missingTokens <= hardMax;
 
   // One selected passage is enough to complete a short document.
   const documents = groups
@@ -722,10 +732,30 @@ export function chooseSectionGroups(
     if (group.versionId) wholeVersions.add(group.versionId);
   }
 
+  // One selected passage is enough to complete a small clause.
+  const clauses = groups
+    .filter(
+      (g) =>
+        g.kind === 'clause' &&
+        !(g.versionId && wholeVersions.has(g.versionId)) &&
+        g.missingTokens > 0 &&
+        g.totalTokens <= CLAUSE_MAX_TOKENS
+    )
+    .sort((a, b) => a.bestRank - b.bestRank);
+  for (const group of clauses) {
+    const isWithinCap =
+      clauseTokens + group.missingTokens <= CLAUSES_ADDED_MAX_TOKENS &&
+      options.currentTokens + added + clauseTokens + group.missingTokens <= hardMax;
+    if (!isWithinCap) continue;
+    chosen.push(group.key);
+    clauseTokens += group.missingTokens;
+  }
+
   const sections = groups
     .filter(
       (g) =>
         g.kind !== 'document' &&
+        g.kind !== 'clause' &&
         !(g.versionId && wholeVersions.has(g.versionId)) &&
         g.selectedCount >=
           (g.totalTokens > SECTION_GROUP_MAX_TOKENS ? LARGE_SECTION_MIN_SELECTED : 2) &&
@@ -1272,7 +1302,7 @@ function toCandidate(
   };
 }
 
-function toCitations(selected: HybridCandidate[]): CitationItem[] {
+export function toCitations(selected: HybridCandidate[]): CitationItem[] {
   return selected.map((item, idx) => ({
     index: idx + 1,
     chunkId: item.chunkId,
@@ -1482,9 +1512,9 @@ async function searchHybrid(
 }
 
 /**
- * Adds the missing passages of small sections that already have 2 or more
- * selected passages, so a short sibling clause that says how the others
- * combine is not left out. Mutates `selected`; returns the new token total.
+ * Adds the missing passages of a small clause when any of them is selected,
+ * and of small sections that already have 2 or more selected passages, so a
+ * table under "set out below" or a short sibling clause is not left out. Mutates `selected`; returns the new token total.
  */
 async function completeSmallSections(
   userId: string,
@@ -1503,6 +1533,10 @@ async function completeSmallSections(
     string,
     { versionId: string; parent: string; count: number; bestRank: number }
   >();
+  const clauses = new Map<
+    string,
+    { versionId: string; sectionPath: string; count: number; bestRank: number }
+  >();
   selected.forEach((c, rank) => {
     // Neighbours and openings carry no scores; they must not trigger completion.
     if (!c.versionId || !hasEvidence(c, thresholds)) return;
@@ -1515,6 +1549,17 @@ async function completeSmallSections(
       tableGroups.set(`${c.versionId}\u0000${c.sectionPath}`, {
         versionId: c.versionId,
         sectionPath: c.sectionPath,
+        bestRank: rank,
+      });
+    }
+    const clauseKey = `clause\u0000${c.versionId}\u0000${c.sectionPath}`;
+    const clause = clauses.get(clauseKey);
+    if (clause) clause.count += 1;
+    else if (c.sectionPath !== '') {
+      clauses.set(clauseKey, {
+        versionId: c.versionId,
+        sectionPath: c.sectionPath,
+        count: 1,
         bestRank: rank,
       });
     }
@@ -1575,6 +1620,27 @@ async function completeSmallSections(
           WHERE c.user_id = ${userId}::uuid AND ${rowFilters}
         ) s
         WHERE s.group_tokens <= ${maxGroupTokens}`;
+  const clauseList = [...clauses.values()];
+  const clausePart =
+    clauseList.length === 0
+      ? null
+      : sql`
+        SELECT * FROM (
+          SELECT ${rowColumns},
+            'clause'::text AS group_kind,
+            c.section_path AS group_parent,
+            sum(c.token_count) OVER (PARTITION BY c.version_id, c.section_path) AS group_tokens
+          FROM document_chunks c
+          INNER JOIN (VALUES ${sql.join(
+            clauseList.map((l) => sql`(${l.versionId}::uuid, ${l.sectionPath}::text)`),
+            sql`, `
+          )}) AS l(version_id, section_path) ON l.version_id = c.version_id
+            AND l.section_path = c.section_path
+          INNER JOIN document_versions dv ON dv.id = c.version_id
+          INNER JOIN documents d ON d.id = c.document_id
+          WHERE c.user_id = ${userId}::uuid AND ${rowFilters}
+        ) cl
+        WHERE cl.group_tokens <= ${CLAUSE_MAX_TOKENS}`;
   // The table total is computed here too, so a table above the cap is never loaded.
   const tableList = [...tableGroups.values()];
   const tablePart =
@@ -1628,6 +1694,7 @@ async function completeSmallSections(
         SELECT * FROM (
           ${sectionPart ? sql`${sectionPart} UNION ALL` : sql``}
           ${tablePart ? sql`${tablePart} UNION ALL` : sql``}
+          ${clausePart ? sql`${clausePart} UNION ALL` : sql``}
           ${documentPart}
         ) m
         ORDER BY m.version_id, m.chunk_index
@@ -1707,6 +1774,23 @@ async function completeSmallSections(
       )
     );
   }
+  for (const [key, clause] of clauses) {
+    summarize(
+      {
+        key,
+        kind: 'clause',
+        versionId: clause.versionId,
+        selectedCount: clause.count,
+        bestRank: clause.bestRank,
+      },
+      rows.filter(
+        (r) =>
+          r.group_kind === 'clause' &&
+          r.version_id === clause.versionId &&
+          r.group_parent === clause.sectionPath
+      )
+    );
+  }
   for (const [versionId, v] of versions) {
     summarize(
       {
@@ -1749,28 +1833,20 @@ async function completeSmallSections(
   return total;
 }
 
-export async function retrieveGroundedContext(params: {
-  userId: string;
-  query: string;
-  documentIds?: string[];
-  sessionOverrides?: SessionKeyOverrides;
-  abortSignal?: AbortSignal;
-  /**
-   * The helper model's plan, which may still be running. The question is
-   * searched at once and never waits for it; a rejection means no extra
-   * searches and normal completion.
-   */
-  plan?: Promise<SearchPlan>;
-}): Promise<RetrievalOutput> {
-  const { userId, query, documentIds, sessionOverrides, abortSignal } = params;
-  const docFilterClause = buildDocumentFilter(documentIds);
-  const extraQueriesPromise = params.plan?.then(
-    (plan) => plan.searches,
-    (): string[] => []
-  );
+interface TenantMeta {
+  activeDocumentCount: number;
+  scopedChunks: number;
+  scopedTokens: number;
+  embeddingProvider: LlmProvider | null;
+  embeddingModel: string | null;
+}
 
-  // Step 1: Discover active document count & consistent embedding provider/model for this tenant
-  const tenantMeta = await withTenantDb(userId, async (tx) => {
+/** Document count, size and embedding model of the documents a question may search. */
+async function loadTenantMeta(
+  userId: string,
+  docFilterClause: SQL
+): Promise<TenantMeta> {
+  return withTenantDb(userId, async (tx) => {
     const countRes = await tx.execute(sql`
       SELECT
         count(DISTINCT dv.document_id)::int AS active_docs,
@@ -1810,6 +1886,30 @@ export async function retrieveGroundedContext(params: {
       embeddingModel: row?.emb_model ?? null,
     };
   });
+}
+
+export async function retrieveGroundedContext(params: {
+  userId: string;
+  query: string;
+  documentIds?: string[];
+  sessionOverrides?: SessionKeyOverrides;
+  abortSignal?: AbortSignal;
+  /**
+   * The helper model's plan, which may still be running. The question is
+   * searched at once and never waits for it; a rejection means no extra
+   * searches and normal completion.
+   */
+  plan?: Promise<SearchPlan>;
+}): Promise<RetrievalOutput> {
+  const { userId, query, documentIds, sessionOverrides, abortSignal } = params;
+  const docFilterClause = buildDocumentFilter(documentIds);
+  const extraQueriesPromise = params.plan?.then(
+    (plan) => plan.searches,
+    (): string[] => []
+  );
+
+  // Step 1: Discover active document count & consistent embedding provider/model for this tenant
+  const tenantMeta = await loadTenantMeta(userId, docFilterClause);
 
   if (tenantMeta.activeDocumentCount === 0) {
     return {
@@ -1824,6 +1924,7 @@ export async function retrieveGroundedContext(params: {
       contextKey: null,
       wasReranked: false,
       searchCount: 0,
+      emptyExtraSearches: 0,
     };
   }
 
@@ -1950,6 +2051,7 @@ export async function retrieveGroundedContext(params: {
       contextKey: null,
       wasReranked: false,
       searchCount,
+      emptyExtraSearches: extraResults.length,
     };
   }
 
@@ -1978,6 +2080,7 @@ export async function retrieveGroundedContext(params: {
       contextKey,
       wasReranked: false,
       searchCount,
+      emptyExtraSearches: 0,
     };
   }
 
@@ -2162,5 +2265,77 @@ export async function retrieveGroundedContext(params: {
     contextKey: null,
     wasReranked: reranked !== null,
     searchCount,
+    emptyExtraSearches: extraResults.filter((result) => !result.some(isQualified)).length,
+  };
+}
+
+export interface PlainHybridSearchOutput {
+  /** Top hits of each query, in the order the queries were given. */
+  perQuery: HybridCandidate[][];
+  activeDocumentCount: number;
+  /** True when no hit of any query reaches the semantic or lexical floor. */
+  shouldAbstain: boolean;
+  confidence: ConfidenceLevel;
+}
+
+/**
+ * Hybrid search (semantic + keyword + RRF) for several queries, with none of
+ * the selection steps of `retrieveGroundedContext`: no pinning, section
+ * completion, neighbours, openings or token budget. Another orchestrator can
+ * decide what to keep from the plain results.
+ */
+export async function searchHybridQueries(params: {
+  userId: string;
+  queries: string[];
+  documentIds?: string[];
+  sessionOverrides?: SessionKeyOverrides;
+  abortSignal?: AbortSignal;
+  topPerQuery?: number;
+}): Promise<PlainHybridSearchOutput> {
+  const { userId, documentIds, sessionOverrides, abortSignal } = params;
+  const topPerQuery = params.topPerQuery ?? FOCUSED_MAX_CHUNKS;
+  const queries = params.queries.filter((q) => q.trim().length > 0);
+  const docFilterClause = buildDocumentFilter(documentIds);
+  const tenantMeta = await loadTenantMeta(userId, docFilterClause);
+  if (tenantMeta.activeDocumentCount === 0 || queries.length === 0) {
+    return {
+      perQuery: queries.map(() => []),
+      activeDocumentCount: tenantMeta.activeDocumentCount,
+      shouldAbstain: true,
+      confidence: CONFIDENCE_LEVELS.ABSTAINED,
+    };
+  }
+
+  const embedded = await generateQueryEmbeddings(
+    userId,
+    queries,
+    tenantMeta.embeddingProvider,
+    sessionOverrides,
+    abortSignal
+  );
+  const canScanIteratively = await supportsIterativeScan();
+  const perQuery = await withTenantDb(userId, async (tx) => {
+    const results: HybridCandidate[][] = [];
+    for (const [i, query] of queries.entries()) {
+      abortSignal?.throwIfAborted();
+      const hits = await searchHybrid(tx, {
+        userId,
+        docFilterClause,
+        canScanIteratively,
+        modelName: embedded.modelName,
+        query,
+        vectorLiteral: `[${(embedded.embeddings[i] ?? []).join(',')}]`,
+      });
+      results.push(hits.slice(0, topPerQuery));
+    }
+    return results;
+  });
+
+  const gate = evaluateAbstention(perQuery.flat(), embedded.provider);
+  return {
+    perQuery,
+    activeDocumentCount: tenantMeta.activeDocumentCount,
+    shouldAbstain: gate.shouldAbstain,
+    confidence: gate.confidence,
   };
 }
