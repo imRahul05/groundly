@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:push": "tsx src/db/setup.ts",
     "db:migrate": "drizzle-kit push",
+    "db:setup-checkpoints": "tsx src/db/setup-checkpoints.ts",
     "test": "vitest run",
     "eval": "tsx evals/run.ts"
   },
@@ -24,6 +25,7 @@
     "@langchain/core": "^1.5.5",
     "@langchain/google-genai": "^2.3.10",
     "@langchain/langgraph": "^1.8.1",
+    "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
     "@llamaindex/llama-cloud": "^2.21.0",
     "@vercel/functions": "^4.0.0",
     "ai": "^7.1.4",

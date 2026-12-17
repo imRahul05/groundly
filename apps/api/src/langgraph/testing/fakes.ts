@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import {
   CHUNK_TYPES,
@@ -241,7 +242,9 @@ export function fakeDocument(
     documentId: id,
     title,
     tokenCount,
-    passages: [passage(content, { documentId: id, documentTitle: title })],
+    passages: [
+      passage(content, { documentId: id, documentTitle: title, chunkId: randomUUID() }),
+    ],
   };
 }
 

@@ -6,6 +6,7 @@ import {
   type TraceStep,
 } from '@groundly/shared';
 import { retrieveGroundedContext } from '../services/rag.js';
+import type { AnswerModel, HelperModel } from './ports.js';
 import type { ResolvedLanguageModel } from '../services/providers.js';
 import { loadSearchOutline } from '../services/search-outline.js';
 import { resolveProviderKey, type SessionKeyOverrides } from '../services/vault.js';
@@ -44,10 +45,19 @@ export interface LangGraphTurnParams {
   reserveTokens?: RagGraphDeps['reserveTokens'];
 }
 
-/** Runs one question through the LangGraph pipeline with Google models. */
-export async function runLangGraphTurn(
-  params: LangGraphTurnParams
-): Promise<RagGraphResult> {
+export interface GraphModels {
+  answerer: AnswerModel;
+  helper: HelperModel;
+  answerThinks: boolean;
+}
+
+/** LangChain models for the selected answer model and the cheap helper. */
+export async function createGraphModels(params: {
+  userId: string;
+  sessionKeys: SessionKeyOverrides | undefined;
+  answerModel: ResolvedLanguageModel;
+  helperModel: ResolvedLanguageModel;
+}): Promise<GraphModels> {
   const { answerModel, helperModel, userId } = params;
   if (
     answerModel.modelOption.provider !== LLM_PROVIDERS.GOOGLE ||
@@ -60,12 +70,9 @@ export async function runLangGraphTurn(
   }
 
   // The route resolved the same key to apply the free-tier rule; LangChain
-  // needs the raw key because it cannot take an AI SDK model object.
-  const key = await resolveProviderKey(
-    userId,
-    LLM_PROVIDERS.GOOGLE,
-    params.sessionKeys
-  );
+  // needs the raw key because it cannot take an AI SDK model object. The key
+  // lives only in these model objects, never in graph state or checkpoints.
+  const key = await resolveProviderKey(userId, LLM_PROVIDERS.GOOGLE, params.sessionKeys);
   if (!key) {
     throw new UserFacingError(
       'No API key configured for google. Open API Key Vault to add your key.'
@@ -97,6 +104,15 @@ export async function runLangGraphTurn(
       ...HELPER_SETTINGS,
     })
   );
+  return { answerer, helper, answerThinks: answerThinkingLevel !== null };
+}
+
+/** Runs one question through the LangGraph pipeline with Google models. */
+export async function runLangGraphTurn(
+  params: LangGraphTurnParams
+): Promise<RagGraphResult> {
+  const { userId } = params;
+  const models = await createGraphModels(params);
 
   const outline = await loadSearchOutline({
     userId,
@@ -116,9 +132,9 @@ export async function runLangGraphTurn(
     history: params.history,
     outline: outline.text,
     documentTitles: params.documentTitles,
-    helper,
-    answerer,
-    answerThinks: answerThinkingLevel !== null,
+    helper: models.helper,
+    answerer: models.answerer,
+    answerThinks: models.answerThinks,
     retrieve: async (request) => {
       const found = await retrieveGroundedContext({
         userId,

@@ -2,6 +2,9 @@ import { escapeUntrustedContent } from '../../services/rag.js';
 import type { CitationItem } from '@groundly/shared';
 import { WHOLE_DOCUMENT_MAX_TOKENS, WORKER_ATTEMPTS, WORKER_MAX_PASSAGE_CHARS, WORKER_TIMEOUT_MS } from '../config.js';
 import type { HelperCaller, RagGraphDeps } from '../context.js';
+
+/** What a worker needs: documents to read and a way to stop. */
+export type WorkerDeps = Pick<RagGraphDeps, 'documents' | 'signal'>;
 import type { DocumentInfo } from '../ports.js';
 import type { FieldSpec } from '../schemas.js';
 import type { DocumentResult, FieldRecord, WorkerOutput } from './schemas.js';
@@ -33,7 +36,7 @@ function formatPassages(passages: CitationItem[]): string {
 
 /** Whole document when small; otherwise the best passages for each field. */
 async function loadPassages(
-  deps: RagGraphDeps,
+  deps: WorkerDeps,
   document: DocumentInfo,
   fields: FieldSpec[]
 ): Promise<CitationItem[]> {
@@ -105,7 +108,7 @@ export function verifyRecords(
  * fails it becomes "unclear" so no field is ever silently empty.
  */
 export async function runWorker(
-  deps: RagGraphDeps,
+  deps: WorkerDeps,
   callHelper: HelperCaller,
   document: DocumentInfo,
   fields: FieldSpec[]

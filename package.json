@@ -14,7 +14,8 @@
     "eval": "pnpm --filter @groundly/api eval",
     "doctor": "tsx scripts/doctor.ts",
     "db:push": "pnpm --filter @groundly/api db:push",
-    "db:migrate": "pnpm --filter @groundly/api db:migrate"
+    "db:migrate": "pnpm --filter @groundly/api db:migrate",
+    "db:setup-checkpoints": "pnpm --filter @groundly/api db:setup-checkpoints"
   },
   "devDependencies": {
     "chalk": "^6.0.1",

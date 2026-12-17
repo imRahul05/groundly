@@ -8,6 +8,7 @@ import { keysRouter } from './routes/keys.js';
 import { documentsRouter } from './routes/documents.js';
 import { conversationsRouter } from './routes/conversations.js';
 import { chatRouter } from './routes/chat.js';
+import { jobsRouter } from './routes/jobs.js';
 import { sttRouter } from './routes/stt.js';
 import { webhooksRouter } from './routes/webhooks.js';
 
@@ -56,6 +57,7 @@ export function createApp(): express.Express {
   app.use('/api/documents', documentsRouter);
   app.use('/api/conversations', conversationsRouter);
   app.use('/api/chat', chatRouter);
+  app.use('/api/jobs', jobsRouter);
   app.use('/api/stt', sttRouter);
 
   app.use(

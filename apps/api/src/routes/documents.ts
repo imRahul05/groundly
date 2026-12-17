@@ -39,6 +39,8 @@ import {
   loadDocumentText,
 } from '../services/document-text.js';
 import { sendRouteError } from '../lib/errors.js';
+import { createProductionRuntime } from '../langgraph/jobs/runtime.js';
+import { cancelJobsForDocument } from '../langgraph/jobs/service.js';
 import {
   createPresignedDownloadUrl,
   createPresignedUploadUrl,
@@ -639,6 +641,15 @@ documentsRouter.delete('/:id', async (req: Request, res: Response) => {
   const removed = await Promise.all(
     deletedResult.map((filePath) => deleteStoredDocument(filePath))
   );
+
+  // A job that read this document must not keep its saved steps.
+  await cancelJobsForDocument(
+    createProductionRuntime(),
+    authReq.user.userId,
+    parsedId.data
+  ).catch((error: Error) => {
+    console.error(`[langgraph-job] could not cancel jobs of a deleted document: ${error.name}`);
+  });
 
   res.json({
     deleted: true,

@@ -37,7 +37,9 @@ export interface RagGraphDeps {
 }
 
 /** Runs one helper call; a failure returns null so the graph goes on. */
-export function createHelperCaller(deps: RagGraphDeps) {
+export type HelperDeps = Pick<RagGraphDeps, 'helper' | 'ledger' | 'signal'>;
+
+export function createHelperCaller(deps: HelperDeps) {
   return async function callHelper<S extends z.ZodType>(
     role: CallRole,
     schema: S,

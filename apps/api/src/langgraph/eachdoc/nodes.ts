@@ -102,55 +102,79 @@ export function gateNode(deps: RagGraphDeps) {
   };
 }
 
-export function synthesiseNode(deps: RagGraphDeps) {
-  return async (state: State): Promise<Update> => {
-    const gate = gateResults(state.documents, state.fields, state.results);
-    const passages = await deps.documents.loadByIds(citedChunkIds(gate.groups));
-    const citations = passages.map((p, i) => ({ ...p, index: i + 1 }));
-    const citeOf = new Map(citations.map((c) => [c.chunkId, c.index]));
-    const matrix = formatMatrix(gate.groups, gate.unlinked, citeOf);
-    const computed = formatComputations(computeYearly(state.fields, gate.groups));
-    const anyFound = state.results.some((r) => r.records.some((rec) => rec.status === 'found'));
-    const confidence = anyFound ? CONFIDENCE_LEVELS.MEDIUM : CONFIDENCE_LEVELS.ABSTAINED;
-    deps.onCitations(citations, confidence);
+export interface SynthesisInput {
+  documents: DocumentInfo[];
+  fields: FieldSpec[];
+  results: DocumentResult[];
+}
 
-    const started = Date.now();
-    deps.onStep(
-      deps.answerThinks
-        ? { id: 'think', label: 'Thinking', detail: '', status: 'running' }
-        : { id: 'generate', label: 'Answer', detail: 'Writing the answer.', status: 'running' }
-    );
-    const result = await deps.answerer.generate({
-      system: `${GROUNDED_SYSTEM_PROMPT}\n\n${SYNTHESIS_INSTRUCTIONS}`,
-      turns: buildPromptTurns({
-        history: deps.history,
-        contextBlock: buildSandboxedContext(citations),
-        question: deps.question,
-        notes: `Matrix of what each document says:\n${matrix}${computed ? `\n\nComputed in code:\n${computed}` : ''}`,
-      }),
-      signal: AbortSignal.any([deps.signal, AbortSignal.timeout(ANSWER_TIMEOUT_MS)]),
-      onText: deps.onText,
-      onReasoning: deps.onReasoning,
-    });
-    deps.ledger.record('generate', deps.answerer.modelId, result.usage);
-    if (deps.answerThinks) {
-      deps.onStep({ id: 'think', label: 'Thinking', detail: '', status: 'done', durationMs: Date.now() - started });
-    }
-    deps.onStep({
-      id: 'generate',
-      label: 'Answer',
-      detail: 'Written from what each document says.',
-      status: 'done',
-      durationMs: Date.now() - started,
-    });
-    return {
-      citations,
-      confidence,
-      contextTokens: citations.reduce((sum, c) => sum + Math.ceil(c.content.length / 4), 0),
-      answer: result.text,
-      reasoning: result.reasoning,
-      finishReason: result.finishReason,
-      outcome: 'answered',
-    };
+/**
+ * Writes the final answer from the matrix. Shared by the chat turn (streamed)
+ * and background jobs (not streamed): the callbacks in `deps` decide.
+ */
+export async function synthesise(
+  deps: Pick<
+    RagGraphDeps,
+    | 'documents' | 'answerer' | 'answerThinks' | 'history' | 'question' | 'ledger'
+    | 'onStep' | 'onCitations' | 'onText' | 'onReasoning' | 'signal'
+  >,
+  input: SynthesisInput
+): Promise<Update> {
+  const gate = gateResults(input.documents, input.fields, input.results);
+  const passages = await deps.documents.loadByIds(citedChunkIds(gate.groups));
+  const citations = passages.map((p, i) => ({ ...p, index: i + 1 }));
+  const citeOf = new Map(citations.map((c) => [c.chunkId, c.index]));
+  const matrix = formatMatrix(gate.groups, gate.unlinked, citeOf);
+  const computed = formatComputations(computeYearly(input.fields, gate.groups));
+  const anyFound = input.results.some((r) => r.records.some((rec) => rec.status === 'found'));
+  const confidence = anyFound ? CONFIDENCE_LEVELS.MEDIUM : CONFIDENCE_LEVELS.ABSTAINED;
+  deps.onCitations(citations, confidence);
+
+  const started = Date.now();
+  deps.onStep(
+    deps.answerThinks
+      ? { id: 'think', label: 'Thinking', detail: '', status: 'running' }
+      : { id: 'generate', label: 'Answer', detail: 'Writing the answer.', status: 'running' }
+  );
+  const result = await deps.answerer.generate({
+    system: `${GROUNDED_SYSTEM_PROMPT}\n\n${SYNTHESIS_INSTRUCTIONS}`,
+    turns: buildPromptTurns({
+      history: deps.history,
+      contextBlock: buildSandboxedContext(citations),
+      question: deps.question,
+      notes: `Matrix of what each document says:\n${matrix}${computed ? `\n\nComputed in code:\n${computed}` : ''}`,
+    }),
+    signal: AbortSignal.any([deps.signal, AbortSignal.timeout(ANSWER_TIMEOUT_MS)]),
+    onText: deps.onText,
+    onReasoning: deps.onReasoning,
+  });
+  deps.ledger.record('generate', deps.answerer.modelId, result.usage);
+  if (deps.answerThinks) {
+    deps.onStep({ id: 'think', label: 'Thinking', detail: '', status: 'done', durationMs: Date.now() - started });
+  }
+  deps.onStep({
+    id: 'generate',
+    label: 'Answer',
+    detail: 'Written from what each document says.',
+    status: 'done',
+    durationMs: Date.now() - started,
+  });
+  return {
+    citations,
+    confidence,
+    contextTokens: citations.reduce((sum, c) => sum + Math.ceil(c.content.length / 4), 0),
+    answer: result.text,
+    reasoning: result.reasoning,
+    finishReason: result.finishReason,
+    outcome: 'answered',
   };
+}
+
+export function synthesiseNode(deps: RagGraphDeps) {
+  return (state: State): Promise<Update> =>
+    synthesise(deps, {
+      documents: state.documents,
+      fields: state.fields,
+      results: state.results,
+    });
 }

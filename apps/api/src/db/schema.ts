@@ -200,3 +200,61 @@ export const messages = pgTable(
     index('messages_user_idx').on(table.userId),
   ]
 );
+
+/**
+ * Long background jobs (one question over many documents). The graph's own
+ * checkpoints live in a separate schema without row-level security, so this
+ * table is the only door to them: every read, resume and delete of a job's
+ * thread first finds the job here, under the user's RLS.
+ */
+export const jobs = pgTable(
+  'jobs',
+  {
+    /** Also the checkpoint thread id: random, never derived from user data. */
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('planning'),
+    question: text('question').notNull(),
+    modelId: text('model_id').notNull(),
+    reasoning: text('reasoning').notNull(),
+    /** Documents the user limited the job to; empty means all. */
+    scopeDocumentIds: jsonb('scope_document_ids').$type<string[]>().default([]).notNull(),
+    /** The documents the job will read, fixed when the estimate was made. */
+    documentIds: jsonb('document_ids').$type<string[]>().default([]).notNull(),
+    fields: jsonb('fields').$type<JobFieldSpec[]>().default([]).notNull(),
+    total: integer('total').notNull().default(0),
+    done: integer('done').notNull().default(0),
+    estimate: jsonb('estimate').$type<JobEstimate | null>().default(null),
+    /** What the user must look at before the answer is written. */
+    review: jsonb('review').$type<string[]>().default([]).notNull(),
+    result: jsonb('result').$type<JobResult | null>().default(null),
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('jobs_user_idx').on(table.userId, table.createdAt)]
+);
+
+export interface JobFieldSpec {
+  name: string;
+  meaning: string;
+  unit: string;
+}
+
+export interface JobEstimate {
+  documents: number;
+  approxTokens: number;
+  /** Null when a model has no known price. */
+  approxCostUsd: number | null;
+}
+
+export interface JobResult {
+  answer: string;
+  /** Pointers only; passage text is read back from the live chunks. */
+  citations: CitationItem[];
+  totalTokens: number;
+  /** Null when a model has no known price. */
+  costUsd: number | null;
+}

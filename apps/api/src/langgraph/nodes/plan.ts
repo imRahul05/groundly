@@ -14,7 +14,12 @@ const MAX_PRIOR_TURN_CHARS = 400;
 const MAX_QUESTION_CHARS = 2_000;
 const MAX_TITLES_CHARS = 1_500;
 
-export function planNode(deps: RagGraphDeps, callHelper: HelperCaller) {
+export type PlanDeps = Pick<
+  RagGraphDeps,
+  'history' | 'outline' | 'documentTitles' | 'question'
+>;
+
+export function planNode(deps: PlanDeps, callHelper: HelperCaller) {
   return async (): Promise<Update> => {
     const recent = deps.history.turns
       .slice(-MAX_PRIOR_TURNS)
