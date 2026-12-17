@@ -79,11 +79,23 @@ export function useViewerPanel(scope: PanelScope = 'chat') {
     writeStoredFlag(STORAGE_KEY, next);
   }
 
+  /** Keyboard users land in the panel, so Esc closes it and focus goes back. */
+  function focusPanel() {
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>('#source-panel [aria-label="Close source panel"]')
+        ?.focus();
+    });
+  }
+
   function openCitation(citation: CitationItem, context: SourceSet) {
     rememberOpener();
     setSourceSet(context);
     setTarget(getCitationTarget(citation, context.question));
-    if (isDocked) setDockOpen(true);
+    if (isDocked) {
+      setDockOpen(true);
+      focusPanel();
+    }
   }
 
   function openDocument(
