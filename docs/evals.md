@@ -13,6 +13,12 @@ on a lease. Never tune against that set: it shows whether a change helps
 documents nobody planned for. Each case has an `expected` answer for reading by
 hand, because a pattern can pass a poor answer or fail a good one.
 
+`multi-cases.json` (20 questions over 12 contracts, an amendment and a side letter) and
+`multi-holdout-cases.json` (12 questions over 9 job offers and a revision) ask for the
+same facts from every document. Some correct answers fail the pattern checks because of
+layout, and some fail only the "not retrieved" check, so read the failures before
+trusting the score.
+
 The script uploads and deletes documents, so it only runs against an API in
 sandbox mode. Use a throwaway database:
 
