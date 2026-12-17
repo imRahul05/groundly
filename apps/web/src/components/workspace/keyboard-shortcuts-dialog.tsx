@@ -9,6 +9,9 @@ import {
 } from '@/components/ui/dialog';
 
 const SHORTCUTS: ReadonlyArray<readonly [string[], string]> = [
+  [['Ctrl / ⌘', 'K'], 'Search chats and documents, or run an action'],
+  [['/'], 'Jump to the question box'],
+  [['?'], 'Show these shortcuts'],
   [['Enter'], 'Send your question'],
   [['Shift', 'Enter'], 'Start a new line'],
   [['@'], 'Choose a document to ask about'],

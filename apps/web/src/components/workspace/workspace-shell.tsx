@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { DefaultChatTransport } from 'ai';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -38,6 +38,8 @@ import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import dynamic from 'next/dynamic';
+import { CommandPalette } from '@/components/workspace/command-palette';
+import { useWorkspaceShortcuts } from '@/hooks/use-workspace-shortcuts';
 import { WorkspaceSidebar } from '@/components/workspace/workspace-sidebar';
 import { KeyboardShortcutsDialog } from '@/components/workspace/keyboard-shortcuts-dialog';
 import { DocumentViewer } from '@/components/documents/document-viewer';
@@ -156,6 +158,8 @@ export function WorkspaceShell({
   );
   const [isManualWelcomeOpen, setIsManualWelcomeOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const router = useRouter();
   const isLibraryOpen = usePathname() === LIBRARY_PATH;
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [lastFailedPrompt, setLastFailedPrompt] =
@@ -250,6 +254,14 @@ export function WorkspaceShell({
 
   const isStreaming =
     chat.status === 'submitted' || chat.status === 'streaming';
+  useWorkspaceShortcuts({
+    onTogglePalette: () => setIsPaletteOpen((open) => !open),
+    onFocusComposer: () => {
+      if (isLibraryOpen) setChatUrl(activeConversationIdRef.current, 'push');
+      focusComposer();
+    },
+    onShowShortcuts: () => setIsShortcutsOpen(true),
+  });
   useFollowStream(bottomRef, isStreaming);
 
   const hasDeepgramKey = vault.isProviderReady(KEY_PROVIDERS.DEEPGRAM);
@@ -1103,6 +1115,18 @@ export function WorkspaceShell({
         onConfigureKeys={() => handleDismissWelcome(true)}
         demoTokenQuota={vault.demoTokenQuota}
         demoLlamaParseQuota={vault.demoLlamaParseQuota}
+      />
+
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onOpenChange={setIsPaletteOpen}
+        conversations={convs.conversations}
+        documents={docs.documents}
+        onNewChat={handleNewConversation}
+        onOpenLibrary={() => router.push(LIBRARY_PATH)}
+        onOpenKeys={() => setIsVaultOpen(true)}
+        onSelectConversation={handleSelectConversation}
+        onOpenDocument={handleOpenDocument}
       />
 
       <KeyboardShortcutsDialog
