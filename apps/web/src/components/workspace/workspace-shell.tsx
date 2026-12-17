@@ -42,11 +42,17 @@ import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import { DocumentSidebar } from '@/components/documents/document-sidebar';
+import { DocumentViewer } from '@/components/documents/document-viewer';
+import { ChatToolbar } from '@/components/workspace/chat-toolbar';
 import {
-  DocumentViewer,
-  getCitationTarget,
-  type ViewerTarget,
-} from '@/components/documents/document-viewer';
+  createViewerFooter,
+  ViewerPanel,
+} from '@/components/workspace/viewer-panel';
+import {
+  findAnswerContext,
+  getLatestAnswerContext,
+} from '@/components/workspace/answer-sources';
+import { useViewerPanel } from '@/hooks/use-viewer-panel';
 import { WelcomeOnboardingDialog } from '@/components/workspace/welcome-onboarding-dialog';
 import { Activity } from '@/components/ai-elements/activity';
 import { ChatMessageItem } from '@/components/workspace/chat-message-item';
@@ -132,9 +138,6 @@ export function WorkspaceShell({
     string | null
   >(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
-  const [viewerTarget, setViewerTarget] = useState<ViewerTarget | null>(
-    null
-  );
   const [isVaultOpen, setIsVaultOpen] = useState(false);
   const [hasDismissedWelcome, setHasDismissedWelcome] = useState<boolean>(() =>
     readOnboardingSeen(user.id)
@@ -154,6 +157,7 @@ export function WorkspaceShell({
   const activeLoadRequestRef = useRef(0);
   const pendingLoadIdRef = useRef<string | null>(null);
 
+  const panel = useViewerPanel();
   const vault = useKeys(true);
   const docs = useDocuments(true);
   const convs = useConversations(true);
@@ -394,7 +398,7 @@ export function WorkspaceShell({
   }
 
   function handleSelectCitation(citation: CitationItem) {
-    setViewerTarget(getCitationTarget(citation));
+    panel.openCitation(citation, findAnswerContext(chat.messages, citation));
   }
 
   function handleOpenDocument(
@@ -402,13 +406,7 @@ export function WorkspaceShell({
     version: Pick<DocumentVersionItem, 'id' | 'versionNumber'>
   ) {
     setIsMobileSidebarOpen(false);
-    setViewerTarget({
-      documentId: doc.id,
-      title: doc.title,
-      versionNumber: version.versionNumber,
-      start: { versionId: version.id },
-      citation: null,
-    });
+    panel.openDocument(doc, version);
   }
 
   function handleToggleSelectDocument(docId: string) {
@@ -908,7 +906,13 @@ export function WorkspaceShell({
         </Sheet>
 
         {/* Chat Canvas */}
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <ChatToolbar
+            isPanelDocked={panel.isDocked}
+            isPanelOpen={panel.isPanelOpen}
+            onTogglePanel={panel.toggle}
+            toggleRef={panel.toggleRef}
+          />
           {!hasAnyLlmKey && (
             <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
               <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
@@ -1150,6 +1154,20 @@ export function WorkspaceShell({
             </div>
           </div>
         </main>
+
+        {panel.isPanelOpen && panel.dockedWidth !== null && (
+          <ViewerPanel
+            width={panel.dockedWidth}
+            target={panel.target}
+            sources={panel.sources}
+            sourceIndex={panel.sourceIndex}
+            latest={getLatestAnswerContext(chat.messages)}
+            onOpenCitation={panel.openCitation}
+            onOpenSource={panel.openSource}
+            onOpenWholeDocument={panel.openWholeDocument}
+            onClose={panel.close}
+          />
+        )}
       </div>
 
       <WelcomeOnboardingDialog
@@ -1180,8 +1198,15 @@ export function WorkspaceShell({
       />
 
       <DocumentViewer
-        target={viewerTarget}
-        onClose={() => setViewerTarget(null)}
+        target={panel.isDocked ? null : panel.target}
+        onClose={panel.close}
+        footer={createViewerFooter({
+          target: panel.target,
+          sources: panel.sources,
+          sourceIndex: panel.sourceIndex,
+          onOpenSource: panel.openSource,
+          onOpenWholeDocument: panel.openWholeDocument,
+        })}
       />
     </div>
   );

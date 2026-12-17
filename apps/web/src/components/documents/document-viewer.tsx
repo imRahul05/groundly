@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Download, Loader2 } from 'lucide-react';
+import { Download, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { CitationItem } from '@groundly/shared';
 import {
@@ -14,13 +14,12 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { originalFileQuery, useDocumentOutline } from '@/hooks/use-documents';
+import {
+  originalFileQuery,
+  useDocumentOutline,
+  useDocuments,
+} from '@/hooks/use-documents';
 import { getErrorStatus } from '@/lib/api/http';
 import type { DocumentStart } from '@/lib/api/documents.api';
 import { cleanSectionPath } from '@/lib/format';
@@ -30,7 +29,7 @@ import {
   TextSkeleton,
   type CitedPassage,
 } from './document-page-text';
-import { MatchDetails } from './match-details';
+import { WhyPassage } from './why-passage';
 
 // pdf.js is large, so it loads only when someone opens the original.
 const PdfPageView = dynamic(
@@ -45,28 +44,44 @@ export interface ViewerTarget {
   start: DocumentStart;
   /** The citation that was clicked; null when opened from the document list. */
   citation: CitationItem | null;
+  /** What the reader asked, to show which words matched the passage. */
+  question: string | null;
 }
 
-export function getCitationTarget(citation: CitationItem): ViewerTarget {
+export function getCitationTarget(
+  citation: CitationItem,
+  question: string | null = null
+): ViewerTarget {
   return {
     documentId: citation.documentId,
     title: citation.documentTitle,
     versionNumber: citation.versionNumber,
     start: { chunkId: citation.chunkId },
     citation,
+    question,
   };
 }
+
+/** What a footer needs from the loaded document. */
+export interface ViewerFooterContext {
+  /** Version being shown; null until the outline arrives. */
+  versionId: string | null;
+}
+
+export type ViewerFooter = (context: ViewerFooterContext) => ReactNode;
 
 interface DocumentViewerProps {
   target: ViewerTarget | null;
   onClose: () => void;
+  footer?: ViewerFooter;
 }
 
 const VIEWS = { TEXT: 'text', ORIGINAL: 'original' } as const;
-const VIEW_CLASSES = 'min-h-0 overflow-y-auto px-5 pb-8 sm:px-6';
+const VIEW_CLASSES = 'min-h-0 flex-1 overflow-y-auto px-5 pb-8 sm:px-6';
 type View = (typeof VIEWS)[keyof typeof VIEWS];
 
-export function DocumentViewer({ target, onClose }: DocumentViewerProps) {
+/** The viewer as a sheet over the page, for screens too narrow to dock it. */
+export function DocumentViewer({ target, onClose, footer }: DocumentViewerProps) {
   return (
     <Sheet open={target !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="overflow-hidden p-0 data-[side=right]:w-[92vw] data-[side=right]:sm:max-w-xl data-[side=right]:lg:max-w-3xl">
@@ -75,6 +90,8 @@ export function DocumentViewer({ target, onClose }: DocumentViewerProps) {
             // A new target starts again on the Text tab.
             key={`${target.documentId}:${JSON.stringify(target.start)}`}
             target={target}
+            mode="sheet"
+            footer={footer}
           />
         )}
       </SheetContent>
@@ -82,10 +99,20 @@ export function DocumentViewer({ target, onClose }: DocumentViewerProps) {
   );
 }
 
-function ViewerBody({ target }: { target: ViewerTarget }) {
+interface ViewerBodyProps {
+  target: ViewerTarget;
+  /** Inside a sheet, or docked beside the chat. */
+  mode: 'sheet' | 'panel';
+  onClose?: () => void;
+  footer?: ViewerFooter;
+}
+
+/** The title, tabs, text and footer of an open document; shared by the sheet and the docked panel. */
+export function ViewerBody({ target, mode, onClose, footer }: ViewerBodyProps) {
   const { citation, documentId } = target;
   const queryClient = useQueryClient();
   const outline = useDocumentOutline(documentId, target.start);
+  const { documents } = useDocuments(true);
   const [view, setView] = useState<View>(VIEWS.TEXT);
   const [originalPage, setOriginalPage] = useState(citation?.pageNumber ?? 1);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -104,9 +131,20 @@ function ViewerBody({ target }: { target: ViewerTarget }) {
           chunkId: citation.chunkId,
           chunkIndex: document.focus.chunkIndex,
           label: `Source ${citation.index}`,
-          details: <CitationReason citation={citation} />,
+          details: <WhyPassage citation={citation} question={target.question} />,
         }
       : null;
+
+  const pageCount =
+    documents
+      .flatMap((item) => [item.activeVersion, item.latestVersion])
+      .find((version) => version?.id === document?.versionId)?.pageCount ?? 0;
+  const lastPage = pages.at(-1)?.pageNumber ?? 0;
+  const totalPages = Math.max(pageCount, lastPage);
+  const currentPage =
+    view === VIEWS.ORIGINAL
+      ? originalPage
+      : (citation?.pageNumber ?? firstOpenPage ?? null);
 
   function openOriginalPage(pageNumber: number) {
     setOriginalPage(pageNumber);
@@ -139,17 +177,21 @@ function ViewerBody({ target }: { target: ViewerTarget }) {
     <Tabs
       value={view}
       onValueChange={(next: View) => setView(next)}
-      className="h-full min-h-0 gap-0"
+      className="h-full min-h-0 gap-0 [--viewer-bg:var(--popover)] data-[mode=panel]:[--viewer-bg:var(--panel)]"
+      data-mode={mode}
     >
-      <SheetHeader className="px-5 pt-5 pr-12 pb-3 text-left sm:px-6 sm:pt-6">
-        <SheetTitle className="text-base leading-snug break-words">
-          {target.title}
-        </SheetTitle>
-        <SheetDescription className="font-prose text-xs leading-relaxed break-words">
-          Version {target.versionNumber}
-          {citation && `, ${cleanSectionPath(citation.sectionPath)}`}
-        </SheetDescription>
-      </SheetHeader>
+      <ViewerHeader
+        mode={mode}
+        title={target.title}
+        subtitle={[
+          `Version ${target.versionNumber}`,
+          currentPage ? `page ${currentPage}` : null,
+          citation ? cleanSectionPath(citation.sectionPath) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        onClose={onClose}
+      />
 
       <div className="flex min-h-12 items-center justify-between gap-2 border-b border-border/70 px-5 py-2 sm:px-6">
         {hasOriginalPages ? (
@@ -182,6 +224,10 @@ function ViewerBody({ target }: { target: ViewerTarget }) {
           Download
         </Button>
       </div>
+
+      {currentPage !== null && totalPages > 0 && (
+        <PagePosition page={currentPage} total={totalPages} />
+      )}
 
       <TabsContent value={VIEWS.TEXT} className={VIEW_CLASSES}>
         {outline.isPending && <TextSkeleton label="Opening document" />}
@@ -252,20 +298,73 @@ function ViewerBody({ target }: { target: ViewerTarget }) {
           </div>
         </TabsContent>
       )}
+      {footer?.({ versionId: document?.versionId ?? null })}
     </Tabs>
   );
 }
 
-function CitationReason({ citation }: { citation: CitationItem }) {
+function ViewerHeader({
+  mode,
+  title,
+  subtitle,
+  onClose,
+}: {
+  mode: 'sheet' | 'panel';
+  title: string;
+  subtitle: string;
+  onClose?: () => void;
+}) {
+  if (mode === 'sheet') {
+    return (
+      <SheetHeader className="px-5 pt-5 pr-12 pb-3 text-left sm:px-6 sm:pt-6">
+        <SheetTitle className="text-base leading-snug break-words">
+          {title}
+        </SheetTitle>
+        <SheetDescription className="font-prose text-xs leading-relaxed break-words">
+          {subtitle}
+        </SheetDescription>
+      </SheetHeader>
+    );
+  }
   return (
-    <Collapsible className="mt-2">
-      <CollapsibleTrigger className="group flex items-center gap-1 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
-        Why this passage was used
-        <ChevronDown className="h-3.5 w-3.5 transition-transform group-data-panel-open:rotate-180" />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="pt-3">
-        <MatchDetails citation={citation} />
-      </CollapsibleContent>
-    </Collapsible>
+    <div className="flex items-start gap-2 border-b border-border/70 px-5 py-4">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-sm leading-snug font-semibold break-words">{title}</h2>
+        <p className="mt-0.5 font-prose text-xs leading-relaxed break-words text-muted-foreground">
+          {subtitle}
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={onClose}
+        aria-label="Close source panel"
+        className="-mt-1 -mr-2 size-8 shrink-0 text-muted-foreground"
+      >
+        <X className="size-4" />
+      </Button>
+    </div>
+  );
+}
+
+/** "Page 14 of 38" with a thin track that marks where the page sits. */
+function PagePosition({ page, total }: { page: number; total: number }) {
+  const position = total > 1 ? ((Math.min(page, total) - 1) / (total - 1)) * 100 : 0;
+  return (
+    <div className="flex items-center gap-3 border-b border-border/70 px-5 py-2.5 font-prose text-xs text-muted-foreground sm:px-6">
+      <span className="shrink-0 tabular-nums">
+        Page {page} of {total}
+      </span>
+      <span
+        aria-hidden="true"
+        className="relative h-px flex-1 bg-border"
+      >
+        <span
+          className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground"
+          style={{ left: `${position}%` }}
+        />
+      </span>
+    </div>
   );
 }
