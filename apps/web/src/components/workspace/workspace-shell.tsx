@@ -3,18 +3,8 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { usePathname, useRouter } from 'next/navigation';
-import { DefaultChatTransport } from 'ai';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  FileText,
-  KeyRound,
-  Loader2,
-  Menu,
-  RotateCcw,
-  ShieldAlert,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { ArrowDown, Menu, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DEFAULT_CHAT_MODEL_ID,
@@ -28,13 +18,11 @@ import {
   type DocumentVersionItem,
   type ModelId,
   type ReasoningEffort,
-  type TokenUsageMetrics,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { useFollowStream } from '@/hooks/use-follow-stream';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { SuggestionsBar } from '@/components/ai-elements/suggestions';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { KeyVaultDialog } from '@/components/vault/key-vault-dialog';
 import dynamic from 'next/dynamic';
@@ -54,14 +42,20 @@ import {
 } from '@/components/workspace/answer-sources';
 import { useViewerPanel } from '@/hooks/use-viewer-panel';
 import { WelcomeOnboardingDialog } from '@/components/workspace/welcome-onboarding-dialog';
-import { Activity } from '@/components/ai-elements/activity';
-import { ChatMessageItem } from '@/components/workspace/chat-message-item';
+import { ChatThread } from '@/components/workspace/chat-thread';
+import {
+  ComposerNotices,
+  isFreeLimitMessage,
+  type FailedTurn,
+} from '@/components/workspace/composer-notices';
+import { summarizeChatUsage } from '@/components/workspace/chat-usage';
+import { useScrollDistance } from '@/hooks/use-scroll-distance';
+import { createChatTransport } from '@/lib/chat-transport';
+import { readStoredFlag, writeStoredFlag } from '@/lib/safe-storage';
 import {
   extractConversationDocumentIds,
   extractConversationSettings,
   extractMessageView,
-  findModelLabel,
-  getAnswerModelId,
   mapPersistedToUiMessages,
   type GroundlyUIMessage,
 } from '@/components/workspace/chat-message-view';
@@ -74,8 +68,6 @@ import {
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { getErrorStatus } from '@/lib/api/http';
 import { LIBRARY_PATH, readChatIdFromUrl, setChatUrl } from '@/lib/chat-url';
-import { buildSessionKeyHeaders } from '@/lib/session-keys';
-import { getNeonAuthBearerToken } from '@/lib/auth/client';
 
 // Loaded only when the Library is opened.
 const DocumentLibrary = dynamic(
@@ -92,9 +84,15 @@ interface WorkspaceShellProps {
   onDeleteAccount: () => Promise<void>;
 }
 
-interface FailedTurnState {
-  prompt: string;
-  errorMessage: string;
+/** The server sends `{"error": "..."}`; show the sentence, not the JSON. */
+function readErrorReason(raw: string): string {
+  try {
+    const parsed: { error?: string } = JSON.parse(raw);
+    if (typeof parsed.error === 'string' && parsed.error) return parsed.error;
+  } catch {
+    // Not JSON: it is already a sentence.
+  }
+  return raw || 'Failed to generate grounded response';
 }
 
 function focusComposer(): void {
@@ -105,28 +103,6 @@ function focusComposer(): void {
 
 function getOnboardingStorageKey(userId: string): string {
   return `groundly:onboarding-seen:${userId}`;
-}
-
-function readOnboardingSeen(userId: string): boolean {
-  if (typeof window === 'undefined') {
-    return true;
-  }
-  try {
-    return window.localStorage.getItem(getOnboardingStorageKey(userId)) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markOnboardingSeen(userId: string): void {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  try {
-    window.localStorage.setItem(getOnboardingStorageKey(userId), '1');
-  } catch {
-    // Ignore storage quota / private mode failures
-  }
 }
 
 export function WorkspaceShell({
@@ -154,7 +130,7 @@ export function WorkspaceShell({
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [isVaultOpen, setIsVaultOpen] = useState(false);
   const [hasDismissedWelcome, setHasDismissedWelcome] = useState<boolean>(() =>
-    readOnboardingSeen(user.id)
+    readStoredFlag(getOnboardingStorageKey(user.id)) ?? false
   );
   const [isManualWelcomeOpen, setIsManualWelcomeOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
@@ -163,11 +139,7 @@ export function WorkspaceShell({
   const isLibraryOpen = usePathname() === LIBRARY_PATH;
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [lastFailedPrompt, setLastFailedPrompt] =
-    useState<FailedTurnState | null>(null);
-  const [expandedCitationsIds, setExpandedCitationsIds] = useState<string[]>(
-    []
-  );
-  const [expandedUncitedIds, setExpandedUncitedIds] = useState<string[]>([]);
+    useState<FailedTurn | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const lastSubmittedPromptRef = useRef<string | null>(null);
@@ -180,42 +152,7 @@ export function WorkspaceShell({
   const docs = useDocuments(true);
   const convs = useConversations(true);
 
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport({
-        api: '/api/chat',
-        credentials: 'include',
-        // The server loads earlier turns from the database, so only the
-        // newest user turn is sent. Keeps requests small in long chats.
-        prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => {
-          let lastUserIndex = -1;
-          for (let i = messages.length - 1; i >= 0; i--) {
-            if (messages[i]?.role === 'user') {
-              lastUserIndex = i;
-              break;
-            }
-          }
-          return {
-            body: {
-              ...body,
-              id,
-              messages:
-                lastUserIndex >= 0 ? messages.slice(lastUserIndex) : messages,
-              trigger,
-              messageId,
-            },
-          };
-        },
-        headers: async () => {
-          const bearer = await getNeonAuthBearerToken();
-          return {
-            ...buildSessionKeyHeaders(),
-            ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-          };
-        },
-      }),
-    []
-  );
+  const transport = useMemo(() => createChatTransport(), []);
 
   const chat = useChat<GroundlyUIMessage>({
     transport,
@@ -227,9 +164,12 @@ export function WorkspaceShell({
         setChatUrl(dataPart.data.id, 'replace');
       }
     },
-    onFinish: () => {
-      lastSubmittedPromptRef.current = null;
-      setLastFailedPrompt(null);
+    onFinish: ({ isError }) => {
+      // A failed turn keeps its prompt, so "Try again" can send it.
+      if (!isError) {
+        lastSubmittedPromptRef.current = null;
+        setLastFailedPrompt(null);
+      }
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
       if (activeConversationIdRef.current) {
@@ -237,23 +177,23 @@ export function WorkspaceShell({
       }
     },
     onError: (err) => {
-      const message = err.message || 'Failed to generate grounded response';
-      toast.error(message);
-      if (message.toLowerCase().includes('demo token limit')) {
+      const message = readErrorReason(err.message);
+      if (isFreeLimitMessage(message)) {
         void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
-        setIsVaultOpen(true);
       }
-      if (lastSubmittedPromptRef.current) {
-        setLastFailedPrompt({
-          prompt: lastSubmittedPromptRef.current,
-          errorMessage: message,
-        });
-      }
+      setLastFailedPrompt({
+        prompt: lastSubmittedPromptRef.current ?? '',
+        errorMessage: message,
+      });
     },
   });
 
   const isStreaming =
     chat.status === 'submitted' || chat.status === 'streaming';
+  const { isAwayFromEnd, scrollToEnd } = useScrollDistance(
+    bottomRef,
+    chat.messages.length
+  );
   useWorkspaceShortcuts({
     onTogglePalette: () => setIsPaletteOpen((open) => !open),
     onFocusComposer: () => {
@@ -303,7 +243,7 @@ export function WorkspaceShell({
     isManualWelcomeOpen || (!hasDismissedWelcome && isFirstTimeWorkspace);
 
   function handleDismissWelcome(openVaultAfter = false) {
-    markOnboardingSeen(user.id);
+    writeStoredFlag(getOnboardingStorageKey(user.id), true);
     setHasDismissedWelcome(true);
     setIsManualWelcomeOpen(false);
     if (openVaultAfter) {
@@ -325,62 +265,10 @@ export function WorkspaceShell({
     onError: (message) => toast.error(message),
   });
 
-  const { latestUsage, chatTotalTokens, chatTotalCostUsd } = useMemo<{
-    latestUsage: TokenUsageMetrics | null;
-    chatTotalTokens: number;
-    chatTotalCostUsd: number | null;
-  }>(() => {
-    let latest: TokenUsageMetrics | null = null;
-    let total = 0;
-    let cost: number | null = 0;
-    for (const msg of chat.messages) {
-      if (!msg) continue;
-      const view = extractMessageView(msg);
-      if (view.usage) {
-        latest = view.usage;
-        total += view.usage.totalTokens;
-        cost =
-          cost === null || view.usage.costUsd === undefined
-            ? null
-            : cost + view.usage.costUsd;
-      }
-    }
-    return {
-      latestUsage: latest,
-      chatTotalTokens: total,
-      chatTotalCostUsd: cost,
-    };
-  }, [chat.messages]);
-
-  /** Label of the new model, by id of the first answer it gave. */
-  const modelSwitches = useMemo(() => {
-    const switches = new Map<string, string>();
-    let previousId: string | null = null;
-    for (const msg of chat.messages) {
-      const answerModelId: string | null =
-        msg.role === 'assistant' ? getAnswerModelId(extractMessageView(msg)) : null;
-      if (!answerModelId) continue;
-      const label = findModelLabel(answerModelId);
-      if (previousId && previousId !== answerModelId && label) {
-        switches.set(msg.id, label);
-      }
-      previousId = answerModelId;
-    }
-    return switches;
-  }, [chat.messages]);
-
-  const starterSuggestions = useMemo(() => {
-    const collected: string[] = [];
-    for (const doc of docs.documents) {
-      const qs = doc.activeVersion?.suggestedQuestions ?? [];
-      for (const q of qs) {
-        if (collected.length < 4 && !collected.includes(q)) {
-          collected.push(q);
-        }
-      }
-    }
-    return collected;
-  }, [docs.documents]);
+  const { latestUsage, chatCostUsd } = useMemo(
+    () => summarizeChatUsage(chat.messages),
+    [chat.messages]
+  );
 
   const readyDocuments = useMemo(
     () => docs.documents.filter((d) => d.activeVersion !== null),
@@ -466,11 +354,9 @@ export function WorkspaceShell({
       return;
     }
 
-    if (isDemoTokenExhausted && demoTokenQuota) {
-      toast.error(
-        `Free demo token limit reached (${demoTokenQuota.used.toLocaleString()} / ${demoTokenQuota.limit.toLocaleString()} tokens). Add your own API key in API Keys for unlimited chats.`
-      );
-      setIsVaultOpen(true);
+    if (isDemoTokenExhausted) {
+      // The "Free limit reached" card above the question box explains and offers the key.
+      toast.error('The free allowance is used up. Add your own key to continue.');
       return;
     }
 
@@ -558,22 +444,6 @@ export function WorkspaceShell({
     }
 
     handleSendPrompt(promptToRetry);
-  }
-
-  function handleToggleCitations(messageId: string) {
-    setExpandedCitationsIds((prev) =>
-      prev.includes(messageId)
-        ? prev.filter((id) => id !== messageId)
-        : [...prev, messageId]
-    );
-  }
-
-  function handleToggleUncited(messageId: string) {
-    setExpandedUncitedIds((prev) =>
-      prev.includes(messageId)
-        ? prev.filter((id) => id !== messageId)
-        : [...prev, messageId]
-    );
   }
 
   function handleSelectConversation(convId: string) {
@@ -846,237 +716,114 @@ export function WorkspaceShell({
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <ChatToolbar
-            isPanelDocked={panel.isDocked}
-            isPanelOpen={panel.isPanelOpen}
-            onTogglePanel={panel.toggle}
-            toggleRef={panel.toggleRef}
-            readyDocuments={readyDocuments}
-            selectedDocumentIds={selectedDocIds}
-            onToggleDocument={handleToggleSelectDocument}
-            onClearDocuments={() => setSelectedDocIds([])}
-          />
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
-              {loadingConversationId !== null ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="space-y-4 py-6"
-                >
-                  <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Fetching conversation messages…</span>
-                  </div>
-                  <div className="flex justify-end">
-                    <div className="h-10 w-64 max-w-[75%] animate-pulse rounded-2xl bg-muted/80" />
-                  </div>
-                  <div className="space-y-3 rounded-2xl border border-border/60 bg-card/70 p-5">
-                    <div className="h-3.5 w-44 animate-pulse rounded bg-muted" />
-                    <div className="space-y-2 pt-1">
-                      <div className="h-3.5 w-full animate-pulse rounded bg-muted/80" />
-                      <div className="h-3.5 w-11/12 animate-pulse rounded bg-muted/80" />
-                      <div className="h-3.5 w-4/5 animate-pulse rounded bg-muted/70" />
-                    </div>
-                  </div>
+              isPanelDocked={panel.isDocked}
+              isPanelOpen={panel.isPanelOpen}
+              onTogglePanel={panel.toggle}
+              toggleRef={panel.toggleRef}
+              readyDocuments={readyDocuments}
+              selectedDocumentIds={selectedDocIds}
+              onToggleDocument={handleToggleSelectDocument}
+              onClearDocuments={() => setSelectedDocIds([])}
+            />
+            {!hasAnyLlmKey && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-y border-warn/30 bg-warn-soft px-4 py-2 text-xs">
+                <div className="flex min-w-0 items-center gap-2 font-prose text-warn">
+                  <ShieldAlert aria-hidden="true" className="size-4 shrink-0" />
+                  <span>No API key is active yet. Add a Google Gemini, OpenAI or Anthropic key to start.</span>
                 </div>
-              ) : failedConversationId !== null ? (
-                <div
-                  role="alert"
-                  className="flex flex-col items-center gap-4 py-14 text-center"
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setIsVaultOpen(true)}
+                  className="h-11 shrink-0 text-xs sm:h-7"
                 >
-                  <p className="text-sm text-muted-foreground">
-                    This chat could not be loaded. Check your connection and try
-                    again.
-                  </p>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() =>
-                        void openConversation(failedConversationId, 'replace')
-                      }
-                    >
-                      <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                      Try again
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={handleNewConversation}
-                    >
-                      New chat
-                    </Button>
-                  </div>
-                </div>
-              ) : chat.messages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-14 text-center space-y-5">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
-                    <Sparkles className="h-5 w-5 text-foreground/80" />
-                  </div>
-                  <div className="space-y-1.5 max-w-md">
-                    <h1 className="text-xl font-semibold tracking-tight">
-                      Ask your documents anything
-                    </h1>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Every answer is retrieved via hybrid vector + lexical
-                      search strictly from your active document versions,
-                      grounded with clickable citations, and hardened against
-                      untrusted document injections.
-                    </p>
-                  </div>
+                  Add API key
+                </Button>
+              </div>
+            )}
 
-                  {starterSuggestions.length > 0 ? (
-                    <div className="w-full min-w-0 max-w-2xl space-y-2.5 pt-2">
-                      <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                        Suggested from your uploaded documents
-                      </p>
-                      <div className="w-full min-w-0">
-                        <SuggestionsBar
-                          suggestions={starterSuggestions}
-                          onSelect={(q) => handleSendPrompt(q)}
-                          isDisabled={isStreaming}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 rounded-full border border-border/80 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-                      <FileText className="h-3.5 w-3.5" />
-                      <span>
-                        Upload a PDF, DOCX, CSV, or Markdown file in the sidebar
-                        to get started
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                chat.messages.map((msg, index) => (
-                  <ChatMessageItem
-                    key={msg.id}
-                    msg={msg}
-                    index={index}
-                    switchedToModel={modelSwitches.get(msg.id) ?? null}
-                    messageCount={chat.messages.length}
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <ScrollArea className="min-h-0 flex-1">
+                <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 xl:max-w-4xl">
+                  <ChatThread
+                    messages={chat.messages}
                     isStreaming={isStreaming}
-                    isCitationsExpanded={expandedCitationsIds.includes(msg.id)}
-                    isUncitedExpanded={expandedUncitedIds.includes(msg.id)}
                     isRewindPending={convs.rewindMutation.isPending}
-                    onToggleCitations={handleToggleCitations}
-                    onToggleUncited={handleToggleUncited}
+                    isLoadingConversation={loadingConversationId !== null}
+                    hasLoadFailed={failedConversationId !== null}
+                    onRetryLoad={() =>
+                      failedConversationId &&
+                      void openConversation(failedConversationId, 'replace')
+                    }
+                    onNewChat={handleNewConversation}
+                    documents={docs.documents}
+                    readyDocuments={readyDocuments}
+                    selectedDocumentIds={selectedDocIds}
+                    onToggleDocument={handleToggleSelectDocument}
+                    onAsk={(q) => handleSendPrompt(q)}
                     onSelectCitation={handleSelectCitation}
                     onRegenerate={(i) => void handleRegenerateMessage(i)}
                     onRestoreCheckpoint={(targetId, uiId) =>
                       void handleRestoreCheckpoint(targetId, uiId)
                     }
+                    endRef={bottomRef}
                   />
-                ))
+                </div>
+              </ScrollArea>
+              {isAwayFromEnd && chat.messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={scrollToEnd}
+                  className="animate-groundly-fade absolute bottom-3 left-1/2 z-10 inline-flex h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-background/95 px-4 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-8 sm:px-3"
+                >
+                  <ArrowDown aria-hidden="true" className="size-3.5" />
+                  {isStreaming ? 'Follow the answer' : 'Latest'}
+                </button>
               )}
-              {isStreaming && chat.messages.at(-1)?.role === 'user' && (
-                <Activity
-                  steps={[]}
-                  reasoning=""
-                  citations={[]}
-                  isLive
-                  hasAnswer={false}
-                  onSelectCitation={handleSelectCitation}
-                />
-              )}
-              <div ref={bottomRef} />
             </div>
-          </ScrollArea>
 
-          {/* Bottom Composer */}
-          <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
-            <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
-              {isDemoTokenExhausted && demoTokenQuota && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Free token limit reached (
-                      {demoTokenQuota.used.toLocaleString()} /{' '}
-                      {demoTokenQuota.limit.toLocaleString()} tokens). Add your
-                      own API key for unlimited chats.
-                    </span>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setIsVaultOpen(true)}
-                    className="h-7 shrink-0 border-destructive/40 bg-background/80 px-2.5 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                  >
-                    <KeyRound className="mr-1 h-3 w-3" />
-                    Add API Key
-                  </Button>
+            <div className="shrink-0 border-t border-border/70 bg-background/95 px-3 py-3 sm:px-6">
+              <div className="mx-auto max-w-3xl space-y-2 xl:max-w-4xl">
+                <ComposerNotices
+                  isFreeLimitReached={isDemoTokenExhausted}
+                  failedTurn={isStreaming ? null : lastFailedPrompt}
+                  onAddKey={() => setIsVaultOpen(true)}
+                  onRetry={handleRetryFailedPrompt}
+                  onDismiss={() => setLastFailedPrompt(null)}
+                />
+                <div id="groundly-composer">
+                  <PromptInput
+                    value={input}
+                    onChange={updateInput}
+                    onSubmit={() => handleSendPrompt()}
+                    onStop={() => chat.stop()}
+                    isStreaming={isStreaming}
+                    modelId={modelId}
+                    onModelChange={handleModelChange}
+                    reasoningEffort={reasoningEffort}
+                    onReasoningChange={setReasoningEffort}
+                    isProviderReady={vault.isProviderReady}
+                    isModelLocked={vault.isModelLocked}
+                    onOpenVault={() => setIsVaultOpen(true)}
+                    scopedDocumentTitles={scopedDocumentTitles}
+                    onRemoveScopedDoc={handleToggleSelectDocument}
+                    mentionOptions={mentionOptions}
+                    onMentionDocument={handleMentionDocument}
+                    isRecording={voice.isRecording}
+                    isTranscribing={voice.isTranscribing}
+                    voiceMode={voice.voiceMode}
+                    elapsedSeconds={voice.elapsedSeconds}
+                    audioLevels={voice.audioLevels}
+                    hasDeepgramKey={hasDeepgramKey}
+                    onToggleVoice={() => void voice.toggleRecording()}
+                    contextUsage={latestUsage}
+                    chatCostUsd={chatCostUsd}
+                    freeAllowance={isUsingDemoModelKey ? demoTokenQuota : null}
+                  />
                 </div>
-              )}
-
-              {lastFailedPrompt && !isStreaming && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      Last turn failed: {lastFailedPrompt.errorMessage}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={handleRetryFailedPrompt}
-                      className="h-6 border-destructive/30 bg-background/80 px-2 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                    >
-                      <RotateCcw className="mr-1 h-3 w-3" />
-                      Retry
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => setLastFailedPrompt(null)}
-                      className="h-6 w-6 text-destructive/80 hover:text-destructive"
-                      aria-label="Dismiss failed turn notice"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              <div id="groundly-composer">
-              <PromptInput
-                value={input}
-                onChange={updateInput}
-                onSubmit={() => handleSendPrompt()}
-                onStop={() => chat.stop()}
-                isStreaming={isStreaming}
-                modelId={modelId}
-                onModelChange={handleModelChange}
-                reasoningEffort={reasoningEffort}
-                onReasoningChange={setReasoningEffort}
-                isProviderReady={vault.isProviderReady}
-                isModelLocked={vault.isModelLocked}
-                onOpenVault={() => setIsVaultOpen(true)}
-                scopedDocumentTitles={scopedDocumentTitles}
-                onRemoveScopedDoc={handleToggleSelectDocument}
-                mentionOptions={mentionOptions}
-                onMentionDocument={handleMentionDocument}
-                isRecording={voice.isRecording}
-                isTranscribing={voice.isTranscribing}
-                voiceMode={voice.voiceMode}
-                elapsedSeconds={voice.elapsedSeconds}
-                audioLevels={voice.audioLevels}
-                hasDeepgramKey={hasDeepgramKey}
-                onToggleVoice={() => void voice.toggleRecording()}
-                contextUsage={latestUsage}
-                chatTotalTokens={chatTotalTokens}
-                chatTotalCostUsd={chatTotalCostUsd}
-              />
               </div>
             </div>
-          </div>
           </div>
 
           {isLibraryOpen && (
