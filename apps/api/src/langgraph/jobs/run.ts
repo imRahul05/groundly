@@ -78,6 +78,13 @@ export async function runStep(params: {
     } else {
       await graph.invoke(null, config);
     }
+    const stillThere = await findJob(userId, job.id);
+    if (!stillThere || stillThere.status === 'cancelled') {
+      // Cancelled or deleted while this step ran, maybe on another server: the
+      // job must not come back, and `finally` drops whatever the step saved.
+      await settle(models, userId, params.reservation, ledger.totals().answerTokens + ledger.totals().helperTokens);
+      return;
+    }
     const snapshot = await graph.getState({ configurable: { thread_id: job.id } });
     const state: JobStateType = snapshot.values;
     const interrupted = snapshot.tasks
@@ -153,6 +160,22 @@ export async function runStep(params: {
     console.error(`[langgraph-job] step failed: ${error instanceof Error ? error.name : 'error'}`);
   } finally {
     running.delete(job.id);
+    await dropThreadOfEndedJob(runtime, userId, job.id);
+  }
+}
+
+/**
+ * A step still running when its job was cancelled or deleted may have saved a
+ * checkpoint after the thread was dropped; drop it again once the step ends.
+ */
+async function dropThreadOfEndedJob(runtime: JobRuntime, userId: string, jobId: string): Promise<void> {
+  try {
+    const current = await findJob(userId, jobId);
+    if (!current || current.status === 'cancelled') {
+      await dropThread(runtime, jobId);
+    }
+  } catch (error) {
+    console.error(`[langgraph-job] could not clean up after a stopped step: ${error instanceof Error ? error.name : 'error'}`);
   }
 }
 
