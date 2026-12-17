@@ -23,12 +23,13 @@ import {
   foundRecord,
   memoryDocuments,
   notStatedRecord,
+  workerOutput,
   type FakeDocument,
 } from '../langgraph/testing/fakes.js';
 
 const FIELDS = [
-  { name: 'notice period', meaning: 'days of notice', unit: 'days' },
-  { name: 'monthly fee', meaning: 'the recurring fee', unit: 'USD per month' },
+  { name: 'notice period', meaning: 'days of notice', unit: 'days', alsoCalled: [] },
+  { name: 'monthly fee', meaning: 'the recurring fee', unit: 'USD per month', alsoCalled: [] },
 ];
 const FILLER = 'This long sentence of the contract must never be copied into a checkpoint.';
 
@@ -63,7 +64,7 @@ function rig(documents: FakeDocument[]): Rig {
     const quote = text.slice(text.indexOf('Notice period'));
     return {
       records: FIELDS.map((f) => foundRecord(f.name, quote)),
-      isAmendment: false,
+      isAmendment: false, ownTitle: '', parties: [],
       amends: [],
     };
   };
@@ -247,7 +248,7 @@ describe('background jobs', () => {
     const good = r.helper.scripts.worker;
     r.helper.scripts.worker = (prompt, round) =>
       titleOf(prompt) === 'Lease 2'
-        ? { records: [foundRecord('notice period', 'invented words'), notStatedRecord('monthly fee')], isAmendment: false, amends: [] }
+        ? { records: [foundRecord('notice period', 'invented words'), notStatedRecord('monthly fee')], isAmendment: false, ownTitle: '', parties: [], amends: [] }
         : (good?.(prompt, round) ?? {});
     const created = await start(user, r);
     await resumeJob({
@@ -329,6 +330,66 @@ describe('background jobs', () => {
     }
     expect(r.answerer.requests).toHaveLength(1);
     expect(await threadExists(created.id)).toBe(false);
+  });
+
+  it('lets only one of two parallel resumes run, and spends once', async (ctx) => {
+    if (!up) return ctx.skip('PostgreSQL is unreachable');
+    const user = await newUser('race');
+    const documents = docs(3);
+    const r = rig(documents);
+    const created = await start(user, r);
+    const attempt = () =>
+      resumeJob({
+        runtime: r.runtime, userId: user, jobId: created.id, sessionKeys: undefined,
+        request: { action: 'approve' },
+      });
+
+    const outcomes = await Promise.allSettled([attempt(), attempt(), attempt()]);
+    await r.settled();
+
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    const lost = outcomes.filter((o) => o.status === 'rejected');
+    expect(lost).toHaveLength(2);
+    for (const o of lost) {
+      expect(o.reason).toMatchObject({ status: 409 });
+    }
+    expect((await getJob(user, created.id)).status).toBe('done');
+    for (const doc of documents) {
+      expect(r.workerCalls(doc.title)).toBe(1);
+    }
+    expect(r.answerer.requests).toHaveLength(1);
+  });
+
+  it('adds up tokens and cost across resumes', async (ctx) => {
+    if (!up) return ctx.skip('PostgreSQL is unreachable');
+    const user = await newUser('usage');
+    const documents = docs(2);
+    const r = rig(documents);
+    const good = r.helper.scripts.worker;
+    r.helper.scripts.worker = (prompt, round) =>
+      titleOf(prompt) === 'Lease 2'
+        ? workerOutput([foundRecord('notice period', 'invented words'), notStatedRecord('monthly fee')])
+        : (good?.(prompt, round) ?? {});
+    const created = await start(user, r);
+    await resumeJob({
+      runtime: r.runtime, userId: user, jobId: created.id, sessionKeys: undefined,
+      request: { action: 'approve' },
+    });
+    await r.settled();
+    const rows = await withTenantDb(user, (tx) => tx.select({ usage: jobs.usage }).from(jobs).where(eq(jobs.id, created.id)));
+    const afterWorkers = rows[0]?.usage.tokens ?? 0;
+    expect(afterWorkers).toBeGreaterThan(0);
+
+    await resumeJob({
+      runtime: r.runtime, userId: user, jobId: created.id, sessionKeys: undefined,
+      request: { action: 'continue' },
+    });
+    await r.settled();
+    const done = await getJob(user, created.id);
+    // Workers (3 calls) plus the answer, not just the last step.
+    expect(done.result?.totalTokens).toBeGreaterThan(afterWorkers);
+    expect(done.result?.totalTokens).toBe(3 * 1_050 + 4_700);
+    expect(done.result?.costUsd).not.toBeNull();
   });
 
   it('never shows or touches another user\'s job or checkpoints', async (ctx) => {

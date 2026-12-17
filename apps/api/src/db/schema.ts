@@ -230,6 +230,8 @@ export const jobs = pgTable(
     /** What the user must look at before the answer is written. */
     review: jsonb('review').$type<string[]>().default([]).notNull(),
     result: jsonb('result').$type<JobResult | null>().default(null),
+    /** Tokens and cost of every step so far, across resumes. */
+    usage: jsonb('usage').$type<JobUsage>().default({ tokens: 0, costUsd: 0 }).notNull(),
     errorMessage: text('error_message'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -249,6 +251,12 @@ export interface JobEstimate {
   approxTokens: number;
   /** Null when a model has no known price. */
   approxCostUsd: number | null;
+}
+
+export interface JobUsage {
+  tokens: number;
+  /** Null once any step used a model with no known price. */
+  costUsd: number | null;
 }
 
 export interface JobResult {

@@ -1,7 +1,7 @@
 import { and, count, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { env } from '../../config/env.js';
 import { withTenantDb } from '../../db/client.js';
-import { jobs } from '../../db/schema.js';
+import { jobs, type JobUsage } from '../../db/schema.js';
 import { UserFacingError } from '../../lib/errors.js';
 
 export type JobRow = typeof jobs.$inferSelect;
@@ -112,4 +112,61 @@ export async function openJobIdsForDocument(
 
 export function isOpen(status: string): boolean {
   return OPEN_STATUSES.some((s) => s === status);
+}
+
+/** A running step with no sign of life for this long is taken to be dead. */
+export const STALE_RUNNING_MS = 5 * 60_000;
+
+/**
+ * Takes a job for one caller: a single conditional UPDATE, so two resumes at
+ * once (even on two servers) cannot both win. `from` lists the statuses the
+ * caller may take it from; `allowStale` also lets a "running" job whose
+ * process died (no update for STALE_RUNNING_MS) be taken over.
+ */
+export async function claimJob(
+  userId: string,
+  jobId: string,
+  options: { from: JobStatus[]; allowStale: boolean },
+  patch: JobPatch
+): Promise<JobRow | null> {
+  const now = new Date();
+  const stale = new Date(now.getTime() - STALE_RUNNING_MS);
+  const statuses = sql.join(options.from.map((s) => sql`${s}`), sql`, `);
+  const eligible = options.allowStale
+    ? sql`(${jobs.status} IN (${statuses}) OR (${jobs.status} = 'running' AND ${jobs.updatedAt} < ${stale}))`
+    : sql`${jobs.status} IN (${statuses})`;
+  const rows = await withTenantDb(userId, (tx) =>
+    tx
+      .update(jobs)
+      .set({ ...patch, status: 'running', updatedAt: now })
+      .where(and(eq(jobs.id, jobId), eq(jobs.userId, userId), eligible))
+      .returning()
+  );
+  return rows[0] ?? null;
+}
+
+/** Adds one step's tokens and cost to the job's running total; returns the total. */
+export async function addUsage(
+  userId: string,
+  jobId: string,
+  step: { tokens: number; costUsd: number | null }
+): Promise<JobUsage> {
+  return withTenantDb(userId, async (tx) => {
+    const [row] = await tx
+      .select({ usage: jobs.usage })
+      .from(jobs)
+      .where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)))
+      .for('update');
+    const before: JobUsage = row?.usage ?? { tokens: 0, costUsd: 0 };
+    const total: JobUsage = {
+      tokens: before.tokens + step.tokens,
+      costUsd:
+        before.costUsd === null || step.costUsd === null ? null : before.costUsd + step.costUsd,
+    };
+    await tx
+      .update(jobs)
+      .set({ usage: total, updatedAt: new Date() })
+      .where(and(eq(jobs.id, jobId), eq(jobs.userId, userId)));
+    return total;
+  });
 }

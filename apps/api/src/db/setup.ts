@@ -236,10 +236,15 @@ export async function initializeDatabase(): Promise<void> {
       estimate jsonb,
       review jsonb NOT NULL DEFAULT '[]'::jsonb,
       result jsonb,
+      usage jsonb NOT NULL DEFAULT '{"tokens":0,"costUsd":0}'::jsonb,
       error_message text,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now()
     )
+  `);
+  await adminDb.execute(sql`
+    ALTER TABLE jobs
+    ADD COLUMN IF NOT EXISTS usage jsonb NOT NULL DEFAULT '{"tokens":0,"costUsd":0}'::jsonb
   `);
   await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS jobs_user_idx ON jobs (user_id, created_at)
