@@ -11,18 +11,34 @@ import { chatRouter } from './routes/chat.js';
 import { jobsRouter } from './routes/jobs.js';
 import { sttRouter } from './routes/stt.js';
 import { webhooksRouter } from './routes/webhooks.js';
+import { accessKeysRouter } from './routes/access-keys.js';
+import { v1Router } from './routes/v1.js';
+import { mcpRouter, protectedResourceMetadata } from './routes/mcp.js';
 
 export function createApp(): express.Express {
   const app = express();
 
   app.set('trust proxy', 1);
   app.use(helmet());
-  app.use(
-    cors({
-      origin: env.FRONTEND_URL,
-      credentials: true,
-    })
-  );
+
+  // Other apps and MCP clients call /v1 and /mcp from anywhere with a bearer
+  // key, never with cookies, so these allow any origin without credentials.
+  const publicCors = cors({
+    origin: '*',
+    credentials: false,
+    exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id', 'Mcp-Protocol-Version'],
+  });
+  const appCors = cors({
+    origin: env.FRONTEND_URL,
+    credentials: true,
+  });
+  const publicPrefixes = ['/v1', '/mcp', '/.well-known/oauth-protected-resource'];
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const isPublic = publicPrefixes.some(
+      (prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`)
+    );
+    (isPublic ? publicCors : appCors)(req, res, next);
+  });
 
   // Mount signed external webhooks BEFORE express.json() so HMAC verification
   // receives exact raw body bytes and uses a high-throughput webhook limiter.
@@ -59,6 +75,21 @@ export function createApp(): express.Express {
   app.use('/api/chat', chatRouter);
   app.use('/api/jobs', jobsRouter);
   app.use('/api/stt', sttRouter);
+  app.use('/api/access-keys', accessKeysRouter);
+
+  // Groundly as a service: the REST API and the MCP server, both
+  // authenticated with Groundly access keys (and, on /mcp, optional OAuth).
+  // A per-address limit before the key is checked, on top of the per-key one.
+  const serviceLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+  app.use('/v1', serviceLimiter, v1Router);
+  app.use('/mcp', serviceLimiter, mcpRouter);
+  app.get('/.well-known/oauth-protected-resource', protectedResourceMetadata);
+  app.get('/.well-known/oauth-protected-resource/mcp', protectedResourceMetadata);
 
   app.use(
     (

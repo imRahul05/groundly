@@ -121,7 +121,7 @@ Run `pnpm run doctor` first — it checks Node, `pnpm`, Docker CLI/daemon, `dock
 Run both commands against the production database before deploying a version that adds tables. They are safe to run again.
 
 ```bash
-pnpm db:push               # Tables, indexes and row-level security, including `jobs`
+pnpm db:push               # Tables, indexes and row-level security, including `jobs` and `access_keys`
 pnpm db:setup-checkpoints  # LangGraph's own tables, in the `langgraph_checkpoints` schema
 ```
 

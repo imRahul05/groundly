@@ -76,6 +76,39 @@ export const userApiKeys = pgTable(
   ]
 );
 
+/**
+ * Groundly access keys, used by other apps (the /v1 API) and MCP clients.
+ * Only a SHA-256 hash of each key is stored; the key itself is shown once.
+ *
+ * Not under RLS: a request presents only the key, so the row has to be found
+ * before the tenant is known. The table holds no document data, and every
+ * write is scoped by user id in code.
+ */
+export const accessKeys = pgTable(
+  'access_keys',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** The first characters of the key, shown so users can tell keys apart. */
+    keyPrefix: text('key_prefix').notNull(),
+    keyHash: text('key_hash').notNull(),
+    /** What the key may do: `read` (list and search) and `ask` (answers). */
+    scopes: jsonb('scopes').$type<string[]>().notNull().default([]),
+    /** Documents the key may use; null means every document. */
+    documentIds: jsonb('document_ids').$type<string[] | null>(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('access_keys_hash_idx').on(table.keyHash),
+    index('access_keys_user_idx').on(table.userId),
+  ]
+);
+
 export const documents = pgTable(
   'documents',
   {

@@ -26,6 +26,20 @@ const envSchema = z.object({
   MIGRATION_DATABASE_URL: z.string().optional().default(''),
   // Neon Managed Better Auth (Google OAuth)
   NEON_AUTH_BASE_URL: z.string().optional().default(''),
+  // MCP sign-in through Neon Auth's OAuth provider. MCP_RESOURCE_URL is this
+  // API's public /mcp address (defaults to API_PUBLIC_URL + /mcp); tokens must
+  // name it as their audience. NEON_AUTH_OAUTH_ISSUER is the issuer Neon puts
+  // in those tokens (defaults to NEON_AUTH_BASE_URL). Leave MCP_OAUTH off to
+  // accept only Groundly access keys on /mcp.
+  MCP_RESOURCE_URL: z.string().optional().default(''),
+  NEON_AUTH_OAUTH_ISSUER: z.string().optional().default(''),
+  MCP_OAUTH: z
+    .enum(['true', 'false', '1', '0', ''])
+    .optional()
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
+  // Per access key (or MCP sign-in) request limit for /v1 and /mcp.
+  ACCESS_MAX_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
   // Neon Object Storage (S3-compatible branched buckets)
   AWS_ENDPOINT_URL_S3: z.string().optional().default(''),
   AWS_REGION: z.string().optional().default('us-east-2'),
@@ -124,6 +138,8 @@ export const env: AppEnv = {
   ...parsed,
   API_PUBLIC_URL: parsed.API_PUBLIC_URL.replace(/\/+$/, ''),
   NEON_AUTH_BASE_URL: parsed.NEON_AUTH_BASE_URL.replace(/\/+$/, ''),
+  MCP_RESOURCE_URL: parsed.MCP_RESOURCE_URL.replace(/\/+$/, ''),
+  NEON_AUTH_OAUTH_ISSUER: parsed.NEON_AUTH_OAUTH_ISSUER.replace(/\/+$/, ''),
   AWS_ENDPOINT_URL_S3: parsed.AWS_ENDPOINT_URL_S3.replace(/\/+$/, ''),
   UPLOAD_DIR: parsed.UPLOAD_DIR || path.resolve(repoRoot, 'uploads'),
 };
@@ -193,4 +209,25 @@ export function isNeonStorageEnabled(): boolean {
     env.AWS_SECRET_ACCESS_KEY.length > 0 &&
     env.NEON_STORAGE_BUCKET.length > 0
   );
+}
+
+/**
+ * The public address of the MCP endpoint, which OAuth tokens must name as
+ * their audience. Empty when it cannot be worked out.
+ */
+export function resolveMcpResourceUrl(): string {
+  if (env.MCP_RESOURCE_URL) {
+    return env.MCP_RESOURCE_URL;
+  }
+  return env.API_PUBLIC_URL ? `${env.API_PUBLIC_URL}/mcp` : '';
+}
+
+/** Whether /mcp accepts Neon Auth OAuth tokens as well as access keys. */
+export function isMcpOAuthEnabled(): boolean {
+  return env.MCP_OAUTH && isNeonAuthEnabled() && resolveMcpResourceUrl().length > 0;
+}
+
+/** The issuer Neon Auth writes into OAuth access tokens. */
+export function resolveOAuthIssuer(): string {
+  return env.NEON_AUTH_OAUTH_ISSUER || env.NEON_AUTH_BASE_URL;
 }
