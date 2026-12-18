@@ -6,7 +6,7 @@ import type { ConversationSummary, DemoTokenQuota } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { groupChatsByDay } from '@/lib/chat-groups';
-import { formatAllowance, getAllowance } from '@/lib/usage-summary';
+import { formatAllowance, formatQuestionsLeft, getAllowance } from '@/lib/usage-summary';
 import { ProfileMenu } from './profile-menu';
 import { cn } from '@/lib/utils';
 
@@ -206,6 +206,7 @@ function AllowanceBar({
   onOpenKeys: () => void;
 }) {
   const free = getAllowance(quota);
+  const questionsLeft = formatQuestionsLeft(free);
   return (
     <button
       type="button"
@@ -227,6 +228,11 @@ function AllowanceBar({
           style={{ width: `${free.usedPercent}%` }}
         />
       </span>
+      {questionsLeft && (
+        <span className={cn('mt-1.5 block text-xs', free.isAlmostOut ? 'text-warn' : 'text-faint')}>
+          {questionsLeft[0].toUpperCase() + questionsLeft.slice(1)}
+        </span>
+      )}
     </button>
   );
 }

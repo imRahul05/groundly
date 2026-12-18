@@ -7,6 +7,7 @@ import { db, pool, withTenantDb } from '../db/client.js';
 import { initializeDatabase } from '../db/setup.js';
 import { conversations, messages, users } from '../db/schema.js';
 import { loadUsageSummary, startOfUtcMonth } from '../services/usage-summary.js';
+import { getDemoTokensPerAnswer } from '../services/demo-quota.js';
 
 /** These tests create and delete accounts, so they only touch a local DB. */
 async function isLocalDatabaseReady(): Promise<boolean> {
@@ -162,5 +163,22 @@ describe.skipIf(!isReady)('usage summary against a live database', () => {
     expect(summary.allTime.costUsd).toBeCloseTo(0.5, 6);
     expect(summary.allTime.tokens).toBe(500);
     expect(summary.byModel[0]?.modelId).toBe('new-model');
+  });
+
+  it('averages the free tokens per answer for this user only, skipping rows without them', async () => {
+    const mine = await createUser();
+    const other = await createUser();
+    expect(await getDemoTokensPerAnswer(mine)).toBeNull();
+    await addMessages(mine, [
+      { role: 'assistant', usage: { ...usage('gemini-4-hydrogen', 5000), freeTokens: 3000 }, createdAt: new Date('2026-05-10T00:00:00Z') },
+      { role: 'assistant', usage: { ...usage('gemini-4-hydrogen', 5000), freeTokens: 4001 }, createdAt: new Date('2026-05-11T00:00:00Z') },
+      { role: 'assistant', usage: usage('gpt-own-key', 90_000), createdAt: new Date('2026-05-12T00:00:00Z') },
+      { role: 'assistant', usage: { modelId: 'odd', freeTokens: 'lots' }, createdAt: new Date('2026-05-12T00:00:00Z') },
+      { role: 'user', usage: { ...usage('gemini-4-hydrogen', 1), freeTokens: 99_999 }, createdAt: new Date('2026-05-12T00:00:00Z') },
+    ]);
+    await addMessages(other, [
+      { role: 'assistant', usage: { ...usage('gemini-4-hydrogen', 1), freeTokens: 40_000 }, createdAt: new Date('2026-05-10T00:00:00Z') },
+    ]);
+    expect(await getDemoTokensPerAnswer(mine)).toBe(3501);
   });
 });

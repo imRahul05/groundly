@@ -14,7 +14,7 @@ import { findModelLabel } from '@/components/workspace/chat-message-view';
 import { useUsageSummary } from '@/hooks/use-usage-summary';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { formatTokens, getAllowance } from '@/lib/usage-summary';
+import { formatQuestionsLeft, formatTokens, getAllowance } from '@/lib/usage-summary';
 
 interface UsagePanelProps {
   /** Shared-key allowance; null unless the chosen model runs on it. */
@@ -42,6 +42,7 @@ export function UsagePanel({ allowance, readingAllowance }: UsagePanelProps) {
             title="Chat tokens"
             used={allowance.used}
             limit={allowance.limit}
+            questionsLeft={formatQuestionsLeft(getAllowance(allowance))}
             note={`Works with ${FREE_TIER_MODEL_IDS.map((id) => getModelById(id).label).join(' and ')}. Your own keys aren't counted here.`}
           />
         )}
@@ -90,12 +91,15 @@ function AllowanceCard({
   limit,
   detail,
   note,
+  questionsLeft = null,
 }: {
   title: string;
   used: number;
   limit: number;
   detail?: string;
   note?: string;
+  /** "about 3 questions left", for chat tokens. */
+  questionsLeft?: string | null;
 }) {
   // Same numbers as the sidebar and the chat meter: used out of the total.
   const free = getAllowance({ used, limit });
@@ -126,7 +130,7 @@ function AllowanceCard({
         />
       </span>
       <p className="mt-2 text-[12.5px] text-faint">
-        {free.left.toLocaleString()} left{note && `. ${note}`}
+        {free.left.toLocaleString()} left{questionsLeft && `, ${questionsLeft}`}{note && `. ${note}`}
       </p>
     </section>
   );

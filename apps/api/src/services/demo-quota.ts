@@ -69,6 +69,30 @@ export async function assertDemoChatAllowed(userId: string): Promise<void> {
   }
 }
 
+/**
+ * About how many tokens one answer takes from the user's free allowance: the
+ * average of answers that recorded it, or null before there are any.
+ */
+export async function getDemoTokensPerAnswer(userId: string): Promise<number | null> {
+  const [row] = await withTenantDb(userId, (tx) =>
+    tx
+      .select({
+        average: sql<string | null>`avg((${messages.usage} ->> 'freeTokens')::numeric)`,
+      })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.userId, userId),
+          eq(messages.role, 'assistant'),
+          // Odd or older rows without a numeric value are skipped, never cast.
+          sql`jsonb_typeof(${messages.usage} -> 'freeTokens') = 'number'`
+        )
+      )
+  );
+  const average = row?.average === null || row?.average === undefined ? NaN : Number(row.average);
+  return Number.isFinite(average) && average >= 1 ? Math.round(average) : null;
+}
+
 /** Tokens the user may still spend on the shared key. */
 export async function getRemainingDemoTokens(userId: string): Promise<number> {
   const used = await withTenantDb(userId, async (tx) => {
