@@ -50,7 +50,7 @@ export function UsagePanel({ allowance, readingAllowance }: UsagePanelProps) {
             title="LlamaParse credits"
             used={readingAllowance.used}
             limit={readingAllowance.limit}
-            detail={`about ${toPages(readingAllowance.used, readingAllowance)} of ${toPages(readingAllowance.limit, readingAllowance)} pages`}
+            detail={`about ${toPages(Math.max(readingAllowance.limit - readingAllowance.used, 0), readingAllowance)} of ${toPages(readingAllowance.limit, readingAllowance)} pages`}
           />
         )}
 
@@ -97,8 +97,10 @@ function AllowanceCard({
   detail?: string;
   note?: string;
 }) {
-  const isUsedUp = used >= limit;
-  const percent = Math.min(Math.round((used / limit) * 100), 100);
+  // Shown as what is left, like the sidebar and the context meter, so the numbers always agree.
+  const left = Math.max(limit - used, 0);
+  const isUsedUp = left === 0;
+  const percent = Math.round((left / limit) * 100);
   return (
     <section aria-label={title} className="rounded-[14px] border border-line p-4">
       <div className="flex items-center justify-between gap-2">
@@ -113,9 +115,9 @@ function AllowanceCard({
         </span>
       </div>
       <p className="text-[26px] leading-tight font-semibold tracking-[-0.01em]">
-        {Math.min(used, limit).toLocaleString()}{' '}
+        {left.toLocaleString()}{' '}
         <small className="text-sm font-normal tracking-normal text-faint">
-          of {limit.toLocaleString()} used{detail && ` · ${detail}`}
+          left of {limit.toLocaleString()}{detail && ` · ${detail}`}
         </small>
       </p>
       <span aria-hidden="true" className="mt-2 block h-1.5 overflow-hidden rounded-full bg-sunk">
@@ -124,7 +126,9 @@ function AllowanceCard({
           style={{ width: `${percent}%` }}
         />
       </span>
-      {note && <p className="mt-2 text-[12.5px] text-faint">{note}</p>}
+      <p className="mt-2 text-[12.5px] text-faint">
+        {Math.min(used, limit).toLocaleString()} used{note && `. ${note}`}
+      </p>
     </section>
   );
 }
