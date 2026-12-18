@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CONFIDENCE_LEVELS, getModelById, type CitationItem } from '@groundly/shared';
 
 const inserted: Array<Record<string, unknown>> = [];
+const keyState = { source: 'session' };
 
 vi.mock('../db/client.js', () => ({
   withTenantDb: vi.fn(async (_userId: string, fn: (tx: unknown) => unknown) =>
@@ -26,7 +27,7 @@ vi.mock('../services/providers.js', () => {
   const modelOption = { id: 'gemini-4-hydrogen', label: 'Gemini', provider: 'google', contextWindow: 1_000_000 };
   return {
     FreeTierModelError,
-    resolveLanguageModel: vi.fn(async () => ({ modelOption, keySource: 'session', reasoning: 'off' })),
+    resolveLanguageModel: vi.fn(async () => ({ modelOption, keySource: keyState.source, reasoning: 'off' })),
     resolveFastRouterModel: vi.fn(async () => ({ modelOption, keySource: 'session', reasoning: 'off' })),
   };
 });
@@ -35,6 +36,7 @@ vi.mock('../langgraph/turn.js', () => ({ runLangGraphTurn: vi.fn() }));
 const { answerQuestion } = await import('../answer/engine.js');
 const { createUIStreamSink } = await import('../answer/ui-stream-sink.js');
 const { runLangGraphTurn } = await import('../langgraph/turn.js');
+const { reserveDemoTokens, settleDemoTokens } = await import('../services/demo-quota.js');
 type AnswerSink = import('../answer/sink.js').AnswerSink;
 
 /** A sink that writes each call down as [method, ...args]. */
@@ -205,5 +207,86 @@ describe('answerQuestion', () => {
     expect(result.verification?.citedIndices).toEqual([1]);
     expect(calls.at(-1)).toEqual(['finish', result]);
     expect(inserted[0]).toMatchObject({ id: 'msg-assistant', content: result.text });
+  });
+
+  it('streams the same parts in the same order for an abstained answer', async () => {
+    vi.mocked(runLangGraphTurn).mockImplementationOnce(
+      async () => ({ outcome: 'abstained', scope: 'focused', activeDocumentCount: 2, documentCount: 2 }) as never
+    );
+    const writes: Array<{ type: string; id?: string }> = [];
+    const sink = createUIStreamSink({ write: (part: { type: string }) => writes.push(part) } as never);
+    await answerQuestion(request('What is the fee?'), sink);
+    expect(writes.map((w) => (w.id ? `${w.type}:${w.id}` : w.type))).toEqual([
+      'start',
+      'data-conversation',
+      'data-trace',
+      'data-citations',
+      'text-start:direct-reply',
+      'text-delta:direct-reply',
+      'text-end:direct-reply',
+      'data-messageIds',
+      'data-usage',
+      'finish',
+    ]);
+  });
+
+  describe('when the turn fails', () => {
+    it('settles the shared-key booking at zero, reports an error step and rethrows', async () => {
+      inserted.length = 0;
+      keyState.source = 'demo';
+      vi.mocked(settleDemoTokens).mockClear();
+      vi.mocked(reserveDemoTokens).mockClear();
+      vi.mocked(runLangGraphTurn).mockImplementationOnce(async (params) => {
+        params.onStep({ id: 'retrieve', label: 'Search', status: 'running' } as never);
+        throw new Error('provider down');
+      });
+      const { sink, calls } = recordingSink();
+      try {
+        await expect(answerQuestion(request('What is the fee?'), sink)).rejects.toThrow('provider down');
+      } finally {
+        keyState.source = 'session';
+      }
+      expect(reserveDemoTokens).toHaveBeenCalledTimes(1);
+      expect(settleDemoTokens).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(settleDemoTokens).mock.calls[0]?.slice(1)).toEqual([1_000, 0]);
+      expect(calls.map((c) => c[0])).not.toContain('finish');
+      const last = calls.at(-1);
+      expect(last?.[0]).toBe('trace');
+      expect(last?.[1]).toMatchObject({ id: 'retrieve', status: 'error' });
+      expect(inserted).toHaveLength(0);
+    });
+
+    it('keeps the reservation and saves the streamed text when the user stops', async () => {
+      inserted.length = 0;
+      keyState.source = 'demo';
+      vi.mocked(settleDemoTokens).mockClear();
+      const controller = new AbortController();
+      vi.mocked(runLangGraphTurn).mockImplementationOnce(async (params) => {
+        params.onCitations([citation], CONFIDENCE_LEVELS.HIGH);
+        params.onText('The fee is ');
+        controller.abort();
+        throw new Error('aborted');
+      });
+      const { sink, calls } = recordingSink();
+      try {
+        await expect(
+          answerQuestion({ ...request('What is the fee?'), signal: controller.signal }, sink)
+        ).rejects.toThrow('aborted');
+      } finally {
+        keyState.source = 'session';
+      }
+      // Reserved 1,000 and billed the whole reservation: stopping early is never free.
+      expect(vi.mocked(settleDemoTokens).mock.calls[0]?.slice(1)).toEqual([1_000, 1_000]);
+      expect(calls.map((c) => c[0])).not.toContain('finish');
+      // The stopped answer is saved in the background; let it run.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(inserted).toHaveLength(1);
+      expect(inserted[0]).toMatchObject({
+        id: 'msg-assistant',
+        content: 'The fee is',
+        usage: null,
+        confidence: CONFIDENCE_LEVELS.HIGH,
+      });
+    });
   });
 });
