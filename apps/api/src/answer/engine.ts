@@ -1,0 +1,354 @@
+import {
+  CONFIDENCE_LEVELS,
+  getModelById,
+  type CitationItem,
+  type CitationVerification,
+  type ConfidenceLevel,
+  type TokenUsageMetrics,
+  type TraceStep,
+} from '@groundly/shared';
+import { withTenantDb } from '../db/client.js';
+import { messages } from '../db/schema.js';
+import { ANSWER_CONTEXT_MAX_TOKENS } from '../langgraph/config.js';
+import { UsageLedger } from '../langgraph/ledger.js';
+import { runLangGraphTurn } from '../langgraph/turn.js';
+import { toStoredCitations } from '../services/citations.js';
+import {
+  assertDemoChatAllowed,
+  estimateDemoReservation,
+  getRemainingDemoTokens,
+} from '../services/demo-quota.js';
+import {
+  detectObviousGarbagePrompt,
+  detectSimpleGreeting,
+} from '../services/prompt-router.js';
+import {
+  FreeTierModelError,
+  resolveFastRouterModel,
+  resolveLanguageModel,
+} from '../services/providers.js';
+import { verifyGroundedAnswer } from '../services/rag.js';
+import type { SessionKeyOverrides } from '../services/vault.js';
+import { runInBackground } from '../lib/background.js';
+import { toClientErrorMessage, UserFacingError } from '../lib/errors.js';
+import { buildAbstentionText, getIncompleteAnswerNotice } from '../chat/answer-text.js';
+import type { StartedTurn } from '../chat/start-turn.js';
+import { DemoBooking } from '../chat/turn-account.js';
+import type { AnswerResult, AnswerSink } from './sink.js';
+
+export interface AnswerRequest {
+  userId: string;
+  sessionKeys: SessionKeyOverrides | undefined;
+  modelId: string;
+  reasoningEffort: Parameters<typeof resolveLanguageModel>[2];
+  documentIds: string[] | undefined;
+  userQuery: string;
+  turn: StartedTurn;
+  assistantMessageId: string;
+  /** Fires when the caller disconnects or presses stop. */
+  signal: AbortSignal;
+}
+
+/**
+ * Runs one question through the graph, saves the answer and returns it.
+ *
+ * Everything the caller sees on the way (trace steps, citations, text) goes
+ * to `sink`, so the web chat, a JSON API and an MCP tool can share this code
+ * and differ only in how they present it.
+ */
+export async function answerQuestion(
+  request: AnswerRequest,
+  sink: AnswerSink
+): Promise<AnswerResult> {
+  const { userId, turn, assistantMessageId, signal, userQuery } = request;
+  const recordedTrace: TraceStep[] = [];
+  const ledger = new UsageLedger();
+  const requestedSettings = {
+    requestedModelId: getModelById(request.modelId).id,
+    requestedReasoning: request.reasoningEffort,
+    scopeDocumentIds: request.documentIds ?? [],
+  };
+  let booking = new DemoBooking(userId, false, ledger);
+  // What the user has seen so far, kept so a stopped answer can be saved.
+  let partialText = '';
+  let shownCitations: CitationItem[] = [];
+  let shownConfidence: ConfidenceLevel = CONFIDENCE_LEVELS.ABSTAINED;
+
+  const pushTrace = (step: TraceStep): void => {
+    const idx = recordedTrace.findIndex((s) => s.id === step.id);
+    if (idx >= 0) {
+      recordedTrace[idx] = step;
+    } else {
+      recordedTrace.push(step);
+    }
+    sink.trace(step);
+  };
+  const overhead = (): { tokens: number; costUsd: number | null } => {
+    const totals = ledger.totals();
+    return { tokens: totals.helperTokens, costUsd: totals.helperCostUsd };
+  };
+
+  const finishWith = async (params: {
+    text: string;
+    reasoning?: string | null;
+    citations: CitationItem[];
+    confidence: ConfidenceLevel | null;
+    usage: TokenUsageMetrics;
+    verification?: CitationVerification | null;
+    settleTokens: number;
+  }): Promise<AnswerResult> => {
+    await withTenantDb(userId, (tx) =>
+      tx.insert(messages).values({
+        id: assistantMessageId,
+        conversationId: turn.id,
+        userId,
+        role: 'assistant',
+        content: params.text,
+        reasoning: params.reasoning ?? null,
+        citations: toStoredCitations(params.citations),
+        trace: recordedTrace,
+        usage: params.usage,
+        confidence: params.confidence,
+      })
+    );
+    booking.settle(params.settleTokens);
+    const result: AnswerResult = {
+      conversationId: turn.id,
+      userMessageId: turn.userMessageId,
+      assistantMessageId,
+      text: params.text,
+      reasoning: params.reasoning ?? null,
+      citations: params.citations,
+      confidence: params.confidence,
+      verification: params.verification ?? null,
+      usage: params.usage,
+    };
+    sink.finish(result);
+    return result;
+  };
+
+  /** Finishes a turn that needs no generated answer. */
+  const replyDirectly = async (reply: {
+    text: string;
+    confidence: ConfidenceLevel | null;
+    modelId: string;
+  }): Promise<AnswerResult> => {
+    const spent = overhead();
+    const helperCalls = ledger.calls.filter((c) => c.role !== 'generate');
+    const usage: TokenUsageMetrics = {
+      inputTokens: helperCalls.reduce((sum, c) => sum + c.usage.inputTokens, 0),
+      outputTokens: helperCalls.reduce((sum, c) => sum + c.usage.outputTokens, 0),
+      reasoningTokens: 0,
+      contextChunkTokens: 0,
+      totalTokens: spent.tokens,
+      overheadTokens: spent.tokens,
+      ...(spent.costUsd !== null ? { costUsd: spent.costUsd } : {}),
+      contextWindow: getModelById(reply.modelId).contextWindow,
+      wasAbstained: reply.confidence === CONFIDENCE_LEVELS.ABSTAINED,
+      modelId: reply.modelId,
+      ...requestedSettings,
+    };
+    sink.textBlock('reply', reply.text);
+    return finishWith({
+      text: reply.text,
+      citations: [],
+      confidence: reply.confidence,
+      usage,
+      settleTokens: 0,
+    });
+  };
+
+  try {
+    sink.start({ id: turn.id, title: turn.title });
+
+    // Resolved first, so an over-limit demo user is stopped before any shared
+    // key is spent and a model outside the free tier is refused at once.
+    const answerModel = await resolveLanguageModel(
+      userId,
+      request.modelId,
+      request.reasoningEffort,
+      request.sessionKeys
+    );
+    const isDemoKey = answerModel.keySource === 'demo';
+    if (isDemoKey) {
+      await assertDemoChatAllowed(userId);
+    }
+    booking = new DemoBooking(userId, isDemoKey, ledger);
+
+    const garbageReply = detectObviousGarbagePrompt(userQuery);
+    const instantReply = garbageReply ?? detectSimpleGreeting(userQuery);
+    if (instantReply) {
+      pushTrace({
+        id: 'route',
+        label: garbageReply ? 'Checked request' : 'Quick chat',
+        detail: garbageReply
+          ? 'This does not read as a question — answered directly (0 tokens spent).'
+          : 'No document search needed — answered directly (0 tokens spent).',
+        status: garbageReply ? 'abstained' : 'done',
+        durationMs: 0,
+      });
+      return await replyDirectly({
+        text: instantReply,
+        confidence: garbageReply ? CONFIDENCE_LEVELS.ABSTAINED : null,
+        modelId: requestedSettings.requestedModelId,
+      });
+    }
+
+    const helperModel = await resolveFastRouterModel(
+      userId,
+      answerModel.modelOption.provider,
+      request.sessionKeys
+    );
+    // Several model calls are made; the real total settles the booking.
+    await booking.reserve(estimateDemoReservation(ANSWER_CONTEXT_MAX_TOKENS));
+
+    const result = await runLangGraphTurn({
+      userId,
+      question: userQuery,
+      history: turn.history,
+      documentIds: request.documentIds,
+      sessionKeys: request.sessionKeys,
+      abortSignal: signal,
+      answerModel,
+      helperModel,
+      ledger,
+      documentTitles: turn.activeDocTitles,
+      conversationId: turn.id,
+      onStep: pushTrace,
+      onCitations: (items, confidence) => {
+        shownCitations = items;
+        shownConfidence = confidence;
+        sink.citations(items, confidence);
+      },
+      onReasoning: (delta) => sink.reasoningDelta(delta),
+      onText: (delta) => {
+        partialText += delta;
+        sink.answerDelta(delta);
+      },
+      reserveTokens: isDemoKey ? (tokens) => booking.reserve(tokens) : undefined,
+      remainingTokens: isDemoKey ? () => getRemainingDemoTokens(userId) : undefined,
+    });
+    sink.liveOutputDone();
+
+    const totals = ledger.totals();
+    // One line per answer; counts only, never question or document text.
+    console.info(
+      `[langgraph] outcome=${result.outcome} scope=${result.scope} modelCalls=${totals.modelCalls} helperCalls=${totals.helperCalls} answerCalls=${totals.answerCalls} searches=${result.searchCount} rounds=${result.rounds} documents=${result.documentCount} workers=${totals.workerCalls} secondLooks=${result.secondLooks} secondLookFinds=${result.secondLookFinds} answerTokens=${totals.answerTokens} helperTokens=${totals.helperTokens}`
+    );
+
+    if (result.outcome === 'greeting' || result.outcome === 'refused') {
+      return await replyDirectly({
+        text: result.reply,
+        confidence: result.outcome === 'refused' ? CONFIDENCE_LEVELS.ABSTAINED : null,
+        modelId: helperModel.modelOption.id,
+      });
+    }
+
+    if (result.outcome === 'too_many_documents' || result.outcome === 'abstained') {
+      const tooMany = result.outcome === 'too_many_documents';
+      pushTrace({
+        id: 'abstain',
+        label: tooMany ? 'Too many documents for one question' : 'Checked your documents',
+        detail: tooMany
+          ? `This question covers ${result.documentCount} documents. Pick fewer with the document filter.`
+          : 'No matching passages found — skipped answer generation to avoid guessing.',
+        status: 'abstained',
+        durationMs: 0,
+      });
+      sink.citations([], CONFIDENCE_LEVELS.ABSTAINED);
+      return await replyDirectly({
+        text: tooMany ? result.reply : buildAbstentionText(result.activeDocumentCount),
+        confidence: CONFIDENCE_LEVELS.ABSTAINED,
+        modelId: requestedSettings.requestedModelId,
+      });
+    }
+
+    const notice = getIncompleteAnswerNotice(result.answer, result.finishReason);
+    if (notice) {
+      sink.textBlock('notice', notice);
+    }
+    const text = result.answer + (notice ?? '');
+    const verification = verifyGroundedAnswer(text, result.citations);
+    const finalConfidence: ConfidenceLevel = verification.wasSelfAbstained
+      ? CONFIDENCE_LEVELS.ABSTAINED
+      : result.confidence;
+    if (verification.wasSelfAbstained) {
+      const written = recordedTrace.find((s) => s.id === 'generate');
+      if (written) {
+        pushTrace({ ...written, status: 'abstained' });
+      }
+    }
+    sink.verification(verification);
+    if (finalConfidence !== result.confidence) {
+      sink.citations(result.citations, finalConfidence);
+    }
+
+    const { answer, answerTokens } = totals;
+    const spent = overhead();
+    const metrics: TokenUsageMetrics = {
+      inputTokens: answer.inputTokens,
+      outputTokens: answer.outputTokens,
+      reasoningTokens: answer.reasoningTokens,
+      contextChunkTokens: result.contextTokens,
+      totalTokens: answerTokens + spent.tokens,
+      cachedInputTokens: answer.cachedInputTokens,
+      overheadTokens: spent.tokens,
+      // No usage reported means the price is unknown, not zero.
+      ...(answerTokens > 0 && totals.answerCostUsd !== null && spent.costUsd !== null
+        ? { costUsd: totals.answerCostUsd + spent.costUsd }
+        : {}),
+      contextWindow: answerModel.modelOption.contextWindow,
+      wasAbstained: verification.wasSelfAbstained,
+      modelId: answerModel.modelOption.id,
+      ...requestedSettings,
+    };
+    return await finishWith({
+      text,
+      reasoning: result.reasoning,
+      citations: result.citations,
+      confidence: finalConfidence,
+      usage: metrics,
+      verification,
+      settleTokens: booking.billableAnswerTokens(answerTokens, answer.cachedInputTokens),
+    });
+  } catch (error) {
+    if (signal.aborted) {
+      // The user stopped the reply (or the connection dropped). Keep the demo
+      // reservation so stopping early is never free, and save what was
+      // streamed so the stored chat matches what the user saw.
+      booking.settle(booking.reservation);
+      const stoppedText = partialText.trim();
+      if (stoppedText.length > 0) {
+        runInBackground(
+          withTenantDb(userId, (tx) =>
+            tx.insert(messages).values({
+              id: assistantMessageId,
+              conversationId: turn.id,
+              userId,
+              role: 'assistant',
+              content: stoppedText,
+              citations: toStoredCitations(shownCitations),
+              trace: recordedTrace,
+              usage: null,
+              confidence: shownConfidence,
+            })
+          ),
+          'chat-abort'
+        );
+      }
+    } else {
+      booking.settle(0);
+      if (!(error instanceof UserFacingError) && !(error instanceof FreeTierModelError)) {
+        console.error('[chat] request failed:', error);
+      }
+      const running = [...recordedTrace].reverse().find((s) => s.status === 'running');
+      pushTrace({
+        id: running?.id ?? 'retrieve',
+        label: running?.label ?? 'Document search',
+        detail: toClientErrorMessage(error),
+        status: 'error',
+      });
+    }
+    throw error;
+  }
+}

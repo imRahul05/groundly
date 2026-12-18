@@ -220,7 +220,7 @@ function AllowanceBar({
           {left === 0 ? 'Free tokens used up' : 'Free tokens'}
         </span>
         <span className="font-mono text-xs tabular-nums text-faint">
-          {formatCompactQuota(left)} of {formatCompactQuota(quota.limit)}
+          {formatCompactQuota(left)} left of {formatCompactQuota(quota.limit)}
         </span>
       </span>
       <span aria-hidden="true" className="mt-2 block h-1.5 overflow-hidden rounded-full bg-sunk">
