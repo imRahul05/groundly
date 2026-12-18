@@ -16,7 +16,8 @@ import { Progress } from '@/components/ui/progress';
 import { formatUsd } from '@/lib/format';
 import {
   formatTokens,
-  getAllowanceLeft,
+  formatAllowance,
+  getAllowance,
   getChatMemory,
 } from '@/lib/usage-summary';
 
@@ -37,7 +38,7 @@ export function ContextMeter({ usage, chatCostUsd, allowance }: ContextMeterProp
     return null;
   }
   const memory = getChatMemory(usage);
-  const left = allowance ? getAllowanceLeft(allowance) : null;
+  const free = allowance ? getAllowance(allowance) : null;
 
   return (
     <Popover>
@@ -67,12 +68,9 @@ export function ContextMeter({ usage, chatCostUsd, allowance }: ContextMeterProp
           value={Math.min(100, Math.max(memory.percent, memory.usedTokens > 0 ? 2 : 0))}
           className="h-1"
         />
-        {left && (
+        {free && (
           <dl>
-            <Line
-              label="Free allowance left"
-              value={`${formatTokens(left.left)} of ${formatTokens(left.limit)}`}
-            />
+            <Line label="Free tokens, all chats" value={formatAllowance(free)} />
           </dl>
         )}
 

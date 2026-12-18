@@ -1,4 +1,4 @@
-import type { DemoTokenQuota, TokenUsageMetrics } from '@groundly/shared';
+import type { TokenUsageMetrics } from '@groundly/shared';
 
 /** Pure numbers behind the token meter. */
 
@@ -21,13 +21,31 @@ export function getChatMemory(usage: TokenUsageMetrics): ChatMemory {
   return { usedTokens, contextWindow: usage.contextWindow, percent };
 }
 
-export interface AllowanceLeft {
-  left: number;
+export interface Allowance {
+  used: number;
   limit: number;
+  left: number;
+  /** 0 to 100, how much of the allowance is used. */
+  usedPercent: number;
+  isUsedUp: boolean;
+  /** 80% or more is used. */
+  isLow: boolean;
 }
 
-export function getAllowanceLeft(quota: DemoTokenQuota): AllowanceLeft {
-  return { left: Math.max(quota.limit - quota.used, 0), limit: quota.limit };
+/**
+ * The free allowance, the one way every screen shows it: tokens used out of
+ * the total, across all chats.
+ */
+export function getAllowance(quota: { used: number; limit: number }): Allowance {
+  const limit = Math.max(quota.limit, 1);
+  const used = Math.min(Math.max(quota.used, 0), limit);
+  const usedPercent = Math.round((used / limit) * 100);
+  return { used, limit, left: limit - used, usedPercent, isUsedUp: used >= limit, isLow: usedPercent >= 80 };
+}
+
+/** "45.2k of 50k used" */
+export function formatAllowance(allowance: Allowance): string {
+  return `${formatTokens(allowance.used)} of ${formatTokens(allowance.limit)} used`;
 }
 
 export function formatTokens(value: number): string {

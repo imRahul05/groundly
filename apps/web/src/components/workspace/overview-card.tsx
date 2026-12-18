@@ -21,7 +21,7 @@ import { formatUsd } from '@/lib/format';
 import { getReadingProgress } from '@/lib/document-progress';
 import { cn } from '@/lib/utils';
 import type { AnswerContext } from './answer-sources';
-import { formatCompactQuota } from './chat-message-view';
+import { formatTokens } from '@/lib/usage-summary';
 import type { ChatOverview } from './chat-overview';
 
 /** Rows a section shows before its "See all". */
@@ -78,7 +78,7 @@ export function OverviewCard({
   const chatFacts = [
     `${overview.questionCount} ${overview.questionCount === 1 ? 'question' : 'questions'}`,
     overview.totalTokens > 0
-      ? `${formatCompactQuota(overview.totalTokens)} tokens`
+      ? `${formatTokens(overview.totalTokens)} tokens`
       : null,
     chatCostUsd !== null && chatCostUsd > 0 ? formatUsd(chatCostUsd) : null,
   ].filter((fact) => fact !== null);

@@ -46,18 +46,6 @@ export interface VerificationNotice {
   title: string;
 }
 
-export function formatCompactQuota(value: number): string {
-  if (value >= 1000) {
-    const thousands = value / 1000;
-    const formatted =
-      thousands >= 10 || Number.isInteger(thousands)
-        ? Math.round(thousands).toString()
-        : thousands.toFixed(1);
-    return `${formatted}k`;
-  }
-  return value.toLocaleString();
-}
-
 /** Model the user picked for an answer, even if a helper model replied. */
 export function getAnswerModelId(view: ExtractedMessageView): string | null {
   return view.usage?.requestedModelId ?? view.usage?.modelId ?? null;
