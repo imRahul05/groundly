@@ -19,7 +19,7 @@ export const NEON_MANAGED_PASSWORD_MARKER = 'neon-oauth-managed';
 let cachedNeonJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 let cachedNeonOrigin: string | null = null;
 
-function getNeonJwks(): {
+export function getNeonJwks(): {
   jwks: ReturnType<typeof createRemoteJWKSet>;
   origin: string;
 } | null {

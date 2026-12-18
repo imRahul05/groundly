@@ -25,6 +25,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { PromptInput } from '@/components/ai-elements/prompt-input';
 import { AccountPanel } from '@/components/workspace/account-panel';
+import { AccessKeysPanel } from '@/components/workspace/access-keys-panel';
 import { KeyVaultPanel } from '@/components/vault/key-vault-panel';
 import dynamic from 'next/dynamic';
 import { CommandPalette } from '@/components/workspace/command-palette';
@@ -1039,6 +1040,7 @@ export function WorkspaceShell({
               }
             />
           ),
+          [SETTINGS_SECTIONS.ACCESS]: <AccessKeysPanel documents={docs.documents} />,
           [SETTINGS_SECTIONS.USAGE]: (
             <UsagePanel
               allowance={isUsingDemoModelKey ? demoTokenQuota : null}

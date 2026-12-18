@@ -94,6 +94,30 @@ export async function initializeDatabase(): Promise<void> {
     ON user_api_keys (user_id, provider)
   `);
 
+  // Groundly access keys for the /v1 API and MCP. Looked up by hash before
+  // the tenant is known, so this table is deliberately outside RLS; it holds
+  // no document data.
+  await adminDb.execute(sql`
+    CREATE TABLE IF NOT EXISTS access_keys (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name text NOT NULL,
+      key_prefix text NOT NULL,
+      key_hash text NOT NULL,
+      scopes jsonb NOT NULL DEFAULT '[]'::jsonb,
+      document_ids jsonb,
+      last_used_at timestamptz,
+      revoked_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+  await adminDb.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS access_keys_hash_idx ON access_keys (key_hash)
+  `);
+  await adminDb.execute(sql`
+    CREATE INDEX IF NOT EXISTS access_keys_user_idx ON access_keys (user_id)
+  `);
+
   await adminDb.execute(sql`
     CREATE TABLE IF NOT EXISTS documents (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

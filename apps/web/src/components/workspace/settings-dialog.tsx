@@ -5,6 +5,7 @@ import {
   BarChart3,
   KeyRound,
   MoonStar,
+  Plug,
   SlidersHorizontal,
   UserRound,
   type LucideIcon,
@@ -19,6 +20,7 @@ import { cn } from '@/lib/utils';
 
 export const SETTINGS_SECTIONS = {
   KEYS: 'keys',
+  ACCESS: 'access',
   USAGE: 'usage',
   APPEARANCE: 'appearance',
   SHORTCUTS: 'shortcuts',
@@ -40,6 +42,13 @@ const SECTIONS: ReadonlyArray<{
     description:
       'Use the free starter keys, or add your own for more models. Keys are write-only: nobody can read them back, including you.',
     icon: KeyRound,
+  },
+  {
+    id: SETTINGS_SECTIONS.ACCESS,
+    label: 'Access keys',
+    description:
+      'Let other apps and AI assistants (through MCP) search and ask your documents. Each key works until you revoke it.',
+    icon: Plug,
   },
   {
     id: SETTINGS_SECTIONS.USAGE,
