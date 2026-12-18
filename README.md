@@ -23,7 +23,7 @@ A built-in starter allowance (`50,000` chat tokens on Gemini 4 Hydrogen and Gemi
 docker compose up --build
 ```
 
-Starts Postgres (`pgvector`), Express API (`:4000`), and Next.js (`:3000`) automatically in local sandbox mode (strictly disabled in production). Open **http://localhost:3000**, paste any Gemini / OpenAI / Anthropic key in **API Keys**, and start testing.
+Starts Postgres (`pgvector`), Express API (`:4000`), and Next.js (`:3000`) automatically in local sandbox mode (strictly disabled in production). Open **http://localhost:3000** (the landing page sends you on to the workspace at `/home`), paste any Gemini / OpenAI / Anthropic key in **API Keys**, and start testing.
 
 ### Option 3: Run locally with `pnpm dev`
 

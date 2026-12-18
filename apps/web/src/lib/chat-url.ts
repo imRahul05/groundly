@@ -1,5 +1,8 @@
-export const NEW_CHAT_PATH = '/';
+/** Signed-in home: a new chat. */
+export const NEW_CHAT_PATH = '/home';
 export const LIBRARY_PATH = '/library';
+/** Sign-in and sign-up page. */
+export const LOGIN_PATH = '/login';
 
 const CHAT_PATH_RE =
   /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i;
@@ -39,4 +42,24 @@ export function setChatUrl(
   } else {
     window.history.replaceState(null, '', path);
   }
+}
+
+/**
+ * A workspace path that is safe to return to after signing in, or null.
+ * Only the home, the library and chat links qualify, so a crafted `?next=`
+ * can never send someone to another site.
+ */
+export function safeReturnPath(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (value === NEW_CHAT_PATH || value === LIBRARY_PATH) return value;
+  const chatId = parseChatPath(value);
+  return chatId ? buildChatPath(chatId) : null;
+}
+
+/** The sign-in page, remembering a workspace page to come back to. */
+export function buildLoginPath(returnPath: string | null): string {
+  const next = safeReturnPath(returnPath);
+  return next && next !== NEW_CHAT_PATH
+    ? `${LOGIN_PATH}?next=${encodeURIComponent(next)}`
+    : LOGIN_PATH;
 }
