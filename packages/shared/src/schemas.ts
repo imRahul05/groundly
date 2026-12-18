@@ -79,6 +79,11 @@ export const keyStatusItemSchema = z.object({
 export const demoTokenQuotaSchema = z.object({
   used: z.number().int().nonnegative(),
   limit: z.number().int().positive(),
+  /**
+   * About how many tokens one answer takes from the allowance: this user's
+   * average so far. Missing until they have a free answer.
+   */
+  tokensPerAnswer: z.number().int().positive().optional(),
 });
 
 export const demoLlamaParseQuotaSchema = z.object({
@@ -268,6 +273,8 @@ export const tokenUsageSchema = z.object({
   cachedInputTokens: z.number().int().nonnegative().optional(),
   /** Router and claim-check tokens, already included in `totalTokens`. */
   overheadTokens: z.number().int().nonnegative().optional(),
+  /** Tokens this answer took from the free allowance; only on the shared key. */
+  freeTokens: z.number().int().nonnegative().optional(),
   /**
    * Estimated price of the whole turn at list prices, fixed when the answer
    * was written. Missing on older answers and for models without a price.

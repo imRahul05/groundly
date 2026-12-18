@@ -1,7 +1,9 @@
 'use client';
 
 import { KeyRound, RotateCcw, ShieldAlert, X } from 'lucide-react';
+import type { DemoTokenQuota } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
+import { formatQuestionsLeft, getAllowance } from '@/lib/usage-summary';
 
 export interface FailedTurn {
   prompt: string;
@@ -16,6 +18,8 @@ export function isFreeLimitMessage(message: string): boolean {
 interface ComposerNoticesProps {
   /** The free allowance is used up on the model that is selected. */
   isFreeLimitReached: boolean;
+  /** Shared-key allowance; null unless the chosen model runs on it. */
+  freeAllowance: DemoTokenQuota | null;
   failedTurn: FailedTurn | null;
   /** The chosen model still runs on the shared key. */
   isOnSharedKey: boolean;
@@ -29,6 +33,7 @@ interface ComposerNoticesProps {
 /** Friendly cards above the question box. */
 export function ComposerNotices({
   isFreeLimitReached,
+  freeAllowance,
   failedTurn,
   isOnSharedKey,
   canRetry,
@@ -43,6 +48,9 @@ export function ComposerNotices({
   const limitApplies = limitFromServer && isOnSharedKey;
   const showLimit = isFreeLimitReached || limitApplies;
   const showFailure = failedTurn !== null && !limitApplies && !isFreeLimitReached;
+  const free = freeAllowance ? getAllowance(freeAllowance) : null;
+  // Warn before the last question, so the next answer is not the one that fails.
+  const showAlmostOut = free !== null && free.isAlmostOut && !showLimit && !showFailure;
   const failureTitle = limitFromServer ? 'Your question was not sent' : 'The answer failed';
   const failureText = limitFromServer
     ? 'The free allowance ran out. You can send it again now.'
@@ -66,6 +74,26 @@ export function ComposerNotices({
             </div>
           </div>
           <Button type="button" size="sm" onClick={onAddKey} className="h-11 sm:h-8">
+            Add your key
+          </Button>
+        </div>
+      )}
+
+      {showAlmostOut && free && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-warn/40 bg-warn-soft px-3.5 py-3"
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <KeyRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn" />
+            <div className="min-w-0 font-prose text-[13px]">
+              <p className="font-medium text-foreground">Free tokens almost used up</p>
+              <p className="text-muted-foreground">
+                You have {formatQuestionsLeft(free)}. Add your own key to keep going.
+              </p>
+            </div>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={onAddKey} className="h-11 sm:h-8">
             Add your key
           </Button>
         </div>

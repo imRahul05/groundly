@@ -1,4 +1,4 @@
-import type { DemoTokenQuota, TokenUsageMetrics } from '@groundly/shared';
+import type { TokenUsageMetrics } from '@groundly/shared';
 
 /** Pure numbers behind the token meter. */
 
@@ -21,13 +21,54 @@ export function getChatMemory(usage: TokenUsageMetrics): ChatMemory {
   return { usedTokens, contextWindow: usage.contextWindow, percent };
 }
 
-export interface AllowanceLeft {
-  left: number;
+export interface Allowance {
+  used: number;
   limit: number;
+  left: number;
+  /** 0 to 100, how much of the allowance is used. */
+  usedPercent: number;
+  isUsedUp: boolean;
+  /** 80% or more is used. */
+  isLow: boolean;
+  /** About how many more answers fit, from the user's own average; null when unknown. */
+  questionsLeft: number | null;
+  /** Not used up, but about one answer or less is left. */
+  isAlmostOut: boolean;
 }
 
-export function getAllowanceLeft(quota: DemoTokenQuota): AllowanceLeft {
-  return { left: Math.max(quota.limit - quota.used, 0), limit: quota.limit };
+/**
+ * The free allowance, the one way every screen shows it: tokens used out of
+ * the total, across all chats.
+ */
+export function getAllowance(quota: { used: number; limit: number; tokensPerAnswer?: number }): Allowance {
+  const limit = Math.max(quota.limit, 1);
+  const used = Math.min(Math.max(quota.used, 0), limit);
+  const usedPercent = Math.round((used / limit) * 100);
+  const left = limit - used;
+  const questionsLeft =
+    quota.tokensPerAnswer && quota.tokensPerAnswer > 0 ? Math.floor(left / quota.tokensPerAnswer) : null;
+  return {
+    used,
+    limit,
+    left,
+    usedPercent,
+    isUsedUp: used >= limit,
+    isLow: usedPercent >= 80,
+    questionsLeft,
+    isAlmostOut: used < limit && questionsLeft !== null && questionsLeft <= 1,
+  };
+}
+
+/** "about 3 questions left"; null when used up or unknown. */
+export function formatQuestionsLeft(allowance: Allowance): string | null {
+  if (allowance.isUsedUp || allowance.questionsLeft === null) return null;
+  if (allowance.questionsLeft === 0) return 'less than 1 question left';
+  return `about ${allowance.questionsLeft} ${allowance.questionsLeft === 1 ? 'question' : 'questions'} left`;
+}
+
+/** "45.2k of 50k used" */
+export function formatAllowance(allowance: Allowance): string {
+  return `${formatTokens(allowance.used)} of ${formatTokens(allowance.limit)} used`;
 }
 
 export function formatTokens(value: number): string {

@@ -309,7 +309,7 @@ export function WorkspaceShell({
     onError: (message) => toast.error(message),
   });
 
-  const { latestUsage, chatCostUsd } = useMemo(
+  const { latestUsage, chatCostUsd, chatFreeTokens } = useMemo(
     () => summarizeChatUsage(chat.messages),
     [chat.messages]
   );
@@ -900,6 +900,7 @@ export function WorkspaceShell({
               <div className="mx-auto max-w-[calc(48rem+2rem)] space-y-2 px-3 pt-1 pb-3 sm:px-4">
                 <ComposerNotices
                   isFreeLimitReached={isDemoTokenExhausted}
+                  freeAllowance={isUsingDemoModelKey ? demoTokenQuota : null}
                   failedTurn={isStreaming ? null : lastFailedPrompt}
                   isOnSharedKey={isUsingDemoModelKey}
                   canRetry={getRetryPrompt() !== ''}
@@ -934,7 +935,7 @@ export function WorkspaceShell({
                     onToggleVoice={() => void voice.toggleRecording()}
                     contextUsage={latestUsage}
                     chatCostUsd={chatCostUsd}
-                    freeAllowance={isUsingDemoModelKey ? demoTokenQuota : null}
+                    chatFreeTokens={isUsingDemoModelKey ? chatFreeTokens : null}
                   />
                 </div>
                 <p className="mt-2 text-center text-[12.5px] text-faint">

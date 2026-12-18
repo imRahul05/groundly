@@ -34,20 +34,24 @@ export class DemoBooking {
     this.reserved += tokens;
   }
 
+  /**
+   * What settling with `answerTokens` takes from the free allowance, helper
+   * calls included; null when the turn does not run on the shared key.
+   */
+  chargeFor(answerTokens: number): number | null {
+    return this.isDemoKey
+      ? Math.max(0, Math.round(answerTokens + this.ledger.totals().helperTokens))
+      : null;
+  }
+
   /** `answerTokens` is what the answer used; helper calls are added here. */
   settle(answerTokens: number): void {
-    if (!this.isDemoKey || this.settled) {
+    const charged = this.chargeFor(answerTokens);
+    if (charged === null || this.settled) {
       return;
     }
     this.settled = true;
-    runInBackground(
-      settleDemoTokens(
-        this.userId,
-        this.reserved,
-        answerTokens + this.ledger.totals().helperTokens
-      ),
-      'demo-quota'
-    );
+    runInBackground(settleDemoTokens(this.userId, this.reserved, charged), 'demo-quota');
   }
 
   /** Tokens to settle for an answer: cached input is billed at what it costs. */

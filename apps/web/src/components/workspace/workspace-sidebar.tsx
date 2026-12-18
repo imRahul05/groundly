@@ -6,7 +6,7 @@ import type { ConversationSummary, DemoTokenQuota } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { groupChatsByDay } from '@/lib/chat-groups';
-import { formatCompactQuota } from './chat-message-view';
+import { formatAllowance, formatQuestionsLeft, getAllowance } from '@/lib/usage-summary';
 import { ProfileMenu } from './profile-menu';
 import { cn } from '@/lib/utils';
 
@@ -205,9 +205,8 @@ function AllowanceBar({
   quota: DemoTokenQuota;
   onOpenKeys: () => void;
 }) {
-  const left = Math.max(quota.limit - quota.used, 0);
-  const leftPct = Math.round((left / Math.max(quota.limit, 1)) * 100);
-  const isLow = leftPct <= 20;
+  const free = getAllowance(quota);
+  const questionsLeft = formatQuestionsLeft(free);
   return (
     <button
       type="button"
@@ -216,19 +215,24 @@ function AllowanceBar({
       className="block min-h-11 w-full rounded-xl border border-line bg-card px-3 py-2.5 text-left outline-none hover:border-line2 focus-visible:ring-2 focus-visible:ring-ring/50"
     >
       <span className="flex items-baseline justify-between gap-2 text-[13px]">
-        <span className={isLow ? 'text-warn' : 'text-foreground'}>
-          {left === 0 ? 'Free tokens used up' : 'Free tokens'}
+        <span className={free.isLow ? 'text-warn' : 'text-foreground'}>
+          {free.isUsedUp ? 'Free tokens used up' : 'Free tokens'}
         </span>
         <span className="font-mono text-xs tabular-nums text-faint">
-          {formatCompactQuota(left)} left of {formatCompactQuota(quota.limit)}
+          {formatAllowance(free)}
         </span>
       </span>
       <span aria-hidden="true" className="mt-2 block h-1.5 overflow-hidden rounded-full bg-sunk">
         <span
-          className={cn('block h-full rounded-full', isLow ? 'bg-warn' : 'bg-foreground/60')}
-          style={{ width: `${leftPct}%` }}
+          className={cn('block h-full rounded-full', free.isLow ? 'bg-warn' : 'bg-foreground/60')}
+          style={{ width: `${free.usedPercent}%` }}
         />
       </span>
+      {questionsLeft && (
+        <span className={cn('mt-1.5 block text-xs', free.isAlmostOut ? 'text-warn' : 'text-faint')}>
+          {questionsLeft[0].toUpperCase() + questionsLeft.slice(1)}
+        </span>
+      )}
     </button>
   );
 }

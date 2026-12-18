@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import {
   getModelById,
-  type DemoTokenQuota,
   type KeyProvider,
   type ModelId,
   type ReasoningEffort,
@@ -57,8 +56,8 @@ interface PromptInputProps {
   onToggleVoice: () => void;
   contextUsage?: TokenUsageMetrics | null;
   chatCostUsd?: number | null;
-  /** Shared-key allowance; null unless the chosen model runs on it. */
-  freeAllowance?: DemoTokenQuota | null;
+  /** Free tokens this chat took; null unless it runs on the shared key. */
+  chatFreeTokens?: number | null;
 }
 
 function formatTimer(seconds: number): string {
@@ -93,7 +92,7 @@ export function PromptInput({
   onToggleVoice,
   contextUsage = null,
   chatCostUsd = null,
-  freeAllowance = null,
+  chatFreeTokens = null,
 }: PromptInputProps) {
   const activeModel = getModelById(modelId);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -293,7 +292,7 @@ export function PromptInput({
           <ContextMeter
             usage={contextUsage}
             chatCostUsd={chatCostUsd}
-            allowance={freeAllowance}
+            chatFreeTokens={chatFreeTokens}
           />
 
           <Tooltip>

@@ -14,7 +14,7 @@ import { findModelLabel } from '@/components/workspace/chat-message-view';
 import { useUsageSummary } from '@/hooks/use-usage-summary';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { formatTokens } from '@/lib/usage-summary';
+import { formatQuestionsLeft, formatTokens, getAllowance } from '@/lib/usage-summary';
 
 interface UsagePanelProps {
   /** Shared-key allowance; null unless the chosen model runs on it. */
@@ -42,6 +42,7 @@ export function UsagePanel({ allowance, readingAllowance }: UsagePanelProps) {
             title="Chat tokens"
             used={allowance.used}
             limit={allowance.limit}
+            questionsLeft={formatQuestionsLeft(getAllowance(allowance))}
             note={`Works with ${FREE_TIER_MODEL_IDS.map((id) => getModelById(id).label).join(' and ')}. Your own keys aren't counted here.`}
           />
         )}
@@ -50,7 +51,7 @@ export function UsagePanel({ allowance, readingAllowance }: UsagePanelProps) {
             title="LlamaParse credits"
             used={readingAllowance.used}
             limit={readingAllowance.limit}
-            detail={`about ${toPages(Math.max(readingAllowance.limit - readingAllowance.used, 0), readingAllowance)} of ${toPages(readingAllowance.limit, readingAllowance)} pages`}
+            detail={`about ${toPages(readingAllowance.used, readingAllowance)} of ${toPages(readingAllowance.limit, readingAllowance)} pages`}
           />
         )}
 
@@ -90,17 +91,19 @@ function AllowanceCard({
   limit,
   detail,
   note,
+  questionsLeft = null,
 }: {
   title: string;
   used: number;
   limit: number;
   detail?: string;
   note?: string;
+  /** "about 3 questions left", for chat tokens. */
+  questionsLeft?: string | null;
 }) {
-  // Shown as what is left, like the sidebar and the context meter, so the numbers always agree.
-  const left = Math.max(limit - used, 0);
-  const isUsedUp = left === 0;
-  const percent = Math.round((left / limit) * 100);
+  // Same numbers as the sidebar and the chat meter: used out of the total.
+  const free = getAllowance({ used, limit });
+  const isUsedUp = free.isUsedUp;
   return (
     <section aria-label={title} className="rounded-[14px] border border-line p-4">
       <div className="flex items-center justify-between gap-2">
@@ -115,19 +118,19 @@ function AllowanceCard({
         </span>
       </div>
       <p className="text-[26px] leading-tight font-semibold tracking-[-0.01em]">
-        {left.toLocaleString()}{' '}
+        {free.used.toLocaleString()}{' '}
         <small className="text-sm font-normal tracking-normal text-faint">
-          left of {limit.toLocaleString()}{detail && ` · ${detail}`}
+          of {free.limit.toLocaleString()} used{detail && ` · ${detail}`}
         </small>
       </p>
       <span aria-hidden="true" className="mt-2 block h-1.5 overflow-hidden rounded-full bg-sunk">
         <span
           className={cn('block h-full rounded-full', isUsedUp ? 'bg-destructive' : 'bg-foreground/70')}
-          style={{ width: `${percent}%` }}
+          style={{ width: `${free.usedPercent}%` }}
         />
       </span>
       <p className="mt-2 text-[12.5px] text-faint">
-        {Math.min(used, limit).toLocaleString()} used{note && `. ${note}`}
+        {free.left.toLocaleString()} left{questionsLeft && `, ${questionsLeft}`}{note && `. ${note}`}
       </p>
     </section>
   );

@@ -51,4 +51,21 @@ describe('shared-key booking', () => {
     expect(reserveDemoTokens).toHaveBeenCalledTimes(1);
     expect(settleDemoTokens).toHaveBeenCalledTimes(1);
   });
+
+  it('reports the same charge that settle bills, and none on an own key', async () => {
+    const ledger = new UsageLedger();
+    ledger.record('plan', 'gemini-3.5-flash-lite', {
+      inputTokens: 100,
+      outputTokens: 20,
+      reasoningTokens: 0,
+      cachedInputTokens: 0,
+    });
+    const booking = new DemoBooking('user-3', true, ledger);
+    await booking.reserve(5_000);
+    expect(booking.chargeFor(550.4)).toBe(670);
+    booking.settle(550.4);
+    await Promise.resolve();
+    expect(settleDemoTokens).toHaveBeenLastCalledWith('user-3', 5_000, 670);
+    expect(new DemoBooking('user-4', false, ledger).chargeFor(550)).toBeNull();
+  });
 });

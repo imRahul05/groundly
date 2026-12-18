@@ -97,6 +97,10 @@ export async function answerQuestion(
     verification?: CitationVerification | null;
     settleTokens: number;
   }): Promise<AnswerResult> => {
+    const freeTokens = booking.chargeFor(params.settleTokens);
+    // Saved with the answer, so the chat can show what it took from the free allowance.
+    const usage: TokenUsageMetrics =
+      freeTokens === null ? params.usage : { ...params.usage, freeTokens };
     await withTenantDb(userId, (tx) =>
       tx.insert(messages).values({
         id: assistantMessageId,
@@ -107,7 +111,7 @@ export async function answerQuestion(
         reasoning: params.reasoning ?? null,
         citations: toStoredCitations(params.citations),
         trace: recordedTrace,
-        usage: params.usage,
+        usage,
         confidence: params.confidence,
       })
     );
@@ -121,7 +125,7 @@ export async function answerQuestion(
       citations: params.citations,
       confidence: params.confidence,
       verification: params.verification ?? null,
-      usage: params.usage,
+      usage,
     };
     sink.finish(result);
     return result;

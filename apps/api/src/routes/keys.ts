@@ -23,6 +23,7 @@ import {
   upsertUserApiKey,
 } from '../services/vault.js';
 import { testProviderCredential } from '../services/providers.js';
+import { getDemoTokensPerAnswer } from '../services/demo-quota.js';
 
 export const keysRouter = Router();
 
@@ -102,12 +103,16 @@ keysRouter.get('/', async (req: Request, res: Response) => {
     };
   });
 
+  const tokensPerAnswer = await getDemoTokensPerAnswer(authReq.user.userId);
+
   res.json({
     keys,
     activeEmbeddingProvider,
     demoTokenQuota: {
       used: demoTokensUsed,
       limit: env.DEMO_MAX_TOKENS_PER_USER,
+      // Only from the user's own answers, so it is never a guess.
+      ...(tokensPerAnswer === null ? {} : { tokensPerAnswer }),
     },
     demoLlamaParseQuota: {
       used: demoLlamaparseCreditsUsed,

@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronDown, Gauge } from 'lucide-react';
-import type { DemoTokenQuota, TokenUsageMetrics } from '@groundly/shared';
+import type { TokenUsageMetrics } from '@groundly/shared';
 import {
   Collapsible,
   CollapsibleContent,
@@ -16,7 +16,6 @@ import { Progress } from '@/components/ui/progress';
 import { formatUsd } from '@/lib/format';
 import {
   formatTokens,
-  getAllowanceLeft,
   getChatMemory,
 } from '@/lib/usage-summary';
 
@@ -24,20 +23,19 @@ interface ContextMeterProps {
   usage: TokenUsageMetrics | null;
   /** Null when some answers in the chat have no recorded cost. */
   chatCostUsd: number | null;
-  /** Shared-key allowance; null unless the chosen model runs on it. */
-  allowance: DemoTokenQuota | null;
+  /** Free tokens this chat took; null unless it runs on the shared key. */
+  chatFreeTokens: number | null;
 }
 
 /**
  * Cost and memory for the chat, in four plain lines. Everything else is under
  * "Details".
  */
-export function ContextMeter({ usage, chatCostUsd, allowance }: ContextMeterProps) {
+export function ContextMeter({ usage, chatCostUsd, chatFreeTokens }: ContextMeterProps) {
   if (!usage) {
     return null;
   }
   const memory = getChatMemory(usage);
-  const left = allowance ? getAllowanceLeft(allowance) : null;
 
   return (
     <Popover>
@@ -67,12 +65,9 @@ export function ContextMeter({ usage, chatCostUsd, allowance }: ContextMeterProp
           value={Math.min(100, Math.max(memory.percent, memory.usedTokens > 0 ? 2 : 0))}
           className="h-1"
         />
-        {left && (
+        {chatFreeTokens !== null && (
           <dl>
-            <Line
-              label="Free allowance left"
-              value={`${formatTokens(left.left)} of ${formatTokens(left.limit)}`}
-            />
+            <Line label="Free tokens, this chat" value={formatTokens(chatFreeTokens)} />
           </dl>
         )}
 
