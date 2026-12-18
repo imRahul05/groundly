@@ -6,7 +6,7 @@ const FALLBACK_LOGIN_PATH = '/__auth_unauthenticated__';
 /**
  * Exchanges Neon Auth's `?neon_auth_session_verifier=...` OAuth callback parameter
  * and challenge cookie into first-party HttpOnly session cookies before React mounts,
- * while letting unauthenticated visitors view `<AuthScreen />` directly at `/`.
+ * while letting signed-out visitors see the landing page and `/login` directly.
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (!request.nextUrl.searchParams.has('neon_auth_session_verifier')) {

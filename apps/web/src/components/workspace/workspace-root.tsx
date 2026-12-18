@@ -1,39 +1,30 @@
 'use client';
 
-import { Loader2 } from 'lucide-react';
+import { useEffect } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { setChatUrl } from '@/lib/chat-url';
-import { AuthScreen } from '@/components/auth/auth-screen';
+import { buildLoginPath, setChatUrl } from '@/lib/chat-url';
+import { WorkspaceLoading } from '@/components/workspace/workspace-loading';
 import { WorkspaceShell } from '@/components/workspace/workspace-shell';
 
-/** Signed-in workspace, or the sign-in screen, for every workspace URL. */
+/**
+ * Signed-in workspace for every workspace URL. Signed-out visitors are sent
+ * to `/login`, which brings them back to this page once they sign in.
+ */
 export function WorkspaceRoot() {
-  const {
-    user,
-    isLoading,
-    googleSignInMutation,
-    logoutMutation,
-    deleteAccountMutation,
-  } = useAuth();
+  const { user, isLoading, logoutMutation, deleteAccountMutation } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const signedOut = !isLoading && !user;
 
-  if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span className="font-mono text-xs">Loading Groundly…</span>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (signedOut) {
+      router.replace(buildLoginPath(pathname));
+    }
+  }, [signedOut, pathname, router]);
 
   if (!user) {
-    return (
-      <AuthScreen
-        onGoogleSignIn={() => googleSignInMutation.mutateAsync()}
-        isSubmitting={googleSignInMutation.isPending}
-      />
-    );
+    return <WorkspaceLoading />;
   }
 
   return (

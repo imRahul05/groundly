@@ -22,7 +22,8 @@ export function useAuth() {
   });
 
   const googleSignInMutation = useMutation({
-    mutationFn: signInWithGoogle,
+    // Where to land after Google: a workspace path, or null for the home.
+    mutationFn: (returnPath: string | null) => signInWithGoogle(returnPath),
   });
 
   const logoutMutation = useMutation({

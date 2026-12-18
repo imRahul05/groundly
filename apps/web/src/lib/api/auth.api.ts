@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { authUserSchema, type AuthUser } from '@groundly/shared';
 import { authClient, clearCachedAuthToken } from '../auth/client';
-import { buildChatPath, readChatIdFromUrl } from '../chat-url';
+import { NEW_CHAT_PATH, safeReturnPath } from '../chat-url';
 import { httpRequest } from './http';
 
 const userEnvelopeSchema = z.object({
@@ -34,11 +34,11 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
  * Initiates Google OAuth via Neon Managed Better Auth.
  * New Google users are automatically signed up; existing users are signed in.
  */
-export async function signInWithGoogle(): Promise<void> {
+export async function signInWithGoogle(returnPath?: string | null): Promise<void> {
   const result = await authClient.signIn.social({
     provider: 'google',
-    // Come back to the chat link that was opened while signed out.
-    callbackURL: buildChatPath(readChatIdFromUrl()),
+    // Come back to the workspace page that was opened while signed out.
+    callbackURL: safeReturnPath(returnPath) ?? NEW_CHAT_PATH,
   });
 
   if (result.error) {

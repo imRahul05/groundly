@@ -41,7 +41,7 @@ Then open **[http://localhost:3000](http://localhost:3000)**.
 
 ### Direct access & adding your API key
 - Docker runs in **`LOCAL_DOCKER_SANDBOX=true`** mode (strictly disabled and refused in `NODE_ENV=production` or on Vercel).
-- It skips the Google sign-in screen and drops you straight into the workspace as `Local Evaluator` (with full Postgres RLS still enforced).
+- It skips the Google sign-in screen: the landing page at `/` sends you straight into the workspace at `/home` as `Local Evaluator` (with full Postgres RLS still enforced).
 - Click **API Keys** in the top bar (or in the Welcome dialog) and paste any **Google Gemini**, **OpenAI**, or **Anthropic** key to start chatting immediately.
 - Optional: add a **LlamaParse** key for high-fidelity table/scanned PDF extraction (otherwise local `unpdf` / `mammoth` parsers run automatically) and a **Deepgram** key for voice dictation (otherwise Browser Web Speech API runs automatically).
 - You can also pass optional keys from your shell without editing any file:
