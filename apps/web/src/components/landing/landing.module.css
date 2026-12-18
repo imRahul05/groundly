@@ -130,7 +130,8 @@
 .links a:hover { opacity: 1; }
 .navEnd { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 @media (max-width: 900px) { .links { display: none; } }
-@media (max-width: 480px) { .hideSmall { display: none; } }
+/* Scoped under .navEnd so it outranks .btn, which comes later. */
+@media (max-width: 480px) { .navEnd .hideSmall { display: none; } }
 
 .btn {
   display: inline-flex;
