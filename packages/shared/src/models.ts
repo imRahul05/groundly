@@ -1,4 +1,13 @@
 import { LLM_PROVIDERS, type LlmProvider } from './constants.js';
+import {
+  EXTRA_PROVIDER_IDS,
+  PROVIDER_PRESETS,
+  humanizeProviderModel,
+  parseProviderModelId,
+  toProviderModelId,
+  type ProviderCategory,
+  type ProviderModelId,
+} from './providers.js';
 
 /**
  * Single source of truth for every AI model ID used across Groundly
@@ -23,7 +32,14 @@ export const MODEL_IDS = {
   OPENAI_SOL: 'gpt-6.2-sol',
 } as const;
 
-export type ModelId = (typeof MODEL_IDS)[keyof typeof MODEL_IDS];
+/** Models in the built-in catalog below. */
+export type CatalogModelId = (typeof MODEL_IDS)[keyof typeof MODEL_IDS];
+
+/**
+ * Any model Groundly can run: a catalog model, or `provider:model` for the
+ * providers in `providers.ts`.
+ */
+export type ModelId = CatalogModelId | ProviderModelId;
 
 export const EMBEDDING_MODEL_IDS = {
   GOOGLE: 'gemini-embedding-001',
@@ -129,21 +145,52 @@ export interface ProviderGroup {
   provider: LlmProvider;
   label: string;
   tagline: string;
+  /** Built-in providers are 'built-in'; the rest use their preset's category. */
+  category: ProviderCategory | 'built-in';
   models: readonly ModelOption[];
 }
 
 export const DEFAULT_CHAT_MODEL_ID: ModelId = MODEL_IDS.GOOGLE_HYDROGEN;
+
+export const NEMOTRON_SUPER_MODEL_ID: ModelId = toProviderModelId(
+  'nvidia',
+  'nvidia/nemotron-3-super-120b-a12b'
+);
+export const NEMOTRON_NANO_MODEL_ID: ModelId = toProviderModelId(
+  'nvidia',
+  'nvidia/nemotron-3-nano-30b-a3b'
+);
+export const OPENROUTER_FREE_NEMOTRON_MODEL_ID: ModelId = toProviderModelId(
+  'openrouter',
+  'nvidia/nemotron-3-super-120b-a12b:free'
+);
+
 /**
  * Models people can use on the server's shared key. Every other model needs
- * the person's own API key for that provider.
+ * the person's own API key for that provider. A model here is offered for
+ * free only when the server has a shared key for its provider
+ * (`DEMO_*_API_KEY`).
  */
 export const FREE_TIER_MODEL_IDS: readonly ModelId[] = [
   MODEL_IDS.GOOGLE_HYDROGEN,
   MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
+  NEMOTRON_SUPER_MODEL_ID,
+  NEMOTRON_NANO_MODEL_ID,
+  OPENROUTER_FREE_NEMOTRON_MODEL_ID,
 ];
 
-export function isFreeTierModel(modelId: ModelId): boolean {
-  return FREE_TIER_MODEL_IDS.includes(modelId);
+/** OpenRouter's own free variants cost the shared key nothing. */
+const OPENROUTER_FREE_SUFFIX = ':free';
+
+export function isFreeTierModel(modelId: string): boolean {
+  if ((FREE_TIER_MODEL_IDS as readonly string[]).includes(modelId)) {
+    return true;
+  }
+  const parsed = parseProviderModelId(modelId);
+  return (
+    parsed?.provider === LLM_PROVIDERS.OPENROUTER &&
+    parsed.model.endsWith(OPENROUTER_FREE_SUFFIX)
+  );
 }
 
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = REASONING_EFFORTS.LOW;
@@ -347,10 +394,71 @@ export const FAST_ORIENTATION_MODEL_IDS: readonly ModelId[] = [
   MODEL_IDS.OPENAI_LUNA,
 ] as const;
 
+/** Reasoning levels for providers whose AI SDK package maps Groundly's levels. */
+const PROVIDER_REASONING_LEVELS: readonly ReasoningEffort[] = [
+  REASONING_EFFORTS.OFF,
+  REASONING_EFFORTS.LOW,
+  REASONING_EFFORTS.MEDIUM,
+  REASONING_EFFORTS.HIGH,
+  REASONING_EFFORTS.MAX,
+];
+
+/**
+ * Builds the option for a `provider:model` id: the featured entry when there
+ * is one, otherwise the preset's defaults with the model id as its name.
+ * `contextWindow` lets a provider's live model list fill in the real size.
+ */
+export function getProviderModelOption(
+  modelId: string,
+  contextWindow?: number
+): ModelOption | null {
+  const parsed = parseProviderModelId(modelId);
+  if (!parsed) {
+    return null;
+  }
+  const preset = PROVIDER_PRESETS[parsed.provider];
+  const featured = preset.featuredModels.find((m) => m.model === parsed.model);
+  const label = featured?.label ?? humanizeProviderModel(parsed.model);
+  const levels = preset.reasoningControl
+    ? PROVIDER_REASONING_LEVELS
+    : // The level is not sent to these hosts; "medium" only sets the output budget.
+      [REASONING_EFFORTS.MEDIUM];
+  return {
+    id: toProviderModelId(parsed.provider, parsed.model),
+    label,
+    shortLabel: label,
+    provider: parsed.provider,
+    tier: featured?.tier ?? MODEL_TIERS.BALANCED,
+    supportsReasoning: preset.reasoningControl,
+    supportedReasoningLevels: levels,
+    defaultReasoning: preset.reasoningControl
+      ? REASONING_EFFORTS.LOW
+      : REASONING_EFFORTS.MEDIUM,
+    // Thinking models on these hosts often fix their own sampling.
+    temperatureSupport: TEMPERATURE_SUPPORT.NEVER,
+    contextWindow:
+      featured?.contextWindow ?? contextWindow ?? preset.defaultContextWindow,
+    description: featured?.description ?? `${parsed.model} on ${preset.label}`,
+  };
+}
+
 export function getModelsByProvider(
   provider: LlmProvider
 ): readonly ModelOption[] {
-  return MODEL_CATALOG.filter((item) => item.provider === provider);
+  const catalog = MODEL_CATALOG.filter((item) => item.provider === provider);
+  if (catalog.length > 0) {
+    return catalog;
+  }
+  const preset = EXTRA_PROVIDER_IDS.find((id) => id === provider);
+  if (!preset) {
+    return [];
+  }
+  return PROVIDER_PRESETS[preset].featuredModels.flatMap((featured) => {
+    const option = getProviderModelOption(
+      toProviderModelId(preset, featured.model)
+    );
+    return option ? [option] : [];
+  });
 }
 
 export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
@@ -358,26 +466,51 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
     provider: LLM_PROVIDERS.GOOGLE,
     label: 'Google',
     tagline: 'Gemini 4 & 3.5',
+    category: 'built-in',
     models: getModelsByProvider(LLM_PROVIDERS.GOOGLE),
   },
   {
     provider: LLM_PROVIDERS.ANTHROPIC,
     label: 'Anthropic',
     tagline: 'Claude 5.5',
+    category: 'built-in',
     models: getModelsByProvider(LLM_PROVIDERS.ANTHROPIC),
   },
   {
     provider: LLM_PROVIDERS.OPENAI,
     label: 'OpenAI',
     tagline: 'GPT-6 Series',
+    category: 'built-in',
     models: getModelsByProvider(LLM_PROVIDERS.OPENAI),
   },
-] as const;
+  ...EXTRA_PROVIDER_IDS.map((provider) => {
+    const preset = PROVIDER_PRESETS[provider];
+    return {
+      provider,
+      label: preset.label,
+      tagline: preset.tagline,
+      category: preset.category,
+      models: getModelsByProvider(provider),
+    };
+  }),
+];
+
+/** True for a catalog id or a well-formed `provider:model` id. */
+export function isKnownModelId(modelId: string): modelId is ModelId {
+  return (
+    MODEL_CATALOG.some((item) => item.id === modelId) ||
+    parseProviderModelId(modelId) !== null
+  );
+}
 
 export function getModelById(modelId: string): ModelOption {
   const found = MODEL_CATALOG.find((item) => item.id === modelId);
   if (found) {
     return found;
+  }
+  const fromProvider = getProviderModelOption(modelId);
+  if (fromProvider) {
+    return fromProvider;
   }
   return MODEL_CATALOG.find((item) => item.id === DEFAULT_CHAT_MODEL_ID)!;
 }

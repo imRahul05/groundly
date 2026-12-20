@@ -12,6 +12,7 @@ import {
 } from '@groundly/shared';
 import {
   fetchKeyStatuses,
+  fetchProviderModels,
   removeUserKey,
   saveUserKey,
   testUserKey,
@@ -25,6 +26,7 @@ import {
 } from '@/lib/session-keys';
 
 export const KEYS_QUERY_KEY = ['vault', 'keys'] as const;
+const PROVIDER_MODELS_QUERY_KEY = ['vault', 'provider-models'] as const;
 
 const SERVER_SNAPSHOT: SessionKeyFlags = {};
 let cachedSnapshot: SessionKeyFlags = {};
@@ -48,7 +50,8 @@ function needsPersonalKey(
   const { provider } = getModelById(modelId);
   const status = keys.find((k) => k.provider === provider);
   return Boolean(
-    status?.hasServerDemoKey &&
+    !status?.isServerProvided &&
+      status?.hasServerDemoKey &&
       !status.hasUserKey &&
       !sessionFlags[provider] &&
       !isFreeTierModel(modelId)
@@ -75,6 +78,7 @@ export function useKeys(isAuthenticated: boolean) {
     mutationFn: (input: UpsertKeyInput) => saveUserKey(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: PROVIDER_MODELS_QUERY_KEY });
     },
   });
 
@@ -83,6 +87,7 @@ export function useKeys(isAuthenticated: boolean) {
     onSuccess: (_deleted, provider) => {
       deleteSessionKey(provider);
       void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: PROVIDER_MODELS_QUERY_KEY });
     },
   });
 
@@ -96,7 +101,9 @@ export function useKeys(isAuthenticated: boolean) {
       return true;
     }
     const status = keysQuery.data?.keys.find((k) => k.provider === provider);
-    return Boolean(status?.hasUserKey || status?.hasServerDemoKey);
+    return Boolean(
+      status?.hasUserKey || status?.hasServerDemoKey || status?.isServerProvided
+    );
   }
 
   /** True when the model runs only on a personal key and there is none. */
@@ -121,7 +128,9 @@ export function useKeys(isAuthenticated: boolean) {
     });
     const status = data.keys.find((k) => k.provider === provider);
     return (
-      Boolean(status?.hasUserKey || status?.hasServerDemoKey) &&
+      Boolean(
+        status?.hasUserKey || status?.hasServerDemoKey || status?.isServerProvided
+      ) &&
       !needsPersonalKey(modelId, data.keys, sessionFlags)
     );
   }
@@ -142,4 +151,21 @@ export function useKeys(isAuthenticated: boolean) {
     deleteKeyMutation,
     testKeyMutation,
   };
+}
+
+/**
+ * A provider's full model list, loaded only when its group is opened in the
+ * picker. Keyed by whether a tab-only key is in use, so adding one reloads it.
+ */
+export function useProviderModels(
+  provider: KeyProvider,
+  enabled: boolean,
+  hasSessionKey: boolean
+) {
+  return useQuery({
+    queryKey: [...PROVIDER_MODELS_QUERY_KEY, provider, hasSessionKey] as const,
+    queryFn: () => fetchProviderModels(provider),
+    enabled,
+    staleTime: 10 * 60_000,
+  });
 }

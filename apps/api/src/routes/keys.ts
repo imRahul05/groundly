@@ -1,13 +1,16 @@
+import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { and, eq } from 'drizzle-orm';
 import {
   KEY_PROVIDERS,
   LLM_PROVIDERS,
+  isExtraProvider,
   keyProviderSchema,
   testKeySchema,
   upsertKeySchema,
   type KeyStatusItem,
   type LlmProvider,
+  type ProviderModelList,
 } from '@groundly/shared';
 import { env } from '../config/env.js';
 import { withTenantDb } from '../db/client.js';
@@ -19,9 +22,12 @@ import {
 import {
   deleteUserApiKey,
   getDemoKeyForProvider,
+  isSelfHostedConfigured,
+  isServerManagedProvider,
   resolveProviderKey,
   upsertUserApiKey,
 } from '../services/vault.js';
+import { listProviderModels } from '../services/extra-providers.js';
 import { testProviderCredential } from '../services/providers.js';
 import { getDemoTokensPerAnswer } from '../services/demo-quota.js';
 
@@ -29,13 +35,7 @@ export const keysRouter = Router();
 
 keysRouter.use(requireAuth);
 
-const ALL_PROVIDERS = [
-  KEY_PROVIDERS.GOOGLE,
-  KEY_PROVIDERS.OPENAI,
-  KEY_PROVIDERS.ANTHROPIC,
-  KEY_PROVIDERS.LLAMAPARSE,
-  KEY_PROVIDERS.DEEPGRAM,
-] as const;
+const ALL_PROVIDERS = Object.values(KEY_PROVIDERS);
 
 keysRouter.get('/', async (req: Request, res: Response) => {
   const authReq = req as AuthenticatedRequest;
@@ -93,6 +93,16 @@ keysRouter.get('/', async (req: Request, res: Response) => {
 
   const keys: KeyStatusItem[] = ALL_PROVIDERS.map((provider) => {
     const entry = storedMap.get(provider);
+    if (isServerManagedProvider(provider)) {
+      return {
+        provider,
+        hasUserKey: false,
+        hasServerDemoKey: false,
+        isServerProvided: isSelfHostedConfigured(),
+        keyHint: null,
+        updatedAt: null,
+      };
+    }
     return {
       provider,
       hasUserKey: Boolean(entry),
@@ -130,6 +140,13 @@ keysRouter.put('/', async (req: Request, res: Response) => {
     res.status(400).json({
       error: 'Invalid API key payload',
       details: parsed.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  if (isServerManagedProvider(parsed.data.provider)) {
+    res.status(400).json({
+      error: 'The self-hosted model server is set up by whoever runs Groundly, not with a key here.',
     });
     return;
   }
@@ -210,4 +227,62 @@ keysRouter.post('/test', async (req: Request, res: Response) => {
     provider: parsed.data.provider,
     message: result.message,
   });
+});
+
+const MODEL_LIST_TTL_MS = 10 * 60 * 1000;
+const MODEL_LIST_CACHE_SIZE = 200;
+const modelListCache = new Map<string, { list: ProviderModelList; expiresAt: number }>();
+
+/** Cache entries are keyed by a hash of the key, never the key itself. */
+function modelListCacheKey(provider: string, apiKey: string | null): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${provider}\n${apiKey ?? ''}`)
+    .digest('hex');
+}
+
+/**
+ * The provider's live model list, read with the key this user would chat
+ * with, so the picker can offer every model the provider serves.
+ */
+keysRouter.get('/:provider/models', async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const parsedProvider = keyProviderSchema.safeParse(req.params.provider);
+  if (!parsedProvider.success || !isExtraProvider(parsedProvider.data)) {
+    res.status(400).json({ error: 'This provider has no model list.' });
+    return;
+  }
+  const provider = parsedProvider.data;
+
+  const resolved = await resolveProviderKey(
+    authReq.user.userId,
+    provider,
+    authReq.sessionKeys
+  );
+  if (!resolved) {
+    const empty: ProviderModelList = {
+      provider,
+      models: [],
+      error: 'Add a key for this provider to see its models.',
+    };
+    res.json(empty);
+    return;
+  }
+
+  const cacheKey = modelListCacheKey(provider, resolved.apiKey);
+  const cached = modelListCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json(cached.list);
+    return;
+  }
+
+  const list = await listProviderModels(provider, resolved.apiKey);
+  if (list.error === null) {
+    if (modelListCache.size >= MODEL_LIST_CACHE_SIZE) {
+      const oldest = modelListCache.keys().next().value;
+      if (oldest !== undefined) modelListCache.delete(oldest);
+    }
+    modelListCache.set(cacheKey, { list, expiresAt: Date.now() + MODEL_LIST_TTL_MS });
+  }
+  res.json(list);
 });

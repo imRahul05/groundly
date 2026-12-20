@@ -128,12 +128,15 @@ export function createAiSdkAnswerer(resolved: ResolvedLanguageModel): AnswerMode
         model: resolved.model,
         system: call.system,
         messages: call.messages,
-        maxOutputTokens: getMaxOutputTokens(resolved.reasoning),
+        maxOutputTokens: Math.min(
+          getMaxOutputTokens(resolved.reasoning),
+          resolved.maxOutputTokens ?? Number.POSITIVE_INFINITY
+        ),
         timeout: {
           firstChunkMs: FIRST_CHUNK_TIMEOUT_MS,
           chunkMs: STALLED_STREAM_TIMEOUT_MS,
         },
-        reasoning: resolved.reasoning,
+        reasoning: resolved.requestReasoning ?? resolved.reasoning,
         abortSignal: call.signal,
         ...(resolved.temperature !== undefined ? { temperature: resolved.temperature } : {}),
         ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),

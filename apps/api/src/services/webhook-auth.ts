@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { LLM_PROVIDERS, type LlmProvider } from '@groundly/shared';
 import { env } from '../config/env.js';
+import type { ResolvedKey } from './vault.js';
 
 const WEBHOOK_TOKEN_TTL_MS = 30 * 60 * 1000;
 
@@ -166,7 +167,7 @@ export function verifyLlamaWebhookToken(
 export function shouldUseLlamaParseWebhook(params: {
   ext: string;
   webhookUrl: string | null;
-  llamaKeySource: 'session' | 'vault' | 'demo' | null;
+  llamaKeySource: ResolvedKey['source'] | null;
   hasSessionOverrides: boolean;
 }): boolean {
   const { ext, webhookUrl, llamaKeySource, hasSessionOverrides } = params;

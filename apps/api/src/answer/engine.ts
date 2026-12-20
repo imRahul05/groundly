@@ -201,7 +201,8 @@ export async function answerQuestion(
     const helperModel = await resolveFastRouterModel(
       userId,
       answerModel.modelOption.provider,
-      request.sessionKeys
+      request.sessionKeys,
+      answerModel.modelOption.id
     );
     // Several model calls are made; the real total settles the booking.
     await booking.reserve(estimateDemoReservation(ANSWER_CONTEXT_MAX_TOKENS));

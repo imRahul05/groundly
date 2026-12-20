@@ -12,18 +12,34 @@ export interface EncryptedSecret {
   keyHint: string;
 }
 
-export interface SessionKeyOverrides {
-  google?: string;
-  openai?: string;
-  anthropic?: string;
-  llamaparse?: string;
-  deepgram?: string;
-}
+/** Keys sent by the browser for this request only, one per provider. */
+export type SessionKeyOverrides = Partial<Record<KeyProvider, string>>;
 
 export interface ResolvedKey {
   apiKey: string;
-  source: 'session' | 'vault' | 'demo';
+  /**
+   * `server` is the operator's self-hosted model server: it is not a shared
+   * free allowance, so no free-tier limits apply to it.
+   */
+  source: 'session' | 'vault' | 'demo' | 'server';
 }
+
+/** Header that carries a tab-only key, such as `x-byok-deepseek`. */
+export function sessionKeyHeaderName(provider: KeyProvider): string {
+  return `x-byok-${provider}`;
+}
+
+/** The operator's self-hosted server runs for every user; no key is stored for it. */
+export function isServerManagedProvider(provider: KeyProvider): boolean {
+  return provider === KEY_PROVIDERS.SELF_HOSTED;
+}
+
+export function isSelfHostedConfigured(): boolean {
+  return env.SELF_HOSTED_LLM_BASE_URL.length > 0;
+}
+
+/** The self-hosted server's key, or a placeholder for servers that need none. */
+const NO_KEY_PLACEHOLDER = 'not-needed';
 
 function deriveEncryptionKey(secret: string): Buffer {
   return crypto.createHash('sha256').update(secret).digest();
@@ -90,6 +106,12 @@ export function getDemoKeyForProvider(provider: KeyProvider): string | null {
       return env.DEMO_LLAMA_CLOUD_API_KEY || null;
     case KEY_PROVIDERS.DEEPGRAM:
       return env.DEMO_DEEPGRAM_API_KEY || null;
+    case KEY_PROVIDERS.NVIDIA:
+      return env.DEMO_NVIDIA_API_KEY || null;
+    case KEY_PROVIDERS.OPENROUTER:
+      return env.DEMO_OPENROUTER_API_KEY || null;
+    default:
+      return null;
   }
 }
 
@@ -104,13 +126,17 @@ export function extractSessionOverrides(
     return undefined;
   };
 
-  return {
-    google: readHeader('x-byok-google'),
-    openai: readHeader('x-byok-openai'),
-    anthropic: readHeader('x-byok-anthropic'),
-    llamaparse: readHeader('x-byok-llamaparse'),
-    deepgram: readHeader('x-byok-deepgram'),
-  };
+  const overrides: SessionKeyOverrides = {};
+  for (const provider of Object.values(KEY_PROVIDERS)) {
+    if (isServerManagedProvider(provider)) {
+      continue;
+    }
+    const value = readHeader(sessionKeyHeaderName(provider));
+    if (value) {
+      overrides[provider] = value;
+    }
+  }
+  return overrides;
 }
 
 export async function resolveProviderKey(
@@ -118,6 +144,15 @@ export async function resolveProviderKey(
   provider: KeyProvider,
   sessionOverrides?: SessionKeyOverrides
 ): Promise<ResolvedKey | null> {
+  if (isServerManagedProvider(provider)) {
+    return isSelfHostedConfigured()
+      ? {
+          apiKey: env.SELF_HOSTED_LLM_API_KEY || NO_KEY_PLACEHOLDER,
+          source: 'server',
+        }
+      : null;
+  }
+
   const sessionKey = sessionOverrides?.[provider];
   if (sessionKey) {
     return { apiKey: sessionKey, source: 'session' };

@@ -1,4 +1,4 @@
-import { MODEL_CATALOG, MODEL_IDS, type ModelId } from './models.js';
+import { MODEL_IDS, type CatalogModelId } from './models.js';
 
 interface ModelPrice {
   input: number;
@@ -20,7 +20,7 @@ const TOKENS_PER_PRICE_UNIT = 1_000_000;
  *
  * From 2027-01-12 Google bills Gemini 4 cache writes at 1.25x input.
  */
-const MODEL_PRICES: Record<ModelId, ModelPrice> = {
+const MODEL_PRICES: Record<CatalogModelId, ModelPrice> = {
   [MODEL_IDS.GOOGLE_CARBON]: { input: 4, cachedInput: 0.2, cacheWrite: 4, output: 20 },
   [MODEL_IDS.GOOGLE_NEON]: { input: 3, cachedInput: 0.15, cacheWrite: 3, output: 15 },
   [MODEL_IDS.GOOGLE_HYDROGEN]: { input: 1.5, cachedInput: 0.075, cacheWrite: 1.5, output: 7.5 },
@@ -42,19 +42,23 @@ export interface BilledTokens {
   cacheWriteTokens?: number;
 }
 
+function isPricedModel(modelId: string): modelId is CatalogModelId {
+  return Object.hasOwn(MODEL_PRICES, modelId);
+}
+
 /**
  * Estimated price of one model call. Returns null for an unknown model, so a
- * missing price never shows up as "free".
+ * missing price never shows up as "free". Models from the extra providers
+ * have no list price here: their prices change often and differ per host.
  */
 export function estimateCostUsd(
   modelId: string,
   tokens: BilledTokens
 ): number | null {
-  const knownId = MODEL_CATALOG.find((model) => model.id === modelId)?.id;
-  if (!knownId) {
+  if (!isPricedModel(modelId)) {
     return null;
   }
-  const price = MODEL_PRICES[knownId];
+  const price = MODEL_PRICES[modelId];
   const cached = tokens.cachedInputTokens ?? 0;
   const written = tokens.cacheWriteTokens ?? 0;
   const uncached = Math.max(0, tokens.inputTokens - cached - written);

@@ -6,6 +6,8 @@ import {
   KEY_PROVIDERS,
   LLM_PROVIDERS,
   MAX_UPLOAD_BYTES,
+  type KeyProvider,
+  type LlmProvider,
 } from './constants.js';
 import {
   DEFAULT_CHAT_MODEL_ID,
@@ -13,18 +15,18 @@ import {
   REASONING_EFFORTS,
 } from './models.js';
 
-export const keyProviderSchema = z.enum([
-  KEY_PROVIDERS.GOOGLE,
-  KEY_PROVIDERS.OPENAI,
-  KEY_PROVIDERS.ANTHROPIC,
-  KEY_PROVIDERS.LLAMAPARSE,
-  KEY_PROVIDERS.DEEPGRAM,
-]);
+export const keyProviderSchema = z.enum(
+  Object.values(KEY_PROVIDERS) as [KeyProvider, ...KeyProvider[]]
+);
 
-export const llmProviderSchema = z.enum([
+export const llmProviderSchema = z.enum(
+  Object.values(LLM_PROVIDERS) as [LlmProvider, ...LlmProvider[]]
+);
+
+/** Embeddings still come only from Google or OpenAI. */
+export const embeddingProviderSchema = z.enum([
   LLM_PROVIDERS.GOOGLE,
   LLM_PROVIDERS.OPENAI,
-  LLM_PROVIDERS.ANTHROPIC,
 ]);
 
 export const reasoningEffortSchema = z.enum([
@@ -72,6 +74,11 @@ export const keyStatusItemSchema = z.object({
   provider: keyProviderSchema,
   hasUserKey: z.boolean(),
   hasServerDemoKey: z.boolean(),
+  /**
+   * The server runs this provider for everyone (the self-hosted model
+   * server), so no key is needed and no free-tier limit applies.
+   */
+  isServerProvided: z.boolean().optional(),
   keyHint: z.string().nullable(),
   updatedAt: z.string().nullable(),
 });
@@ -94,7 +101,7 @@ export const demoLlamaParseQuotaSchema = z.object({
 
 export const keyStatusResponseSchema = z.object({
   keys: z.array(keyStatusItemSchema),
-  activeEmbeddingProvider: llmProviderSchema.nullable(),
+  activeEmbeddingProvider: embeddingProviderSchema.nullable(),
   demoTokenQuota: demoTokenQuotaSchema.optional(),
   demoLlamaParseQuota: demoLlamaParseQuotaSchema.optional(),
 });
@@ -109,6 +116,28 @@ export const testKeyResponseSchema = z.object({
   provider: keyProviderSchema,
   message: z.string(),
 });
+
+/** One model from a provider's live `/models` list. */
+export const providerModelSchema = z.object({
+  /** Groundly's id, `provider:model`. */
+  id: z.string(),
+  /** The provider's own id. */
+  model: z.string(),
+  name: z.string().nullable(),
+  contextWindow: z.number().int().positive().nullable(),
+  /** The provider lists it at no cost (OpenRouter's ":free" models). */
+  isFree: z.boolean(),
+});
+
+export const providerModelListSchema = z.object({
+  provider: llmProviderSchema,
+  models: z.array(providerModelSchema),
+  /** Why the list is empty, in words for the person. */
+  error: z.string().nullable(),
+});
+
+export type ProviderModel = z.infer<typeof providerModelSchema>;
+export type ProviderModelList = z.infer<typeof providerModelListSchema>;
 
 export type UpsertKeyInput = z.infer<typeof upsertKeySchema>;
 export type KeyStatusItem = z.infer<typeof keyStatusItemSchema>;

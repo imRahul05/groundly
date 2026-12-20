@@ -14,7 +14,11 @@ import {
   REASONING_EFFORTS,
   TEMPERATURE_SUPPORT,
   getModelById,
+  isExtraProvider,
+  parseProviderModelId,
   isFreeTierModel,
+  PROVIDER_PRESETS,
+  toProviderModelId,
   resolveSupportedReasoningEffort,
   type LlmProvider,
   type ModelId,
@@ -23,8 +27,13 @@ import {
 } from '@groundly/shared';
 import {
   resolveProviderKey,
+  type ResolvedKey,
   type SessionKeyOverrides,
 } from './vault.js';
+import {
+  createExtraProviderModel,
+  testExtraProviderKey,
+} from './extra-providers.js';
 import { UserFacingError } from '../lib/errors.js';
 
 type ProviderOptionPrimitive = string | number | boolean;
@@ -37,7 +46,7 @@ export type ProviderOptionsMap = Record<
 export interface ResolvedLanguageModel {
   model: LanguageModel;
   modelOption: ModelOption;
-  keySource: 'session' | 'vault' | 'demo';
+  keySource: ResolvedKey['source'];
   /**
    * Portable Vercel AI SDK v7 top-level `reasoning` level, clamped to what
    * the selected model actually supports.
@@ -53,6 +62,13 @@ export interface ResolvedLanguageModel {
    * layered cleanly on top of AI SDK v7's portable `reasoning` parameter.
    */
   providerOptions: ProviderOptionsMap;
+  /**
+   * Sent in place of `reasoning` for providers whose reasoning Groundly does
+   * not control, so the host's own default applies.
+   */
+  requestReasoning?: 'provider-default';
+  /** Lower output cap for hosts that reject a large `max_tokens`. */
+  maxOutputTokens?: number;
 }
 
 export interface EmbeddingBatchResult {
@@ -81,8 +97,11 @@ function resolveTemperature(
   return undefined;
 }
 
-/** `minimal` is not offered to users, but helper calls need it on Gemini. */
-export type HelperReasoning = ReasoningEffort | 'minimal';
+/**
+ * `minimal` is not offered to users, but helper calls need it on Gemini.
+ * `provider-default` leaves reasoning to hosts Groundly does not control.
+ */
+export type HelperReasoning = ReasoningEffort | 'minimal' | 'provider-default';
 
 /**
  * Cheapest reasoning setting for short helper calls (routing, summaries,
@@ -90,7 +109,13 @@ export type HelperReasoning = ReasoningEffort | 'minimal';
  * a small output budget, so it gets `minimal`; the others accept `none`.
  */
 export function getHelperReasoning(provider: LlmProvider): HelperReasoning {
-  return provider === LLM_PROVIDERS.GOOGLE ? 'minimal' : REASONING_EFFORTS.OFF;
+  if (provider === LLM_PROVIDERS.GOOGLE) {
+    return 'minimal';
+  }
+  if (isExtraProvider(provider) && !PROVIDER_PRESETS[provider].reasoningControl) {
+    return 'provider-default';
+  }
+  return REASONING_EFFORTS.OFF;
 }
 
 function buildReasoningSummaryOptions(
@@ -154,8 +179,11 @@ export async function resolveLanguageModel(
   );
 
   if (!resolved) {
+    const providerLabel = isExtraProvider(modelOption.provider)
+      ? PROVIDER_PRESETS[modelOption.provider].label
+      : modelOption.provider;
     throw new UserFacingError(
-      `No API key configured for ${modelOption.provider}. Open API Key Vault to add your key (or switch to a model with an active key).`
+      `No API key configured for ${providerLabel}. Open API Key Vault to add your key (or switch to a model with an active key).`
     );
   }
 
@@ -163,8 +191,32 @@ export async function resolveLanguageModel(
     throw new FreeTierModelError(modelOption);
   }
 
+  const effectiveReasoning = resolveSupportedReasoningEffort(
+    modelOption,
+    reasoningEffort
+  );
+
+  const provider = modelOption.provider;
+  if (isExtraProvider(provider)) {
+    const parsed = parseProviderModelId(modelOption.id);
+    if (!parsed) {
+      throw new UserFacingError('That model id is not valid.', 400);
+    }
+    const preset = PROVIDER_PRESETS[provider];
+    return {
+      model: createExtraProviderModel(provider, parsed.model, resolved.apiKey),
+      modelOption,
+      keySource: resolved.source,
+      reasoning: effectiveReasoning,
+      temperature: undefined,
+      providerOptions: {},
+      ...(preset.reasoningControl ? {} : { requestReasoning: 'provider-default' as const }),
+      maxOutputTokens: preset.maxOutputTokens,
+    };
+  }
+
   let model: LanguageModel;
-  switch (modelOption.provider) {
+  switch (provider) {
     case LLM_PROVIDERS.GOOGLE: {
       const google = createGoogleGenerativeAI({ apiKey: resolved.apiKey });
       model = google(modelOption.id);
@@ -182,11 +234,6 @@ export async function resolveLanguageModel(
     }
   }
 
-  const effectiveReasoning = resolveSupportedReasoningEffort(
-    modelOption,
-    reasoningEffort
-  );
-
   return {
     model,
     modelOption,
@@ -200,24 +247,38 @@ export async function resolveLanguageModel(
   };
 }
 
-const FAST_ROUTER_MODEL_BY_PROVIDER: Record<LlmProvider, ModelId> = {
+const FAST_ROUTER_MODEL_BY_PROVIDER = {
   [LLM_PROVIDERS.GOOGLE]: MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
   [LLM_PROVIDERS.ANTHROPIC]: MODEL_IDS.ANTHROPIC_HAIKU,
   [LLM_PROVIDERS.OPENAI]: MODEL_IDS.OPENAI_LUNA,
-};
+} as const satisfies Record<string, ModelId>;
 
-export function getFastRouterModelId(provider: LlmProvider): ModelId {
+/**
+ * The provider's cheap model for helper calls, on the same key as the answer.
+ * Null for a provider with no known cheap model: the answer model is reused.
+ */
+export function getFastRouterModelId(provider: LlmProvider): ModelId | null {
+  if (isExtraProvider(provider)) {
+    const helper = PROVIDER_PRESETS[provider].helperModel;
+    return helper ? toProviderModelId(provider, helper) : null;
+  }
   return FAST_ROUTER_MODEL_BY_PROVIDER[provider];
 }
 
 export async function resolveFastRouterModel(
   userId: string,
   provider: LlmProvider,
-  sessionOverrides?: SessionKeyOverrides
+  sessionOverrides?: SessionKeyOverrides,
+  /** Used when the provider has no cheap helper model of its own. */
+  answerModelId?: ModelId
 ): Promise<ResolvedLanguageModel> {
+  const helperId = getFastRouterModelId(provider) ?? answerModelId;
+  if (!helperId) {
+    throw new UserFacingError('No model is available for this provider.');
+  }
   return resolveLanguageModel(
     userId,
-    getFastRouterModelId(provider),
+    helperId,
     REASONING_EFFORTS.OFF,
     sessionOverrides
   );
@@ -820,6 +881,10 @@ export async function testProviderCredential(
         return { isValid: false, message: `Deepgram API returned ${res.status}` };
       }
       return { isValid: true, message: 'Deepgram STT key verified.' };
+    }
+
+    if (isExtraProvider(provider)) {
+      return await testExtraProviderKey(provider, apiKey);
     }
 
     return { isValid: false, message: 'Unsupported provider.' };

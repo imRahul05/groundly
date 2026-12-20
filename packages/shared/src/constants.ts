@@ -1,9 +1,33 @@
+/**
+ * Model providers reached through an AI SDK provider package other than the
+ * three built-in ones: open-weight hosts, Chinese labs, gateways and a
+ * self-hosted OpenAI-compatible server. Their presets live in `providers.ts`.
+ */
+export const EXTRA_LLM_PROVIDERS = {
+  NVIDIA: 'nvidia',
+  DEEPSEEK: 'deepseek',
+  MOONSHOT: 'moonshot',
+  QWEN: 'qwen',
+  ZAI: 'zai',
+  GROQ: 'groq',
+  TOGETHER: 'together',
+  FIREWORKS: 'fireworks',
+  MISTRAL: 'mistral',
+  XAI: 'xai',
+  OPENROUTER: 'openrouter',
+  SELF_HOSTED: 'selfhosted',
+} as const;
+
+export type ExtraLlmProvider =
+  (typeof EXTRA_LLM_PROVIDERS)[keyof typeof EXTRA_LLM_PROVIDERS];
+
 export const KEY_PROVIDERS = {
   GOOGLE: 'google',
   OPENAI: 'openai',
   ANTHROPIC: 'anthropic',
   LLAMAPARSE: 'llamaparse',
   DEEPGRAM: 'deepgram',
+  ...EXTRA_LLM_PROVIDERS,
 } as const;
 
 export type KeyProvider = (typeof KEY_PROVIDERS)[keyof typeof KEY_PROVIDERS];
@@ -12,6 +36,7 @@ export const LLM_PROVIDERS = {
   GOOGLE: 'google',
   OPENAI: 'openai',
   ANTHROPIC: 'anthropic',
+  ...EXTRA_LLM_PROVIDERS,
 } as const;
 
 export type LlmProvider = (typeof LLM_PROVIDERS)[keyof typeof LLM_PROVIDERS];

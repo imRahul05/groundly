@@ -60,6 +60,25 @@ const envSchema = z.object({
   DEMO_ANTHROPIC_API_KEY: z.string().optional().default(''),
   DEMO_LLAMA_CLOUD_API_KEY: z.string().optional().default(''),
   DEMO_DEEPGRAM_API_KEY: z.string().optional().default(''),
+  // Optional shared keys for the free Nemotron models. Only the free models
+  // listed in @groundly/shared (FREE_TIER_MODEL_IDS) run on them. NVIDIA's
+  // trial keys are for testing and development, not production use; for a
+  // public free tier, prefer DEMO_OPENROUTER_API_KEY with OpenRouter's ":free"
+  // models.
+  DEMO_NVIDIA_API_KEY: z.string().optional().default(''),
+  DEMO_OPENROUTER_API_KEY: z.string().optional().default(''),
+  // Optional self-hosted OpenAI-compatible server (Ollama, vLLM, LM Studio,
+  // LiteLLM), for example http://localhost:11434/v1. Set by whoever runs the
+  // API, never by users, so the API only calls addresses its operator chose.
+  SELF_HOSTED_LLM_BASE_URL: z
+    .string()
+    .optional()
+    .default('')
+    .refine((v) => v === '' || /^https?:\/\/[^\s]+$/.test(v), {
+      message: 'SELF_HOSTED_LLM_BASE_URL must be an http(s) URL',
+    }),
+  // Key for that server, if it needs one. Used for every user.
+  SELF_HOSTED_LLM_API_KEY: z.string().optional().default(''),
   // Optional second-stage ranking. When set, questions and candidate passages
   // are sent to Cohere; leave empty to keep everything on the chat provider.
   RERANK_COHERE_API_KEY: z.string().optional().default(''),

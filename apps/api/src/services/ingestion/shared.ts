@@ -11,7 +11,11 @@ import { env } from '../../config/env.js';
 import { withTenantDb } from '../../db/client.js';
 import { documentVersions, users } from '../../db/schema.js';
 import { countPdfPagesLocally } from '../parser.js';
-import { resolveProviderKey, type SessionKeyOverrides } from '../vault.js';
+import {
+  resolveProviderKey,
+  type ResolvedKey,
+  type SessionKeyOverrides,
+} from '../vault.js';
 
 export const STALE_INGESTION_TIMEOUT_MS = 6 * 60 * 1000;
 export const WEBHOOK_RECONCILE_DELAY_MS = 15_000;
@@ -35,8 +39,8 @@ export interface UploadInitResult {
 }
 
 interface EmbeddingKeySources {
-  google: 'session' | 'vault' | 'demo' | null;
-  openai: 'session' | 'vault' | 'demo' | null;
+  google: ResolvedKey['source'] | null;
+  openai: ResolvedKey['source'] | null;
 }
 
 export interface RegisteredVersionResult {

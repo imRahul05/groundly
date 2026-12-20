@@ -20,7 +20,7 @@ Open **[https://verilens-neon.vercel.app](https://verilens-neon.vercel.app)** an
 
 - New accounts are created automatically on first sign-in.
 - Includes a built-in starter allowance (`50,000` free chat tokens on Gemini 4 Hydrogen and Gemini 3.5 Flash-Lite and `2,000` LlamaParse credits / `200` pages).
-- You can add your own Google Gemini, Anthropic, OpenAI, LlamaParse, or Deepgram keys anytime in **API Keys** (AES-256-GCM encrypted or tab-only RAM, 1-click delete).
+- You can add your own Google Gemini, Anthropic, OpenAI, NVIDIA, DeepSeek, Kimi, Qwen, GLM, Groq, Together, Fireworks, Mistral, xAI, OpenRouter, LlamaParse, or Deepgram keys anytime in **API Keys** (AES-256-GCM encrypted or tab-only RAM, 1-click delete).
 
 ---
 
@@ -82,6 +82,8 @@ Fill in the required values in `.env` (and copy `NEON_AUTH_*` + `API_URL` into `
 | `KEY_ENCRYPTION_SECRET` | **Yes in prod** (dev default exists) | 64-hex-char AES-256-GCM key (`openssl rand -hex 32`) |
 | `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Optional | Private S3 object storage; falls back to local `uploads/` folder when blank |
 | `DEMO_GOOGLE_API_KEY` (or OpenAI / Anthropic / LlamaCloud / Deepgram) | Optional | Shared server fallback keys; users can always bring their own keys in the UI |
+| `DEMO_NVIDIA_API_KEY` / `DEMO_OPENROUTER_API_KEY` | Optional | Shared keys for the free Nemotron models only. NVIDIA's trial keys are for testing and development; for a public free tier use OpenRouter's `:free` models. See [model-providers.md](./model-providers.md) |
+| `SELF_HOSTED_LLM_BASE_URL` / `SELF_HOSTED_LLM_API_KEY` | Optional | Your own OpenAI-compatible server (Ollama, vLLM, LM Studio, LiteLLM), offered to every user as "Self-hosted" |
 
 ### 2. Start Postgres (if using local Docker DB), push schema, and start dev servers
 

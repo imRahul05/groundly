@@ -27,6 +27,13 @@ function modelName(modelId: string): string {
   return findModelLabel(modelId) ?? modelId;
 }
 
+/** "A, B and C", with each name once. */
+function formatList(items: readonly string[]): string {
+  const unique = [...new Set(items)];
+  if (unique.length <= 1) return unique.join('');
+  return `${unique.slice(0, -1).join(', ')} and ${unique.at(-1)}`;
+}
+
 function pluralAnswers(count: number): string {
   return `${count.toLocaleString()} ${count === 1 ? 'answer' : 'answers'}`;
 }
@@ -43,7 +50,7 @@ export function UsagePanel({ allowance, readingAllowance }: UsagePanelProps) {
             used={allowance.used}
             limit={allowance.limit}
             questionsLeft={formatQuestionsLeft(getAllowance(allowance))}
-            note={`Works with ${FREE_TIER_MODEL_IDS.map((id) => getModelById(id).label).join(' and ')}. Your own keys aren't counted here.`}
+            note={`Works with ${formatList(FREE_TIER_MODEL_IDS.map((id) => getModelById(id).label))} where this server offers them. Your own keys aren't counted here.`}
           />
         )}
         {readingAllowance && (

@@ -15,7 +15,8 @@ export function createProductionRuntime(): JobRuntime {
       const helperModel = await resolveFastRouterModel(
         userId,
         answerModel.modelOption.provider,
-        sessionKeys
+        sessionKeys,
+        answerModel.modelOption.id
       );
       const models = createGraphModels({ answerModel, helperModel });
       return { ...models, usesDemoKey: answerModel.keySource === 'demo' };
