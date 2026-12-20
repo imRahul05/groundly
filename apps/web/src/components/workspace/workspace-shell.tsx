@@ -10,6 +10,7 @@ import {
   DEFAULT_CHAT_MODEL_ID,
   DEFAULT_REASONING_EFFORT,
   KEY_PROVIDERS,
+  LLM_PROVIDERS,
   getModelById,
   resolveSupportedReasoningEffort,
   type AuthUser,
@@ -244,10 +245,9 @@ export function WorkspaceShell({
   useFollowStream(bottomRef, isStreaming);
 
   const hasDeepgramKey = vault.isProviderReady(KEY_PROVIDERS.DEEPGRAM);
-  const hasAnyLlmKey =
-    vault.isProviderReady(KEY_PROVIDERS.GOOGLE) ||
-    vault.isProviderReady(KEY_PROVIDERS.OPENAI) ||
-    vault.isProviderReady(KEY_PROVIDERS.ANTHROPIC);
+  const hasAnyLlmKey = Object.values(LLM_PROVIDERS).some((provider) =>
+    vault.isProviderReady(provider)
+  );
 
   // Removing a personal key can leave a model selected that needs one.
   const modelId = vault.isModelLocked(selectedModelId)

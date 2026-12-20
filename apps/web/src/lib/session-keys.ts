@@ -48,13 +48,13 @@ export function clearAllSessionKeys(): void {
   notifyListeners();
 }
 
+/** One `x-byok-<provider>` header per key kept in this tab. */
 export function buildSessionKeyHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
-  if (sessionKeys.google) headers['x-byok-google'] = sessionKeys.google;
-  if (sessionKeys.openai) headers['x-byok-openai'] = sessionKeys.openai;
-  if (sessionKeys.anthropic) headers['x-byok-anthropic'] = sessionKeys.anthropic;
-  if (sessionKeys.llamaparse) headers['x-byok-llamaparse'] = sessionKeys.llamaparse;
-  if (sessionKeys.deepgram) headers['x-byok-deepgram'] = sessionKeys.deepgram;
+  (Object.keys(sessionKeys) as KeyProvider[]).forEach((provider) => {
+    const key = sessionKeys[provider];
+    if (key) headers[`x-byok-${provider}`] = key;
+  });
   return headers;
 }
 

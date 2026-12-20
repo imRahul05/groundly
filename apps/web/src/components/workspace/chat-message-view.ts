@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai';
 import {
   CONFIDENCE_LEVELS,
   MODEL_CATALOG,
+  getProviderModelOption,
   type CitationItem,
   type CitationVerification,
   type ConfidenceLevel,
@@ -53,7 +54,12 @@ export function getAnswerModelId(view: ExtractedMessageView): string | null {
 
 /** Label for a stored model id; null once a model has left the catalog. */
 export function findModelLabel(modelId: string | null): string | null {
-  return MODEL_CATALOG.find((m) => m.id === modelId)?.label ?? null;
+  if (!modelId) return null;
+  return (
+    MODEL_CATALOG.find((m) => m.id === modelId)?.label ??
+    getProviderModelOption(modelId)?.label ??
+    null
+  );
 }
 
 export interface ConversationSettings {
@@ -67,7 +73,10 @@ export function extractConversationSettings(
   persisted: PersistedMessage[]
 ): ConversationSettings | null {
   for (const { usage } of [...persisted].reverse()) {
-    const model = MODEL_CATALOG.find((m) => m.id === usage?.requestedModelId);
+    const requested = usage?.requestedModelId ?? '';
+    const model =
+      MODEL_CATALOG.find((m) => m.id === requested) ??
+      getProviderModelOption(requested);
     if (usage && model) {
       return {
         modelId: model.id,

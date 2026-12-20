@@ -4,7 +4,7 @@ import { z } from 'zod';
 import {
   DEFAULT_CHAT_MODEL_ID,
   DEFAULT_REASONING_EFFORT,
-  MODEL_CATALOG,
+  isKnownModelId,
   reasoningEffortSchema,
   type CitationItem,
   type CitationVerification,
@@ -25,7 +25,7 @@ const MAX_SEARCH_RESULTS = 20;
 
 const modelIdSchema = z
   .string()
-  .refine((id) => MODEL_CATALOG.some((m) => m.id === id), {
+  .refine((id) => isKnownModelId(id), {
     message: 'Unknown model id',
   });
 

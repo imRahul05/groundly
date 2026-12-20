@@ -36,6 +36,11 @@ const SUPPORTED_MODEL_PROVIDERS = [
   { id: LLM_PROVIDERS.GOOGLE, label: 'Google Gemini' },
   { id: LLM_PROVIDERS.ANTHROPIC, label: 'Anthropic Claude' },
   { id: LLM_PROVIDERS.OPENAI, label: 'OpenAI' },
+  { id: LLM_PROVIDERS.NVIDIA, label: 'NVIDIA Nemotron' },
+  { id: LLM_PROVIDERS.DEEPSEEK, label: 'DeepSeek' },
+  { id: LLM_PROVIDERS.MOONSHOT, label: 'Kimi' },
+  { id: LLM_PROVIDERS.QWEN, label: 'Qwen' },
+  { id: LLM_PROVIDERS.OPENROUTER, label: 'OpenRouter' },
 ] as const;
 
 export function WelcomeOnboardingDialog({

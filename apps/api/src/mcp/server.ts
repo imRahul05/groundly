@@ -1,6 +1,6 @@
 import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { MODEL_CATALOG, type TraceStep } from '@groundly/shared';
+import { MODEL_CATALOG, isKnownModelId, type TraceStep } from '@groundly/shared';
 import {
   askAsCaller,
   askInputSchema,
@@ -27,7 +27,7 @@ const documentIdsField = z
   .optional()
   .describe('Limit to these document ids (from list_documents). Leave out to use every document.');
 
-const modelIds = MODEL_CATALOG.map((m) => m.id) as [string, ...string[]];
+const catalogModelIds = MODEL_CATALOG.map((m) => m.id).join(', ');
 
 type ToolResult = {
   content: Array<{ type: 'text'; text: string }>;
@@ -173,7 +173,13 @@ export function createGroundlyMcpServer(caller: Caller): McpServer {
             .uuid()
             .optional()
             .describe('Continue an earlier Groundly conversation (id from a previous answer).'),
-          modelId: z.enum(modelIds).optional().describe('Model to answer with. Leave out for the default.'),
+          modelId: z
+            .string()
+            .refine(isKnownModelId, { message: 'Unknown model id' })
+            .optional()
+            .describe(
+              `Model to answer with. Leave out for the default. One of ${catalogModelIds}, or provider:model for another provider, such as nvidia:nvidia/nemotron-3-super-120b-a12b or deepseek:deepseek-v4-flash.`
+            ),
         }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },

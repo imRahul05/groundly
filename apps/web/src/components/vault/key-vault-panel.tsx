@@ -1,11 +1,14 @@
 'use client';
 
 import { useState, type ClipboardEvent, type DragEvent, type MouseEvent } from 'react';
-import { FileSpreadsheet, Loader2, Lock, Mic } from 'lucide-react';
+import { ExternalLink, FileSpreadsheet, Loader2, Lock, Mic } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  EXTRA_PROVIDER_IDS,
   KEY_PROVIDERS,
   LLM_PROVIDERS,
+  PROVIDER_CATEGORIES,
+  PROVIDER_PRESETS,
   type KeyProvider,
   type KeyStatusItem,
   type LlmProvider,
@@ -29,9 +32,15 @@ interface ProviderMeta {
   llmProvider?: LlmProvider;
   label: string;
   role: string;
+  /** Where to create a key, for providers people may not know yet. */
+  keyUrl?: string | null;
+  /** A line under the key form about the provider's free tier. */
+  freeNote?: string;
+  /** Run by the server for everyone; no key form. */
+  serverManaged?: boolean;
 }
 
-const PROVIDER_META: readonly ProviderMeta[] = [
+const BUILT_IN_META: readonly ProviderMeta[] = [
   {
     id: KEY_PROVIDERS.GOOGLE,
     llmProvider: LLM_PROVIDERS.GOOGLE,
@@ -50,6 +59,9 @@ const PROVIDER_META: readonly ProviderMeta[] = [
     label: 'OpenAI',
     role: 'Chat models',
   },
+];
+
+const TOOL_META: readonly ProviderMeta[] = [
   {
     id: KEY_PROVIDERS.LLAMAPARSE,
     label: 'LlamaParse',
@@ -60,7 +72,23 @@ const PROVIDER_META: readonly ProviderMeta[] = [
     label: 'Deepgram',
     role: 'Voice dictation',
   },
-] as const;
+];
+
+/** Every other chat provider, from the shared presets. */
+const EXTRA_META: readonly ProviderMeta[] = EXTRA_PROVIDER_IDS.map((id) => {
+  const preset = PROVIDER_PRESETS[id];
+  return {
+    id,
+    llmProvider: id,
+    label: preset.label,
+    role: preset.role,
+    keyUrl: preset.keyUrl,
+    ...(preset.freeNote ? { freeNote: preset.freeNote } : {}),
+    ...(preset.category === PROVIDER_CATEGORIES.SELF_HOSTED
+      ? { serverManaged: true }
+      : {}),
+  };
+});
 
 interface KeyVaultPanelProps {
   keys: KeyStatusItem[];
@@ -149,16 +177,16 @@ export function KeyVaultPanel({
     }
   }
 
-  return (
-    <div>
-      {PROVIDER_META.map((meta) => {
+  function renderRow(meta: ProviderMeta) {
         const status = statusMap.get(meta.id);
         const hasSession = Boolean(sessionKeyFlags[meta.id]);
         const hasSaved = Boolean(status?.hasUserKey);
         const hasDemo = Boolean(status?.hasServerDemoKey);
         const hasOwnKey = hasSession || hasSaved;
         const isOpen = openProvider === meta.id;
-        const label = hasSession
+        const label = meta.serverManaged
+          ? 'Set up on this server'
+          : hasSession
           ? 'This tab only'
           : hasSaved
             ? 'Saved, encrypted'
@@ -197,7 +225,7 @@ export function KeyVaultPanel({
                 )}
                 {label}
               </span>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className={cn('flex shrink-0 items-center gap-1.5', meta.serverManaged && 'hidden')}>
                 {hasOwnKey && (
                   <Button
                     type="button"
@@ -232,9 +260,25 @@ export function KeyVaultPanel({
                   void handleTestAndSave(meta.id);
                 }}
               >
-                <label htmlFor={inputId} className="text-[13px] text-muted-foreground">
-                  {meta.label} API key
-                </label>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <label htmlFor={inputId} className="text-[13px] text-muted-foreground">
+                    {meta.label} API key
+                  </label>
+                  {meta.keyUrl && (
+                    <a
+                      href={meta.keyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[12.5px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    >
+                      Get a key
+                      <ExternalLink aria-hidden="true" className="size-3" />
+                    </a>
+                  )}
+                </div>
+                {meta.freeNote && (
+                  <p className="text-[12.5px] text-faint">{meta.freeNote}</p>
+                )}
                 <Input
                   id={inputId}
                   type="password"
@@ -301,7 +345,26 @@ export function KeyVaultPanel({
             )}
           </div>
         );
-      })}
+  }
+
+  const visibleExtra = EXTRA_META.filter(
+    (meta) => !meta.serverManaged || statusMap.get(meta.id)?.isServerProvided
+  );
+
+  return (
+    <div>
+      {BUILT_IN_META.map(renderRow)}
+      <h3 className="pt-5 pb-1 text-[12px] font-medium tracking-wide text-faint uppercase">
+        Open and other models
+      </h3>
+      <p className="text-[13px] text-muted-foreground">
+        Nemotron, DeepSeek, Kimi, Qwen, GLM and more. One OpenRouter key covers hundreds of models. Uploads still need a Google or OpenAI key, or the free starter key, to index documents.
+      </p>
+      {visibleExtra.map(renderRow)}
+      <h3 className="pt-5 pb-1 text-[12px] font-medium tracking-wide text-faint uppercase">
+        Reading and voice
+      </h3>
+      {TOOL_META.map(renderRow)}
 
       <div className="mt-[18px] flex gap-2.5 rounded-xl bg-sunk px-3.5 py-3 text-[13.5px] text-muted-foreground">
         <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

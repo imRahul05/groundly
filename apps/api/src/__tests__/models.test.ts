@@ -23,7 +23,7 @@ describe('free tier models', () => {
   const resolve = (modelId: string) =>
     resolveLanguageModel('user', modelId, REASONING_EFFORTS.LOW);
 
-  it('allows only Hydrogen and 3.5 Flash-Lite on the shared key', async () => {
+  it('allows only the free models on the shared key', async () => {
     resolveProviderKey.mockResolvedValue({ apiKey: 'shared', source: 'demo' });
     for (const model of MODEL_CATALOG) {
       if (FREE_TIER_MODEL_IDS.includes(model.id)) {
@@ -33,7 +33,13 @@ describe('free tier models', () => {
       }
     }
     expect([...FREE_TIER_MODEL_IDS].sort()).toEqual(
-      [MODEL_IDS.GOOGLE_GEMINI_3_5_LITE, MODEL_IDS.GOOGLE_HYDROGEN].sort()
+      [
+        MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
+        MODEL_IDS.GOOGLE_HYDROGEN,
+        'nvidia:nvidia/nemotron-3-super-120b-a12b',
+        'nvidia:nvidia/nemotron-3-nano-30b-a3b',
+        'openrouter:nvidia/nemotron-3-super-120b-a12b:free',
+      ].sort()
     );
   });
 
@@ -55,11 +61,12 @@ describe('free tier models', () => {
 describe('Centralized Model Registry', () => {
   it('registers all 10 configured models grouped across Google, Anthropic, and OpenAI', () => {
     expect(MODEL_CATALOG).toHaveLength(10);
-    expect(PROVIDER_GROUPS.map((g) => g.provider)).toEqual([
+    expect(PROVIDER_GROUPS.slice(0, 3).map((g) => g.provider)).toEqual([
       LLM_PROVIDERS.GOOGLE,
       LLM_PROVIDERS.ANTHROPIC,
       LLM_PROVIDERS.OPENAI,
     ]);
+    expect(PROVIDER_GROUPS.slice(0, 3).every((g) => g.category === 'built-in')).toBe(true);
 
     const ids = new Set(MODEL_CATALOG.map((m) => m.id));
     expect(ids.has(MODEL_IDS.GOOGLE_NEON)).toBe(true);

@@ -1,7 +1,59 @@
 'use client';
 
 import { useId } from 'react';
-import { LLM_PROVIDERS, type LlmProvider } from '@groundly/shared';
+import {
+  LLM_PROVIDERS,
+  PROVIDER_PRESETS,
+  isExtraProvider,
+  type ExtraLlmProvider,
+  type LlmProvider,
+} from '@groundly/shared';
+
+/**
+ * Tile colours for the providers drawn as letters. These are Groundly's own
+ * tiles, not the providers' logos.
+ */
+const MONOGRAM_COLORS: Record<ExtraLlmProvider, string> = {
+  nvidia: '#5E8C1F',
+  deepseek: '#4D6BFE',
+  moonshot: '#1F2937',
+  qwen: '#6E56CF',
+  zai: '#2563EB',
+  groq: '#C2410C',
+  together: '#0F766E',
+  fireworks: '#B45309',
+  mistral: '#C2410C',
+  xai: '#111827',
+  openrouter: '#475569',
+  selfhosted: '#57534E',
+};
+
+function MonogramLogo({
+  provider,
+  className,
+}: {
+  provider: ExtraLlmProvider;
+  className: string;
+}) {
+  const letters = PROVIDER_PRESETS[provider].monogram;
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <rect width="24" height="24" rx="6" fill={MONOGRAM_COLORS[provider]} />
+      <text
+        x="12"
+        y="12"
+        dy="0.36em"
+        textAnchor="middle"
+        fontFamily="ui-sans-serif, system-ui, sans-serif"
+        fontSize={letters.length > 1 ? 10.5 : 13}
+        fontWeight={700}
+        fill="#FFFFFF"
+      >
+        {letters}
+      </text>
+    </svg>
+  );
+}
 
 const GEMINI_PATH =
   'M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z';
@@ -23,13 +75,18 @@ interface ProviderLogoProps {
 
 /**
  * Renders official brand-colored provider marks for Google Gemini,
- * Anthropic Claude, and OpenAI with high legibility in both light and dark themes.
+ * Anthropic Claude, and OpenAI with high legibility in both light and dark
+ * themes, and a lettered tile for every other provider.
  */
 export function ProviderLogo({
   provider,
   className = 'h-3.5 w-3.5 shrink-0',
 }: ProviderLogoProps) {
   const gradientId = useId();
+
+  if (isExtraProvider(provider)) {
+    return <MonogramLogo provider={provider} className={className} />;
+  }
 
   if (provider === LLM_PROVIDERS.GOOGLE) {
     return (

@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import {
   keyStatusResponseSchema,
+  providerModelListSchema,
   testKeyResponseSchema,
   type KeyProvider,
   type KeyStatusResponse,
+  type ProviderModelList,
   type TestKeyResponse,
   type UpsertKeyInput,
 } from '@groundly/shared';
@@ -52,5 +54,14 @@ export async function testUserKey(params: {
     method: 'POST',
     body: params,
     schema: testKeyResponseSchema,
+  });
+}
+
+/** The provider's live model list, read with the key the user would chat with. */
+export async function fetchProviderModels(
+  provider: KeyProvider
+): Promise<ProviderModelList> {
+  return httpRequest(`/api/keys/${provider}/models`, {
+    schema: providerModelListSchema,
   });
 }
