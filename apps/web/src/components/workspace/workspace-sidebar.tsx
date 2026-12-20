@@ -145,17 +145,6 @@ export function WorkspaceSidebar({
             <span className="font-mono text-xs text-faint">{documentCount}</span>
           )}
         </Link>
-        {onOpenSettings && (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={onOpenSettings}
-            className="h-11 w-full justify-start gap-2.5 rounded-[9px] px-2.5 text-sm font-normal lg:hidden"
-          >
-            <Settings className="size-4" />
-            Settings
-          </Button>
-        )}
       </div>
 
       <ScrollArea className="min-h-0 flex-1 px-2.5">
@@ -214,16 +203,43 @@ export function WorkspaceSidebar({
 
       <div className="space-y-1.5 p-2.5">
         {allowance && <AllowanceBar quota={allowance} onOpenKeys={onOpenKeys} />}
-        <ProfileMenu
-          email={user.email}
-          name={user.name}
-          onOpenKeys={onOpenKeys}
-          onOpenUsage={onOpenUsage}
-          onOpenAppearance={onOpenAppearance}
-          onOpenGuide={onOpenGuide}
-          onOpenShortcuts={onOpenShortcuts}
-          onLogout={onLogout}
-        />
+        {onOpenSettings ? (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label={`Settings for ${user.email}`}
+            className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-sunk focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <span
+              aria-hidden="true"
+              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground font-mono text-xs font-semibold text-background"
+            >
+              {(user.name || user.email).trim().charAt(0).toUpperCase() || '?'}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm leading-tight font-medium">
+                {user.name.trim().length > 0 ? user.name : user.email}
+              </span>
+              {user.name.trim().length > 0 && (
+                <span className="block truncate text-[12.5px] leading-tight text-faint">
+                  {user.email}
+                </span>
+              )}
+            </span>
+            <Settings aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+        ) : (
+          <ProfileMenu
+            email={user.email}
+            name={user.name}
+            onOpenKeys={onOpenKeys}
+            onOpenUsage={onOpenUsage}
+            onOpenAppearance={onOpenAppearance}
+            onOpenGuide={onOpenGuide}
+            onOpenShortcuts={onOpenShortcuts}
+            onLogout={onLogout}
+          />
+        )}
       </div>
     </aside>
   );

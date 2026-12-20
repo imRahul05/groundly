@@ -185,7 +185,7 @@ export function KeyVaultPanel({
               <b className="block font-medium">{meta.label}</b>
               <small className="text-[13px] text-faint">{meta.role}</small>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-2 max-sm:col-span-2 max-sm:justify-start">
+            <div className="flex flex-wrap items-center justify-end gap-2 max-sm:col-span-2 max-sm:justify-between">
               <span
                 className={cn(
                   'inline-flex h-6 items-center gap-1.5 rounded-full px-[9px] text-[12.5px] font-medium whitespace-nowrap',
@@ -197,29 +197,31 @@ export function KeyVaultPanel({
                 )}
                 {label}
               </span>
-              {hasOwnKey && (
+              <div className="flex shrink-0 items-center gap-1.5">
+                {hasOwnKey && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={isBusy || isSaving}
+                    aria-label={`Remove ${meta.label} key`}
+                    onClick={() => void handleRemove(meta.id)}
+                    className="h-11 rounded-lg px-[11px] text-[13px] font-medium text-destructive hover:text-destructive sm:h-8"
+                  >
+                    Remove
+                  </Button>
+                )}
                 <Button
                   type="button"
-                  variant="ghost"
-                  disabled={isBusy || isSaving}
-                  aria-label={`Remove ${meta.label} key`}
-                  onClick={() => void handleRemove(meta.id)}
-                  className="h-11 rounded-lg px-[11px] text-[13px] font-medium text-destructive hover:text-destructive sm:h-8"
+                  variant="outline"
+                  aria-expanded={isOpen}
+                  disabled={isSaving}
+                  aria-label={`${hasOwnKey ? 'Replace' : 'Add key for'} ${meta.label}`}
+                  onClick={() => toggleForm(meta.id)}
+                  className="h-11 rounded-lg border-line2 bg-card px-[11px] text-[13px] font-medium sm:h-8"
                 >
-                  Remove
+                  {hasOwnKey ? 'Replace' : 'Add key'}
                 </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                aria-expanded={isOpen}
-                disabled={isSaving}
-                aria-label={`${hasOwnKey ? 'Replace' : 'Add key for'} ${meta.label}`}
-                onClick={() => toggleForm(meta.id)}
-                className="h-11 rounded-lg border-line2 bg-card px-[11px] text-[13px] font-medium sm:h-8"
-              >
-                {hasOwnKey ? 'Replace' : 'Add key'}
-              </Button>
+              </div>
             </div>
 
             {isOpen && (
