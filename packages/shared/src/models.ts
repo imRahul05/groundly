@@ -5,8 +5,12 @@ import {
   humanizeProviderModel,
   parseProviderModelId,
   toProviderModelId,
+  type ModelAvailabilityStatus,
+  type ModelModality,
+  type ModelPricingCategory,
   type ProviderCategory,
   type ProviderModelId,
+  type SpecialisedModelCategory,
 } from './providers.js';
 
 /**
@@ -139,6 +143,17 @@ export interface ModelOption {
   temperatureSupport: TemperatureSupport;
   contextWindow: number;
   description: string;
+  availabilityStatus?: ModelAvailabilityStatus;
+  pricingCategory?: ModelPricingCategory;
+  requiresByok?: boolean;
+  inputModalities?: readonly ModelModality[];
+  outputModalities?: readonly ModelModality[];
+  isReasoningCapable?: boolean;
+  supportsToolCalling?: boolean;
+  supportsStructuredOutput?: boolean;
+  supportsStreaming?: boolean;
+  specialisedCategory?: SpecialisedModelCategory;
+  lastVerifiedAt?: string;
 }
 
 export interface ProviderGroup {
@@ -154,11 +169,19 @@ export const DEFAULT_CHAT_MODEL_ID: ModelId = MODEL_IDS.GOOGLE_HYDROGEN;
 
 export const NEMOTRON_SUPER_MODEL_ID: ModelId = toProviderModelId(
   'nvidia',
-  'nvidia/nemotron-3-super-120b-a12b'
+  'nvidia/nemotron-3.5-super-vl-120b-a12b'
 );
-export const NEMOTRON_NANO_MODEL_ID: ModelId = toProviderModelId(
+export const NEMOTRON_BOLT_MODEL_ID: ModelId = toProviderModelId(
   'nvidia',
-  'nvidia/nemotron-3-nano-30b-a3b'
+  'nvidia/nemotron-3.5-bolt-e4b'
+);
+export const NEMOTRON_LIGHTNING_MODEL_ID: ModelId = toProviderModelId(
+  'nvidia',
+  'nvidia/nemotron-3.5-lightning-30b-a3b'
+);
+export const NEMOTRON_ULTRA_MODEL_ID: ModelId = toProviderModelId(
+  'nvidia',
+  'nvidia/nemotron-3-ultra-550b-a55b'
 );
 export const OPENROUTER_FREE_NEMOTRON_MODEL_ID: ModelId = toProviderModelId(
   'openrouter',
@@ -175,7 +198,8 @@ export const FREE_TIER_MODEL_IDS: readonly ModelId[] = [
   MODEL_IDS.GOOGLE_HYDROGEN,
   MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
   NEMOTRON_SUPER_MODEL_ID,
-  NEMOTRON_NANO_MODEL_ID,
+  NEMOTRON_BOLT_MODEL_ID,
+  NEMOTRON_LIGHTNING_MODEL_ID,
   OPENROUTER_FREE_NEMOTRON_MODEL_ID,
 ];
 
@@ -439,6 +463,39 @@ export function getProviderModelOption(
     contextWindow:
       featured?.contextWindow ?? contextWindow ?? preset.defaultContextWindow,
     description: featured?.description ?? `${parsed.model} on ${preset.label}`,
+    ...(featured?.availabilityStatus
+      ? { availabilityStatus: featured.availabilityStatus }
+      : {}),
+    ...(featured?.pricingCategory
+      ? { pricingCategory: featured.pricingCategory }
+      : {}),
+    ...(featured?.requiresByok !== undefined
+      ? { requiresByok: featured.requiresByok }
+      : {}),
+    ...(featured?.inputModalities
+      ? { inputModalities: featured.inputModalities }
+      : {}),
+    ...(featured?.outputModalities
+      ? { outputModalities: featured.outputModalities }
+      : {}),
+    ...(featured?.isReasoningCapable !== undefined
+      ? { isReasoningCapable: featured.isReasoningCapable }
+      : {}),
+    ...(featured?.supportsToolCalling !== undefined
+      ? { supportsToolCalling: featured.supportsToolCalling }
+      : {}),
+    ...(featured?.supportsStructuredOutput !== undefined
+      ? { supportsStructuredOutput: featured.supportsStructuredOutput }
+      : {}),
+    ...(featured?.supportsStreaming !== undefined
+      ? { supportsStreaming: featured.supportsStreaming }
+      : {}),
+    ...(featured?.specialisedCategory
+      ? { specialisedCategory: featured.specialisedCategory }
+      : {}),
+    ...(featured?.lastVerifiedAt
+      ? { lastVerifiedAt: featured.lastVerifiedAt }
+      : {}),
   };
 }
 

@@ -14,6 +14,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  EXTRA_LLM_PROVIDERS,
+  MODEL_MODALITIES,
+  MODEL_PRICING_CATEGORIES,
   MODEL_TIERS,
   PROVIDER_CATEGORIES,
   PROVIDER_GROUPS,
@@ -374,22 +377,44 @@ function ModelRow({
       }`}
     >
       <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           <span className="truncate text-xs font-medium">{model.label}</span>
           <span
             className={`rounded px-1 py-px font-jb text-[9px] uppercase ${getTierBadgeClasses(model.tier)}`}
           >
             {model.tier}
           </span>
-          {(isFree ||
-            (isExtraProvider(model.provider) && isFreeTierModel(model.id))) && (
+          {model.pricingCategory ===
+          MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT ? (
             <span className="rounded bg-emerald-500/12 px-1 py-px font-jb text-[9px] uppercase text-emerald-700 dark:text-emerald-400">
-              Free
+              Free Endpoint
+            </span>
+          ) : model.pricingCategory ===
+            MODEL_PRICING_CATEGORIES.NVIDIA_PAID_ENDPOINT ? (
+            <span className="rounded bg-amber-500/12 px-1 py-px font-jb text-[9px] uppercase text-amber-700 dark:text-amber-400">
+              Paid
+            </span>
+          ) : (
+            (isFree ||
+              (isExtraProvider(model.provider) && isFreeTierModel(model.id))) && (
+              <span className="rounded bg-emerald-500/12 px-1 py-px font-jb text-[9px] uppercase text-emerald-700 dark:text-emerald-400">
+                Free
+              </span>
+            )
+          )}
+          {model.inputModalities?.includes(MODEL_MODALITIES.IMAGE) && (
+            <span className="rounded bg-muted px-1 py-px font-jb text-[9px] uppercase text-muted-foreground">
+              Vision
+            </span>
+          )}
+          {model.isReasoningCapable && (
+            <span className="rounded bg-muted px-1 py-px font-jb text-[9px] uppercase text-muted-foreground">
+              Reasoning
             </span>
           )}
         </div>
         <p className="truncate text-[11px] text-muted-foreground">
-          {isLocked ? 'Needs your own API key' : model.description}
+          {isLocked ? 'Needs your own API key (BYOK)' : model.description}
         </p>
       </div>
 
@@ -516,6 +541,11 @@ function ProviderModelBrowser({
             </p>
           )}
         </>
+      )}
+      {provider === EXTRA_LLM_PROVIDERS.NVIDIA && (
+        <p className="px-2 pt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+          BYOK · NVIDIA Free Endpoints follow NVIDIA Trial Terms &amp; rate limits. Document excerpts are sent to NVIDIA when selected.
+        </p>
       )}
       <form
         className="flex items-center gap-1.5 px-1 pt-0.5 pb-0.5"
