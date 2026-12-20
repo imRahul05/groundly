@@ -51,6 +51,48 @@ export type KeyCheck =
    */
   | { kind: 'chat'; model: string };
 
+export const MODEL_PRICING_CATEGORIES = {
+  NVIDIA_FREE_ENDPOINT: 'nvidia-free-endpoint',
+  NVIDIA_PAID_ENDPOINT: 'nvidia-paid-endpoint',
+  SELF_HOSTED: 'self-hosted',
+  STANDARD: 'standard',
+} as const;
+
+export type ModelPricingCategory =
+  (typeof MODEL_PRICING_CATEGORIES)[keyof typeof MODEL_PRICING_CATEGORIES];
+
+export const MODEL_AVAILABILITY_STATUSES = {
+  AVAILABLE: 'available',
+  LIMITED: 'limited',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
+export type ModelAvailabilityStatus =
+  (typeof MODEL_AVAILABILITY_STATUSES)[keyof typeof MODEL_AVAILABILITY_STATUSES];
+
+export const MODEL_MODALITIES = {
+  TEXT: 'text',
+  IMAGE: 'image',
+  VIDEO: 'video',
+  AUDIO: 'audio',
+} as const;
+
+export type ModelModality =
+  (typeof MODEL_MODALITIES)[keyof typeof MODEL_MODALITIES];
+
+export const SPECIALISED_MODEL_CATEGORIES = {
+  CHAT: 'chat',
+  DECISION: 'decision',
+  EMBEDDING: 'embedding',
+  RERANKING: 'reranking',
+  SAFETY: 'safety',
+  TRANSLATION: 'translation',
+  VISION_DOMAIN: 'vision-domain',
+} as const;
+
+export type SpecialisedModelCategory =
+  (typeof SPECIALISED_MODEL_CATEGORIES)[keyof typeof SPECIALISED_MODEL_CATEGORIES];
+
 export interface FeaturedModel {
   /** The provider's own model id, as sent in the API call. */
   model: string;
@@ -58,6 +100,106 @@ export interface FeaturedModel {
   description: string;
   contextWindow?: number;
   tier?: 'fast' | 'balanced' | 'flagship';
+  availabilityStatus?: ModelAvailabilityStatus;
+  pricingCategory?: ModelPricingCategory;
+  requiresByok?: boolean;
+  inputModalities?: readonly ModelModality[];
+  outputModalities?: readonly ModelModality[];
+  isReasoningCapable?: boolean;
+  supportsToolCalling?: boolean;
+  supportsStructuredOutput?: boolean;
+  supportsStreaming?: boolean;
+  specialisedCategory?: SpecialisedModelCategory;
+  /** ISO date (YYYY-MM-DD) when this endpoint was last verified live. */
+  lastVerifiedAt?: string;
+}
+
+export interface SpecialisedModelEntry {
+  model: string;
+  label: string;
+  category: SpecialisedModelCategory;
+  pricingCategory: ModelPricingCategory;
+  note: string;
+  lastVerifiedAt: string;
+}
+
+/**
+ * Verified NVIDIA-owned specialised endpoints on integrate.api.nvidia.com/v1/models
+ * that are intentionally kept out of the normal conversational chat selector.
+ */
+export const NVIDIA_SPECIALISED_MODELS: readonly SpecialisedModelEntry[] = [
+  {
+    model: 'nvidia/nemotron-3.5-decision-8b',
+    label: 'Nemotron 3.5 Decision 8B',
+    category: SPECIALISED_MODEL_CATEGORIES.DECISION,
+    pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+    note: 'Structured classification, routing, and scoring — not a general chat model.',
+    lastVerifiedAt: '2026-12-20',
+  },
+  {
+    model: 'nvidia/nemotron-3.5-embed-1b',
+    label: 'Nemotron 3.5 Embed 1B',
+    category: SPECIALISED_MODEL_CATEGORIES.EMBEDDING,
+    pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+    note: 'Text embedding model (Groundly uses a fixed 1536-dim pgvector index).',
+    lastVerifiedAt: '2026-12-20',
+  },
+  {
+    model: 'nvidia/nemotron-3.5-embed-8b',
+    label: 'Nemotron 3.5 Embed 8B',
+    category: SPECIALISED_MODEL_CATEGORIES.EMBEDDING,
+    pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+    note: 'Text embedding model (Groundly uses a fixed 1536-dim pgvector index).',
+    lastVerifiedAt: '2026-12-20',
+  },
+  {
+    model: 'nvidia/llama-3.1-nemotron-safety-guard-8b-v3',
+    label: 'Nemotron Safety Guard 8B v3',
+    category: SPECIALISED_MODEL_CATEGORIES.SAFETY,
+    pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+    note: 'Content safety and moderation classifier.',
+    lastVerifiedAt: '2026-12-20',
+  },
+  {
+    model: 'nvidia/llama-3.1-nemoguard-8b-topic-control',
+    label: 'NemoGuard Topic Control 8B',
+    category: SPECIALISED_MODEL_CATEGORIES.SAFETY,
+    pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+    note: 'Topic boundary guardrail model.',
+    lastVerifiedAt: '2026-12-20',
+  },
+  {
+    model: 'nvidia/riva-translate-4b-instruct-v2',
+    label: 'Riva Translate 4B v2',
+    category: SPECIALISED_MODEL_CATEGORIES.TRANSLATION,
+    pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+    note: 'Dedicated translation endpoint.',
+    lastVerifiedAt: '2026-12-20',
+  },
+] as const;
+
+const NVIDIA_NON_CHAT_PATTERNS: readonly RegExp[] = [
+  /embed/i,
+  /nvclip/i,
+  /rerank/i,
+  /safety-guard/i,
+  /nemoguard/i,
+  /riva-translate/i,
+  /video-detector/i,
+  /ising-calibration/i,
+  /gliner\d*-pii/i,
+  /nemotron-3\.5-decision/i,
+  /pplx-decider/i,
+  /cosmos-reason/i,
+];
+
+/**
+ * True for NVIDIA-hosted endpoints that are embeddings, safety classifiers,
+ * decision routers, translation, or vision-only models rather than general
+ * document chat models.
+ */
+export function isNvidiaNonChatModel(modelId: string): boolean {
+  return NVIDIA_NON_CHAT_PATTERNS.some((pattern) => pattern.test(modelId));
 }
 
 export interface ProviderPreset {
@@ -109,45 +251,100 @@ export const PROVIDER_PRESETS: Record<ExtraLlmProvider, ProviderPreset> = {
   [EXTRA_LLM_PROVIDERS.NVIDIA]: {
     id: EXTRA_LLM_PROVIDERS.NVIDIA,
     label: 'NVIDIA',
-    tagline: 'Nemotron and open models',
-    role: 'Nemotron and other open models on build.nvidia.com',
+    tagline: 'Nemotron & NVIDIA Build endpoints',
+    role: 'Nemotron Free Endpoints & open models on build.nvidia.com (BYOK)',
     category: PROVIDER_CATEGORIES.DIRECT,
     adapter: PROVIDER_ADAPTERS.OPENAI_COMPATIBLE,
     baseURL: 'https://integrate.api.nvidia.com/v1',
     keyUrl: 'https://build.nvidia.com',
     // NVIDIA's model list is public, so only a real call proves the key.
-    keyCheck: { kind: 'chat', model: 'nvidia/nemotron-3-nano-30b-a3b' },
+    keyCheck: { kind: 'chat', model: 'nvidia/nemotron-3.5-bolt-e4b' },
     monogram: 'NV',
     defaultContextWindow: 128 * K,
     maxOutputTokens: 16 * K,
     reasoningControl: false,
     structuredOutputs: true,
-    helperModel: 'nvidia/nemotron-3-nano-30b-a3b',
+    helperModel: 'nvidia/nemotron-3.5-bolt-e4b',
     featuredModels: [
       {
-        model: 'nvidia/nemotron-3-super-120b-a12b',
-        label: 'Nemotron 3 Super',
-        description: 'Open 120B reasoning model, strong on long documents',
-        contextWindow: 256 * K,
+        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        label: 'Nemotron 3.5 Super VL',
+        description: '120B multimodal reasoning model for complex long documents',
+        contextWindow: 1_000 * K,
         tier: 'balanced',
+        availabilityStatus: MODEL_AVAILABILITY_STATUSES.AVAILABLE,
+        pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+        requiresByok: true,
+        inputModalities: [
+          MODEL_MODALITIES.TEXT,
+          MODEL_MODALITIES.IMAGE,
+          MODEL_MODALITIES.VIDEO,
+        ],
+        outputModalities: [MODEL_MODALITIES.TEXT],
+        isReasoningCapable: true,
+        supportsToolCalling: true,
+        supportsStructuredOutput: true,
+        supportsStreaming: true,
+        specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
+        lastVerifiedAt: '2026-12-20',
       },
       {
-        model: 'nvidia/nemotron-3-nano-30b-a3b',
-        label: 'Nemotron 3 Nano',
-        description: 'Small, fast open model for quick answers',
-        contextWindow: 256 * K,
+        model: 'nvidia/nemotron-3.5-bolt-e4b',
+        label: 'Nemotron 3.5 Bolt',
+        description: 'Compact reasoning model for everyday document questions',
+        contextWindow: 64 * K,
         tier: 'fast',
+        availabilityStatus: MODEL_AVAILABILITY_STATUSES.AVAILABLE,
+        pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+        requiresByok: true,
+        inputModalities: [MODEL_MODALITIES.TEXT],
+        outputModalities: [MODEL_MODALITIES.TEXT],
+        isReasoningCapable: true,
+        supportsToolCalling: true,
+        supportsStructuredOutput: true,
+        supportsStreaming: true,
+        specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
+        lastVerifiedAt: '2026-12-20',
+      },
+      {
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        label: 'Nemotron 3.5 Lightning',
+        description: 'Efficient 30B MoE model for fast document reasoning',
+        contextWindow: 1_000 * K,
+        tier: 'fast',
+        availabilityStatus: MODEL_AVAILABILITY_STATUSES.AVAILABLE,
+        pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+        requiresByok: true,
+        inputModalities: [MODEL_MODALITIES.TEXT],
+        outputModalities: [MODEL_MODALITIES.TEXT],
+        isReasoningCapable: true,
+        supportsToolCalling: true,
+        supportsStructuredOutput: true,
+        supportsStreaming: true,
+        specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
+        lastVerifiedAt: '2026-12-20',
       },
       {
         model: 'nvidia/nemotron-3-ultra-550b-a55b',
         label: 'Nemotron 3 Ultra',
-        description: 'Largest Nemotron for the hardest questions',
-        contextWindow: 256 * K,
+        description: '550B flagship reasoning model for the hardest document questions',
+        contextWindow: 1_000 * K,
         tier: 'flagship',
+        availabilityStatus: MODEL_AVAILABILITY_STATUSES.AVAILABLE,
+        pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+        requiresByok: true,
+        inputModalities: [MODEL_MODALITIES.TEXT],
+        outputModalities: [MODEL_MODALITIES.TEXT],
+        isReasoningCapable: true,
+        supportsToolCalling: true,
+        supportsStructuredOutput: true,
+        supportsStreaming: true,
+        specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
+        lastVerifiedAt: '2026-12-20',
       },
     ],
     freeNote:
-      'build.nvidia.com gives free keys for testing and development, with a per-minute rate limit.',
+      'NVIDIA Free Endpoints on build.nvidia.com require your own API key (BYOK), are for developer evaluation under NVIDIA Trial Terms (subject to NVIDIA rate & account limits), and receive document passages when selected.',
   },
   [EXTRA_LLM_PROVIDERS.DEEPSEEK]: {
     id: EXTRA_LLM_PROVIDERS.DEEPSEEK,

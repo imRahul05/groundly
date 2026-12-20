@@ -45,9 +45,10 @@ describe('provider model ids', () => {
   });
 
   it('builds an option for featured and unlisted models', () => {
-    const featured = getModelById('nvidia:nvidia/nemotron-3-super-120b-a12b');
-    expect(featured.label).toBe('Nemotron 3 Super');
+    const featured = getModelById('nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b');
+    expect(featured.label).toBe('Nemotron 3.5 Super VL');
     expect(featured.provider).toBe(LLM_PROVIDERS.NVIDIA);
+    expect(featured.contextWindow).toBe(1_000_000);
 
     const unlisted = getModelById('together:meta-llama/Llama-4-Maverick');
     expect(unlisted.id).toBe('together:meta-llama/Llama-4-Maverick');
@@ -60,7 +61,7 @@ describe('provider model ids', () => {
   });
 
   it('treats only the listed Nemotron models and OpenRouter ":free" models as free', () => {
-    expect(isFreeTierModel('nvidia:nvidia/nemotron-3-super-120b-a12b')).toBe(true);
+    expect(isFreeTierModel('nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b')).toBe(true);
     expect(isFreeTierModel('nvidia:nvidia/nemotron-3-ultra-550b-a55b')).toBe(false);
     expect(isFreeTierModel('openrouter:qwen/qwen3-coder:free')).toBe(true);
     expect(isFreeTierModel('openrouter:qwen/qwen3-coder')).toBe(false);
@@ -87,7 +88,7 @@ describe('resolving extra provider models', () => {
     ).rejects.toThrow(/needs your own API key/);
     const free = await resolveLanguageModel(
       'user',
-      'nvidia:nvidia/nemotron-3-super-120b-a12b',
+      'nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b',
       REASONING_EFFORTS.LOW
     );
     expect(free.keySource).toBe('demo');
@@ -104,7 +105,7 @@ describe('resolving extra provider models', () => {
 
   it('uses the preset helper model, or none', () => {
     expect(getFastRouterModelId(LLM_PROVIDERS.NVIDIA)).toBe(
-      toProviderModelId(LLM_PROVIDERS.NVIDIA, 'nvidia/nemotron-3-nano-30b-a3b')
+      toProviderModelId(LLM_PROVIDERS.NVIDIA, 'nvidia/nemotron-3.5-bolt-e4b')
     );
     expect(getFastRouterModelId(LLM_PROVIDERS.OPENROUTER)).toBeNull();
     expect(getHelperReasoning(LLM_PROVIDERS.NVIDIA)).toBe('provider-default');

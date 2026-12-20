@@ -36,8 +36,9 @@ describe('free tier models', () => {
       [
         MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
         MODEL_IDS.GOOGLE_HYDROGEN,
-        'nvidia:nvidia/nemotron-3-super-120b-a12b',
-        'nvidia:nvidia/nemotron-3-nano-30b-a3b',
+        'nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b',
+        'nvidia:nvidia/nemotron-3.5-bolt-e4b',
+        'nvidia:nvidia/nemotron-3.5-lightning-30b-a3b',
         'openrouter:nvidia/nemotron-3-super-120b-a12b:free',
       ].sort()
     );

@@ -17,6 +17,17 @@ export class UserFacingError extends Error {
 const GENERIC_GENERATION_ERROR =
   'Something went wrong while generating the answer. Please try again.';
 
+const CONTEXT_OVERFLOW_PATTERN =
+  /context[_ -]?length|maximum context|too many tokens|token limit|prompt is too long|exceeds.*context/i;
+
+const SECRET_PATTERN =
+  /\b(?:Bearer\s+[^\s"']+|nvapi-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{16,})\b/gi;
+
+/** Scrubs Bearer tokens and known provider API key formats before logging. */
+export function redactSecrets(input: string): string {
+  return input.replace(SECRET_PATTERN, '[REDACTED]');
+}
+
 /**
  * Turns any error into a message that is safe to stream back to the browser.
  * Messages we wrote for users pass through; provider failures are mapped to
@@ -37,15 +48,38 @@ export function toClientErrorMessage(
 
   if (APICallError.isInstance(error)) {
     const status = error.statusCode;
-    if (status === 401 || status === 403) {
-      return 'The model provider rejected the API key. Check it in API Keys and try again.';
+    const rawDetail = `${error.message ?? ''} ${error.responseBody ?? ''}`;
+    if (status === 401) {
+      return 'The model provider rejected the API key. Check or update it in API Keys and try again.';
+    }
+    if (status === 403) {
+      return 'Your account or API key does not have access to this model endpoint. Check your provider permissions or pick another model.';
+    }
+    if (status === 404) {
+      return 'This model is currently unavailable or not found on the provider. Please select another model.';
     }
     if (status === 429) {
-      return 'The model provider is rate limiting requests right now. Please try again in a moment.';
+      return 'The model provider is rate limiting requests or its usage allowance was reached. Please wait a moment and try again.';
+    }
+    if (
+      (status === 400 || status === 413 || status === 422) &&
+      CONTEXT_OVERFLOW_PATTERN.test(rawDetail)
+    ) {
+      return 'This question and retrieved document context exceeded the model’s context window. Try scoping to fewer documents or starting a new chat.';
+    }
+    if (status === 400 || status === 422) {
+      return 'The model provider rejected the request parameters for this model. Try another model or adjust your prompt.';
     }
     if (status !== undefined && status >= 500) {
       return 'The model provider is having trouble right now. Please try again in a moment.';
     }
+  }
+
+  if (
+    error instanceof Error &&
+    (error.name === 'TimeoutError' || error.name === 'AbortError')
+  ) {
+    return 'The model provider timed out before completing the response. Please try again.';
   }
 
   return fallback;
@@ -53,7 +87,7 @@ export function toClientErrorMessage(
 
 /**
  * Sends a failed request's response. Anything we did not write for users is
- * logged and replaced with `fallback`.
+ * logged (with secrets redacted) and replaced with `fallback`.
  */
 export function sendRouteError(
   res: Response,
@@ -62,7 +96,11 @@ export function sendRouteError(
 ): void {
   const isExpected = error instanceof UserFacingError;
   if (!isExpected) {
-    console.error(`[api] ${fallback}:`, error);
+    const summary =
+      error instanceof Error
+        ? `${error.name}: ${redactSecrets(error.message)}`
+        : redactSecrets(String(error));
+    console.error(`[api] ${fallback}: ${summary}`);
   }
   res
     .status(isExpected ? error.status : 500)

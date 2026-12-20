@@ -9,6 +9,7 @@ import {
   MAX_PROVIDER_MODEL_CHARS,
   PROVIDER_ADAPTERS,
   PROVIDER_PRESETS,
+  isNvidiaNonChatModel,
   toProviderModelId,
   type ExtraLlmProvider,
   type ProviderModelList,
@@ -145,7 +146,15 @@ export async function listProviderModels(
     const models = parsed.data.data
       .filter((item) => {
         const outputs = item.architecture?.output_modalities;
-        return !outputs || outputs.includes('text');
+        if (outputs && !outputs.includes('text')) {
+          return false;
+        }
+        // Keep embeddings, safety classifiers, decision routers, and translation
+        // endpoints out of the conversational document-chat selector.
+        if (provider === EXTRA_LLM_PROVIDERS.NVIDIA && isNvidiaNonChatModel(item.id)) {
+          return false;
+        }
+        return true;
       })
       .slice(0, MAX_LISTED_MODELS)
       .map((item) => ({
@@ -177,27 +186,51 @@ export async function testExtraProviderKey(
     return { isValid: false, message: `${preset.label} is not set up on this server.` };
   }
   const check = preset.keyCheck;
-  const res =
-    check.kind === 'get'
-      ? await fetch(`${baseURL}${check.path}`, {
-          headers: { Authorization: `Bearer ${apiKey}`, ...attributionHeaders(provider) },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        })
-      : await fetch(`${baseURL}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: check.model,
-            messages: [{ role: 'user', content: 'Hi' }],
-            max_tokens: 1,
-          }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 3),
-        });
-  if (res.status === 401 || res.status === 403) {
-    return { isValid: false, message: `${preset.label} did not accept this key.` };
+  let res: Response;
+  try {
+    res =
+      check.kind === 'get'
+        ? await fetch(`${baseURL}${check.path}`, {
+            headers: { Authorization: `Bearer ${apiKey}`, ...attributionHeaders(provider) },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          })
+        : await fetch(`${baseURL}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: check.model,
+              messages: [{ role: 'user', content: 'Hi' }],
+              max_tokens: 1,
+            }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 3),
+          });
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    return {
+      isValid: false,
+      message: isTimeout
+        ? `${preset.label} took too long to respond. Please try again.`
+        : `Could not reach ${preset.label} to verify this key.`,
+    };
+  }
+  if (res.status === 401) {
+    return { isValid: false, message: `${preset.label} rejected this API key (401).` };
+  }
+  if (res.status === 403) {
+    return {
+      isValid: false,
+      message: `${preset.label} denied access for this key or account (403).`,
+    };
+  }
+  if (res.status === 404) {
+    return {
+      isValid: false,
+      message: `${preset.label} reported the verification model as unavailable (404).`,
+    };
   }
   // A rate limit still proves the key is real.
   if (!res.ok && res.status !== 429) {
