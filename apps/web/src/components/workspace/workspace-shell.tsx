@@ -817,6 +817,7 @@ export function WorkspaceShell({
             <WorkspaceSidebar
               {...sidebarProps}
               onCloseMobile={() => setIsMobileSidebarOpen(false)}
+              onOpenSettings={() => openSettingsFromSidebar(SETTINGS_SECTIONS.HOME)}
             />
           </SheetContent>
         </Sheet>
@@ -1031,6 +1032,10 @@ export function WorkspaceShell({
       <SettingsDialog
         section={settingsSection}
         onSectionChange={setSettingsSection}
+        user={user}
+        allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+        onOpenGuide={() => setIsManualWelcomeOpen(true)}
+        onLogout={() => void onLogout()}
         panels={{
           [SETTINGS_SECTIONS.KEYS]: (
             <KeyVaultPanel

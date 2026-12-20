@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Book, Loader2, PanelLeft, Plus, Search, Trash2, X } from 'lucide-react';
+import { Book, Loader2, PanelLeft, Plus, Search, Settings, Trash2, X } from 'lucide-react';
 import type { ConversationSummary, DemoTokenQuota } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -32,6 +32,8 @@ interface WorkspaceSidebarProps {
   onCollapse?: () => void;
   /** Closes the mobile drawer sheet; rendered inline beside Search so they never overlap. */
   onCloseMobile?: () => void;
+  /** Opens the full-screen Settings hub on mobile. */
+  onOpenSettings?: () => void;
   /** Opens the command palette, which finds every chat. */
   onOpenSearch: () => void;
   /** Documents in the Library; null until they have loaded. */
@@ -58,6 +60,7 @@ export function WorkspaceSidebar({
   onLogout,
   onCollapse,
   onCloseMobile,
+  onOpenSettings,
   onOpenSearch,
   documentCount,
 }: WorkspaceSidebarProps) {
@@ -142,6 +145,17 @@ export function WorkspaceSidebar({
             <span className="font-mono text-xs text-faint">{documentCount}</span>
           )}
         </Link>
+        {onOpenSettings && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onOpenSettings}
+            className="h-11 w-full justify-start gap-2.5 rounded-[9px] px-2.5 text-sm font-normal lg:hidden"
+          >
+            <Settings className="size-4" />
+            Settings
+          </Button>
+        )}
       </div>
 
       <ScrollArea className="min-h-0 flex-1 px-2.5">
