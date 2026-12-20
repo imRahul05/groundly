@@ -8,10 +8,13 @@ import {
   Plug,
   SlidersHorizontal,
   UserRound,
+  X,
   type LucideIcon,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -102,11 +105,46 @@ export function SettingsDialog({
         if (!open) onSectionChange(null);
       }}
     >
-      <DialogContent className="grid h-[min(600px,calc(100%-24px))] w-[min(860px,calc(100vw-24px))] max-w-none grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-[18px] p-0 sm:max-w-none sm:grid-cols-[200px_minmax(0,1fr)] sm:grid-rows-1">
+      <DialogContent
+        showCloseButton={false}
+        className="grid h-[min(640px,calc(100dvh-24px))] w-[min(860px,calc(100vw-24px))] max-w-none grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-[18px] p-0 sm:h-[min(600px,calc(100dvh-24px))] sm:max-w-none sm:grid-cols-[200px_minmax(0,1fr)] sm:grid-rows-1"
+      >
+        {/* Mobile header bar keeps the close button separate from the tab strip */}
+        <div className="flex items-center justify-between border-b border-line bg-rail px-4 py-2.5 sm:hidden">
+          <h2 className="text-[15px] font-semibold text-foreground">Settings</h2>
+          <DialogClose
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close settings"
+                className="size-9 text-muted-foreground hover:text-foreground"
+              />
+            }
+          >
+            <X className="size-4" />
+          </DialogClose>
+        </div>
+
+        {/* Desktop close button */}
+        <DialogClose
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close settings"
+              className="absolute top-3 right-3 hidden sm:inline-flex"
+            />
+          }
+        >
+          <X className="size-4" />
+        </DialogClose>
+
         <nav
           aria-label="Settings"
-          // On phones the tabs scroll sideways and stop short of the close button.
-          className="mr-12 flex gap-0.5 overflow-x-auto border-b border-line bg-rail p-2.5 sm:mr-0 sm:flex-col sm:overflow-x-visible sm:border-r sm:border-b-0 sm:px-2.5 sm:py-4"
+          className="flex gap-1 overflow-x-auto border-b border-line bg-rail px-3 py-2 sm:flex-col sm:gap-0.5 sm:overflow-x-visible sm:border-r sm:border-b-0 sm:px-2.5 sm:py-4"
         >
           <h2 className="mx-2.5 mt-0.5 mb-3 hidden text-[15px] font-semibold sm:block">
             Settings
@@ -120,7 +158,7 @@ export function SettingsDialog({
                 onClick={() => onSectionChange(id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex h-11 shrink-0 items-center gap-2.5 rounded-[10px] border border-transparent px-2.5 text-left text-sm whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 sm:h-10',
+                  'flex h-9 shrink-0 items-center gap-2 rounded-[10px] border border-transparent px-2.5 text-left text-[13px] whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 sm:h-10 sm:gap-2.5 sm:text-sm',
                   isActive
                     ? 'border-line bg-card font-medium text-foreground'
                     : 'text-muted-foreground hover:bg-sunk hover:text-foreground',
@@ -133,11 +171,11 @@ export function SettingsDialog({
           })}
         </nav>
 
-        <section className="min-h-0 min-w-0 overflow-y-auto px-4 py-[22px] sm:px-6">
-          <DialogTitle className="mb-1 font-sans text-xl font-semibold tracking-[-0.01em]">
+        <section className="min-h-0 min-w-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-[22px]">
+          <DialogTitle className="mb-1 font-sans text-lg font-semibold tracking-[-0.01em] sm:text-xl">
             {active.label}
           </DialogTitle>
-          <DialogDescription className={cn('mb-[18px] text-sm text-muted-foreground', !active.description && 'sr-only')}>
+          <DialogDescription className={cn('mb-4 text-sm text-muted-foreground sm:mb-[18px]', !active.description && 'sr-only')}>
             {active.description || active.label}
           </DialogDescription>
           {panels[active.id]}

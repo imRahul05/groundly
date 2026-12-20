@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Book, Loader2, PanelLeft, Plus, Search, Trash2 } from 'lucide-react';
+import { Book, Loader2, PanelLeft, Plus, Search, Trash2, X } from 'lucide-react';
 import type { ConversationSummary, DemoTokenQuota } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -30,6 +30,8 @@ interface WorkspaceSidebarProps {
   onLogout: () => void;
   /** Folds the sidebar away on wide screens; left out in the phone sheet. */
   onCollapse?: () => void;
+  /** Closes the mobile drawer sheet; rendered inline beside Search so they never overlap. */
+  onCloseMobile?: () => void;
   /** Opens the command palette, which finds every chat. */
   onOpenSearch: () => void;
   /** Documents in the Library; null until they have loaded. */
@@ -55,6 +57,7 @@ export function WorkspaceSidebar({
   onOpenShortcuts,
   onLogout,
   onCollapse,
+  onCloseMobile,
   onOpenSearch,
   documentCount,
 }: WorkspaceSidebarProps) {
@@ -72,32 +75,46 @@ export function WorkspaceSidebar({
         >
           G
         </div>
-        <span className="flex-1 text-base font-semibold tracking-tight">Groundly</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={onOpenSearch}
-          aria-label="Search chats and documents"
-          title="Search (Ctrl K or ⌘K)"
-          className="size-11 text-muted-foreground hover:text-foreground sm:size-8"
-        >
-          <Search className="size-4" />
-        </Button>
-        {onCollapse && (
+        <span className="flex-1 truncate text-base font-semibold tracking-tight">Groundly</span>
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            onClick={onCollapse}
-            aria-label="Hide sidebar"
-            title="Hide sidebar"
-            aria-controls="workspace-sidebar"
-            className="hidden size-8 text-muted-foreground hover:text-foreground lg:inline-flex"
+            onClick={onOpenSearch}
+            aria-label="Search chats and documents"
+            title="Search (Ctrl K or ⌘K)"
+            className="size-9 text-muted-foreground hover:text-foreground sm:size-8"
           >
-            <PanelLeft className="size-4" />
+            <Search className="size-4" />
           </Button>
-        )}
+          {onCloseMobile && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onCloseMobile}
+              aria-label="Close sidebar"
+              className="size-9 text-muted-foreground hover:text-foreground lg:hidden"
+            >
+              <X className="size-4" />
+            </Button>
+          )}
+          {onCollapse && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onCollapse}
+              aria-label="Hide sidebar"
+              title="Hide sidebar"
+              aria-controls="workspace-sidebar"
+              className="hidden size-8 text-muted-foreground hover:text-foreground lg:inline-flex"
+            >
+              <PanelLeft className="size-4" />
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="space-y-1 px-2.5">
