@@ -82,18 +82,32 @@ export function ComposerNotices({
       {showAlmostOut && free && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-warn/40 bg-warn-soft px-3.5 py-3"
+          className="flex items-center justify-between gap-3 rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 sm:flex-wrap sm:gap-x-4 sm:gap-y-2 sm:px-3.5 sm:py-3"
         >
-          <div className="flex min-w-0 flex-1 items-start gap-2.5">
-            <KeyRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn" />
-            <div className="min-w-0 font-prose text-[13px]">
-              <p className="font-medium text-foreground">Free tokens almost used up</p>
-              <p className="text-muted-foreground">
-                You have {formatQuestionsLeft(free)}. Add your own key to keep going.
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:items-start sm:gap-2.5">
+            <KeyRound
+              aria-hidden="true"
+              className="size-4 shrink-0 text-warn sm:mt-0.5"
+            />
+            <div className="min-w-0 font-prose text-[12.5px] leading-snug sm:text-[13px] sm:leading-normal">
+              <p className="truncate font-medium text-foreground sm:whitespace-normal">
+                Free tokens almost used up
+              </p>
+              <p className="truncate text-muted-foreground sm:whitespace-normal">
+                <span className="sm:hidden">{formatQuestionsLeft(free)}</span>
+                <span className="hidden sm:inline">
+                  You have {formatQuestionsLeft(free)}. Add your own key to keep going.
+                </span>
               </p>
             </div>
           </div>
-          <Button type="button" size="sm" variant="outline" onClick={onAddKey} className="h-11 sm:h-8">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onAddKey}
+            className="h-9 shrink-0 px-3 text-xs sm:h-8 sm:text-sm"
+          >
             Add your key
           </Button>
         </div>

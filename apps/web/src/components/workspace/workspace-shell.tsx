@@ -745,29 +745,37 @@ export function WorkspaceShell({
     convs.conversations.find((c) => c.id === activeConversationId)?.title ??
     'New chat';
 
-  const sidebarContent = (
-    <WorkspaceSidebar
-      conversations={convs.conversations}
-      activeConversationId={activeConversationId}
-      loadingConversationId={loadingConversationId}
-      isLibraryOpen={isLibraryOpen}
-      onSelectConversation={handleSelectConversation}
-      onNewConversation={handleNewConversation}
-      onDeleteConversation={handleDeleteConversation}
-      onNavigate={() => setIsMobileSidebarOpen(false)}
-      allowance={isUsingDemoModelKey ? demoTokenQuota : null}
-      onOpenKeys={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
-      onOpenUsage={() => setSettingsSection(SETTINGS_SECTIONS.USAGE)}
-      onOpenAppearance={() => setSettingsSection(SETTINGS_SECTIONS.APPEARANCE)}
-      user={user}
-      onOpenGuide={() => setIsManualWelcomeOpen(true)}
-      onOpenShortcuts={() => setSettingsSection(SETTINGS_SECTIONS.SHORTCUTS)}
-      onLogout={() => void onLogout()}
-      onCollapse={handleToggleSidebar}
-      onOpenSearch={() => setIsPaletteOpen(true)}
-      documentCount={docs.isLoading ? null : docs.documents.length}
-    />
-  );
+  function openSettingsFromSidebar(section: SettingsSection) {
+    setIsMobileSidebarOpen(false);
+    setSettingsSection(section);
+  }
+
+  const sidebarProps = {
+    conversations: convs.conversations,
+    activeConversationId,
+    loadingConversationId,
+    isLibraryOpen,
+    onSelectConversation: handleSelectConversation,
+    onNewConversation: handleNewConversation,
+    onDeleteConversation: handleDeleteConversation,
+    onNavigate: () => setIsMobileSidebarOpen(false),
+    allowance: isUsingDemoModelKey ? demoTokenQuota : null,
+    onOpenKeys: () => openSettingsFromSidebar(SETTINGS_SECTIONS.KEYS),
+    onOpenUsage: () => openSettingsFromSidebar(SETTINGS_SECTIONS.USAGE),
+    onOpenAppearance: () => openSettingsFromSidebar(SETTINGS_SECTIONS.APPEARANCE),
+    user,
+    onOpenGuide: () => {
+      setIsMobileSidebarOpen(false);
+      setIsManualWelcomeOpen(true);
+    },
+    onOpenShortcuts: () => openSettingsFromSidebar(SETTINGS_SECTIONS.SHORTCUTS),
+    onLogout: () => void onLogout(),
+    onOpenSearch: () => {
+      setIsMobileSidebarOpen(false);
+      setIsPaletteOpen(true);
+    },
+    documentCount: docs.isLoading ? null : docs.documents.length,
+  };
 
   return (
     <div data-workspace className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
@@ -797,16 +805,20 @@ export function WorkspaceShell({
             isSidebarOpen && 'lg:block'
           )}
         >
-          {sidebarContent}
+          <WorkspaceSidebar {...sidebarProps} onCollapse={handleToggleSidebar} />
         </div>
 
         <Sheet
           open={isMobileSidebarOpen}
           onOpenChange={setIsMobileSidebarOpen}
         >
-          <SheetContent side="left" className="w-80 p-0">
+          <SheetContent side="left" showCloseButton={false} className="w-80 p-0">
             <SheetTitle className="sr-only">Chats and account</SheetTitle>
-            {sidebarContent}
+            <WorkspaceSidebar
+              {...sidebarProps}
+              onCloseMobile={() => setIsMobileSidebarOpen(false)}
+              onOpenSettings={() => openSettingsFromSidebar(SETTINGS_SECTIONS.HOME)}
+            />
           </SheetContent>
         </Sheet>
 
@@ -1020,6 +1032,10 @@ export function WorkspaceShell({
       <SettingsDialog
         section={settingsSection}
         onSectionChange={setSettingsSection}
+        user={user}
+        allowance={isUsingDemoModelKey ? demoTokenQuota : null}
+        onOpenGuide={() => setIsManualWelcomeOpen(true)}
+        onLogout={() => void onLogout()}
         panels={{
           [SETTINGS_SECTIONS.KEYS]: (
             <KeyVaultPanel
