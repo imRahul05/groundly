@@ -3,6 +3,8 @@ export const NEW_CHAT_PATH = '/home';
 export const LIBRARY_PATH = '/library';
 /** Sign-in and sign-up page. */
 export const LOGIN_PATH = '/login';
+/** Mobile OAuth handoff back to the native Android app. */
+export const MOBILE_AUTH_CALLBACK_PATH = '/auth/mobile-callback';
 
 const CHAT_PATH_RE =
   /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i;
@@ -51,7 +53,13 @@ export function setChatUrl(
  */
 export function safeReturnPath(value: string | null | undefined): string | null {
   if (!value) return null;
-  if (value === NEW_CHAT_PATH || value === LIBRARY_PATH) return value;
+  if (
+    value === NEW_CHAT_PATH ||
+    value === LIBRARY_PATH ||
+    value === MOBILE_AUTH_CALLBACK_PATH
+  ) {
+    return value;
+  }
   const chatId = parseChatPath(value);
   return chatId ? buildChatPath(chatId) : null;
 }
