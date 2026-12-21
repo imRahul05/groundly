@@ -66,6 +66,8 @@ const envSchema = z.object({
   // public free tier, prefer DEMO_OPENROUTER_API_KEY with OpenRouter's ":free"
   // models.
   DEMO_NVIDIA_API_KEY: z.string().optional().default(''),
+  NVIDIA_API_KEY: z.string().optional().default(''),
+  NVIDIA_KEY: z.string().optional().default(''),
   DEMO_OPENROUTER_API_KEY: z.string().optional().default(''),
   // Optional self-hosted OpenAI-compatible server (Ollama, vLLM, LM Studio,
   // LiteLLM), for example http://localhost:11434/v1. Set by whoever runs the

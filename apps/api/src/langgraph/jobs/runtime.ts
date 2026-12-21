@@ -1,3 +1,4 @@
+import { LLM_PROVIDERS } from '@groundly/shared';
 import { runInBackground } from '../../lib/background.js';
 import { resolveFastRouterModel, resolveLanguageModel } from '../../services/providers.js';
 import { createDocumentAccess } from '../documents.js';
@@ -19,7 +20,12 @@ export function createProductionRuntime(): JobRuntime {
         answerModel.modelOption.id
       );
       const models = createGraphModels({ answerModel, helperModel });
-      return { ...models, usesDemoKey: answerModel.keySource === 'demo' };
+      return {
+        ...models,
+        usesDemoKey:
+          answerModel.keySource === 'demo' &&
+          answerModel.modelOption.provider !== LLM_PROVIDERS.NVIDIA,
+      };
     },
     documents: ({ userId, documentIds, sessionKeys, signal }) =>
       createDocumentAccess({

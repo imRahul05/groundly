@@ -11,6 +11,7 @@ import {
   DEFAULT_REASONING_EFFORT,
   KEY_PROVIDERS,
   LLM_PROVIDERS,
+  MODEL_IDS,
   getModelById,
   resolveSupportedReasoningEffort,
   type AuthUser,
@@ -250,8 +251,13 @@ export function WorkspaceShell({
   );
 
   // Removing a personal key can leave a model selected that needs one.
+  // Default to NVIDIA Nemotron when available, falling back to Gemini Hydrogen
+  // if the server only provides a Google demo key.
+  const fallbackModelId = vault.isModelLocked(DEFAULT_CHAT_MODEL_ID)
+    ? MODEL_IDS.GOOGLE_HYDROGEN
+    : DEFAULT_CHAT_MODEL_ID;
   const modelId = vault.isModelLocked(selectedModelId)
-    ? DEFAULT_CHAT_MODEL_ID
+    ? fallbackModelId
     : selectedModelId;
   const reasoningEffort = resolveSupportedReasoningEffort(
     getModelById(modelId),
@@ -261,8 +267,10 @@ export function WorkspaceShell({
   const activeProviderStatus = vault.keys.find(
     (k) => k.provider === activeModelProvider
   );
+  // NVIDIA free endpoints are not metered against the 50K starter token quota.
   const isUsingDemoModelKey = Boolean(
-    activeProviderStatus?.hasServerDemoKey &&
+    activeModelProvider !== LLM_PROVIDERS.NVIDIA &&
+      activeProviderStatus?.hasServerDemoKey &&
       !activeProviderStatus.hasUserKey &&
       !vault.sessionKeyFlags[activeModelProvider]
   );
