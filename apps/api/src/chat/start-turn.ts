@@ -2,7 +2,13 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { withTenantDb } from '../db/client.js';
 import { conversations, documents, documentVersions, messages } from '../db/schema.js';
 import { loadConversationHistory, type ConversationHistory } from '../services/chat-history.js';
-import { assertChatRateAllowed } from '../services/demo-quota.js';
+import {
+  assertChatRateAllowed,
+  loadChatUsage,
+  type ChatUsage,
+} from '../services/demo-quota.js';
+import { loadTenantMeta, type TenantMeta } from '../services/tenant-meta.js';
+import { loadVaultSnapshot, type VaultSnapshot } from '../services/vault.js';
 
 /** Titles the planner may see; it trims them to its own character budget. */
 const MAX_ROUTER_DOC_TITLES = 50;
@@ -13,9 +19,21 @@ export interface StartedTurn {
   userMessageId: string;
   history: ConversationHistory;
   activeDocTitles: string[];
+  /**
+   * Read in the same transaction, so the rest of the turn needs no
+   * transaction of its own for them: the user's stored keys, their recent use
+   * (this question included) and the size of the documents in scope.
+   */
+  vault: VaultSnapshot;
+  usage: ChatUsage;
+  tenantMeta: TenantMeta;
 }
 
-/** Finds or creates the conversation and stores the user's message. */
+/**
+ * Finds or creates the conversation and stores the user's message, and reads
+ * everything else the turn needs from the database up front, all in one
+ * transaction.
+ */
 export async function startTurn(params: {
   userId: string;
   conversationId: string | undefined;
@@ -25,7 +43,8 @@ export async function startTurn(params: {
   const { userId, conversationId, userQuery, documentIds } = params;
 
   return withTenantDb(userId, async (tx) => {
-    await assertChatRateAllowed(tx, userId);
+    const usage = await loadChatUsage(tx, userId);
+    assertChatRateAllowed(usage);
 
     const [existing] = conversationId
       ? await tx
@@ -92,12 +111,18 @@ export async function startTurn(params: {
       .orderBy(desc(documents.updatedAt))
       .limit(MAX_ROUTER_DOC_TITLES);
 
+    const vault = await loadVaultSnapshot(tx, userId);
+    const tenantMeta = await loadTenantMeta(tx, userId, documentIds);
+
     return {
       id: conversation.id,
       title: conversation.title,
       userMessageId: insertedUserMsg.id,
       history,
       activeDocTitles: activeDocs.map((doc) => doc.title),
+      vault,
+      usage: { ...usage, questionsLastDay: usage.questionsLastDay + 1 },
+      tenantMeta,
     };
   });
 }

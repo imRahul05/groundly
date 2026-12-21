@@ -56,6 +56,16 @@ export async function hydrateCitations(
 }
 
 /**
+ * Chat history sends only each passage's excerpt. A long conversation would
+ * otherwise carry the full text of every passage it ever cited; the web app
+ * reads one when a passage is opened (`GET /api/documents/:id/chunks/:chunkId`).
+ * A deleted passage still has an empty excerpt, which tells the two apart.
+ */
+export function toHistoryCitations(citations: CitationItem[]): CitationItem[] {
+  return citations.map((citation) => ({ ...citation, content: '' }));
+}
+
+/**
  * Blanks passage text that older messages copied inline and whose chunk no
  * longer exists. Runs in the same transaction as a delete.
  */

@@ -266,6 +266,11 @@ export const citationItemSchema = z.object({
   sectionPath: z.string(),
   chunkType: chunkTypeSchema,
   excerpt: z.string(),
+  /**
+   * Full passage text. Empty in saved chat history, where only the excerpt
+   * is sent (read the passage itself when it is opened), and for a passage
+   * whose document was deleted, which also has an empty excerpt.
+   */
   content: z.string(),
   semanticScore: z.number(),
   lexicalScore: z.number(),

@@ -1,7 +1,9 @@
+import type { TenantDb } from '../db/client.js';
 import { runInBackground } from '../lib/background.js';
 import {
   reserveDemoTokens,
   settleDemoTokens,
+  settleDemoTokensIn,
 } from '../services/demo-quota.js';
 import type { UsageLedger } from '../langgraph/ledger.js';
 
@@ -52,6 +54,23 @@ export class DemoBooking {
     }
     this.settled = true;
     runInBackground(settleDemoTokens(this.userId, this.reserved, charged), 'demo-quota');
+  }
+
+  /**
+   * Settles in the caller's transaction, so a saved answer and what it took
+   * from the allowance commit together. Call `markSettled` once that
+   * transaction has committed; if it fails, `settle` can still refund.
+   */
+  async settleIn(tx: TenantDb, answerTokens: number): Promise<void> {
+    const charged = this.chargeFor(answerTokens);
+    if (charged === null || this.settled) {
+      return;
+    }
+    await settleDemoTokensIn(tx, this.userId, this.reserved, charged);
+  }
+
+  markSettled(): void {
+    this.settled = true;
   }
 
   /** Tokens to settle for an answer: cached input is billed at what it costs. */

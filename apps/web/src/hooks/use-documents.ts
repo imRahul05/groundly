@@ -21,6 +21,7 @@ import {
   deleteDocumentVersion,
   fetchDocumentDetail,
   fetchDocumentOutline,
+  fetchChunkDetail,
   fetchDocuments,
   fetchDocumentText,
   fetchOriginalFile,
@@ -165,6 +166,27 @@ export function useDocumentOutline(documentId: string, start: DocumentStart) {
     queryKey: ['documents', documentId, 'outline', start],
     queryFn: ({ signal }) => fetchDocumentOutline(documentId, start, signal),
     // A version never changes once it is ready.
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/**
+ * Full text of one cited passage. Saved chat history sends only excerpts, so
+ * the text is read when a passage is opened, and only if `enabled`.
+ */
+export function useChunkText(params: {
+  documentId: string;
+  chunkId: string;
+  enabled: boolean;
+}) {
+  const { documentId, chunkId, enabled } = params;
+  return useQuery({
+    queryKey: ['documents', documentId, 'chunk', chunkId],
+    queryFn: () => fetchChunkDetail(documentId, chunkId),
+    select: (chunk) => chunk.content,
+    enabled,
+    // A chunk's text never changes; a new version has new chunks.
     staleTime: Infinity,
     retry: false,
   });

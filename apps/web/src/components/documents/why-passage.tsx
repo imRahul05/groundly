@@ -7,6 +7,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import { useChunkText } from '@/hooks/use-documents';
 import { findMatchingWords } from '@/lib/matching-words';
 import { MatchDetails } from './match-details';
 
@@ -31,8 +32,18 @@ function Row({ label, value }: { label: string; value: string }) {
  */
 export function WhyPassage({ citation, question }: WhyPassageProps) {
   const hasScore = citation.rrfScore > 0;
+  // Saved chats carry only the excerpt; an empty excerpt means the passage is gone.
+  const fullText = useChunkText({
+    documentId: citation.documentId,
+    chunkId: citation.chunkId,
+    enabled:
+      hasScore &&
+      question !== null &&
+      citation.content.length === 0 &&
+      citation.excerpt.length > 0,
+  });
   const words = question
-    ? findMatchingWords(question, citation.content || citation.excerpt)
+    ? findMatchingWords(question, citation.content || fullText.data || citation.excerpt)
     : [];
 
   return (

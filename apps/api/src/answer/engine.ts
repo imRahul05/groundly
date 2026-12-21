@@ -15,7 +15,7 @@ import { UsageLedger } from '../langgraph/ledger.js';
 import { runLangGraphTurn } from '../langgraph/turn.js';
 import { toStoredCitations } from '../services/citations.js';
 import {
-  assertDemoChatAllowed,
+  assertDemoChatAllowedFor,
   estimateDemoReservation,
   getRemainingDemoTokens,
 } from '../services/demo-quota.js';
@@ -29,7 +29,7 @@ import {
   resolveLanguageModel,
 } from '../services/providers.js';
 import { verifyGroundedAnswer } from '../services/rag.js';
-import type { SessionKeyOverrides } from '../services/vault.js';
+import { withVaultSnapshot, type SessionKeyOverrides } from '../services/vault.js';
 import { runInBackground } from '../lib/background.js';
 import { toClientErrorMessage, UserFacingError } from '../lib/errors.js';
 import { buildAbstentionText, getIncompleteAnswerNotice } from '../chat/answer-text.js';
@@ -56,8 +56,18 @@ export interface AnswerRequest {
  * Everything the caller sees on the way (trace steps, citations, text) goes
  * to `sink`, so the web chat, a JSON API and an MCP tool can share this code
  * and differ only in how they present it.
+ *
+ * Every model and embedding key is resolved from the stored keys `startTurn`
+ * already read, so none of them opens a transaction of its own.
  */
-export async function answerQuestion(
+export function answerQuestion(
+  request: AnswerRequest,
+  sink: AnswerSink
+): Promise<AnswerResult> {
+  return withVaultSnapshot(request.turn.vault, () => runAnswer(request, sink));
+}
+
+async function runAnswer(
   request: AnswerRequest,
   sink: AnswerSink
 ): Promise<AnswerResult> {
@@ -102,8 +112,9 @@ export async function answerQuestion(
     // Saved with the answer, so the chat can show what it took from the free allowance.
     const usage: TokenUsageMetrics =
       freeTokens === null ? params.usage : { ...params.usage, freeTokens };
-    await withTenantDb(userId, (tx) =>
-      tx.insert(messages).values({
+    // The answer and its charge to the free allowance commit together.
+    await withTenantDb(userId, async (tx) => {
+      await tx.insert(messages).values({
         id: assistantMessageId,
         conversationId: turn.id,
         userId,
@@ -114,9 +125,10 @@ export async function answerQuestion(
         trace: recordedTrace,
         usage,
         confidence: params.confidence,
-      })
-    );
-    booking.settle(params.settleTokens);
+      });
+      await booking.settleIn(tx, params.settleTokens);
+    });
+    booking.markSettled();
     const result: AnswerResult = {
       conversationId: turn.id,
       userMessageId: turn.userMessageId,
@@ -179,7 +191,7 @@ export async function answerQuestion(
       answerModel.keySource === 'demo' &&
       answerModel.modelOption.provider !== LLM_PROVIDERS.NVIDIA;
     if (isDemoKey) {
-      await assertDemoChatAllowed(userId);
+      assertDemoChatAllowedFor(turn.usage);
     }
     booking = new DemoBooking(userId, isDemoKey, ledger);
 
@@ -222,6 +234,7 @@ export async function answerQuestion(
       helperModel,
       ledger,
       documentTitles: turn.activeDocTitles,
+      tenantMeta: turn.tenantMeta,
       conversationId: turn.id,
       onStep: pushTrace,
       onCitations: (items, confidence) => {

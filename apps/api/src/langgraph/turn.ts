@@ -3,7 +3,8 @@ import { REASONING_EFFORTS, type TraceStep } from '@groundly/shared';
 import { retrieveGroundedContext } from '../services/rag.js';
 import type { AnswerModel, HelperModel } from './ports.js';
 import type { ResolvedLanguageModel } from '../services/providers.js';
-import { loadSearchOutline } from '../services/search-outline.js';
+import { loadSearchOutline, type SearchOutline } from '../services/search-outline.js';
+import { fitsWholeContext, type TenantMeta } from '../services/tenant-meta.js';
 import type { SessionKeyOverrides } from '../services/vault.js';
 import type { ConversationHistory } from '../services/chat-history.js';
 import { isPlainFirstQuestion } from '../services/prompt-router.js';
@@ -27,6 +28,8 @@ export interface LangGraphTurnParams {
   /** Filled by every model call, so a failed turn can still be counted. */
   ledger: UsageLedger;
   documentTitles: string[];
+  /** The documents in scope, read when the turn started; reused by every search round. */
+  tenantMeta?: TenantMeta;
   conversationId: string;
   onStep: (step: TraceStep) => void;
   onCitations: RagGraphDeps['onCitations'];
@@ -70,13 +73,17 @@ export async function runLangGraphTurn(
   const { userId } = params;
   const models = createGraphModels(params);
 
-  const outline = await loadSearchOutline({
-    userId,
-    documentIds: params.documentIds,
-  }).catch(() => {
-    console.warn('[langgraph] could not load section names for planning');
-    return { text: '', isSmall: true };
-  });
+  // A document set small enough to send whole needs no outline to plan with.
+  const outline: SearchOutline =
+    params.tenantMeta && fitsWholeContext(params.tenantMeta)
+      ? { text: '', isSmall: true }
+      : await loadSearchOutline({
+          userId,
+          documentIds: params.documentIds,
+        }).catch(() => {
+          console.warn('[langgraph] could not load section names for planning');
+          return { text: '', isSmall: true };
+        });
 
   const signal = AbortSignal.any([
     params.abortSignal,
@@ -104,6 +111,7 @@ export async function runLangGraphTurn(
         sessionOverrides: params.sessionKeys,
         abortSignal: signal,
         plan: request.plan,
+        tenantMeta: params.tenantMeta,
       }),
     documents: createDocumentAccess({
       userId,

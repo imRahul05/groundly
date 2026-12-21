@@ -3,25 +3,34 @@ import { CONFIDENCE_LEVELS, getModelById, type CitationItem } from '@groundly/sh
 
 const inserted: Array<Record<string, unknown>> = [];
 const keyState = { source: 'session' };
+/** Each transaction the engine opens, in order. */
+const transactions: Array<{ id: number }> = [];
 
 vi.mock('../db/client.js', () => ({
-  withTenantDb: vi.fn(async (_userId: string, fn: (tx: unknown) => unknown) =>
-    fn({
+  withTenantDb: vi.fn(async (_userId: string, fn: (tx: unknown) => unknown) => {
+    const tx = {
+      id: transactions.length + 1,
       insert: () => ({
         values: async (row: Record<string, unknown>) => {
           inserted.push(row);
         },
       }),
-    })
-  ),
+    };
+    transactions.push(tx);
+    return fn(tx);
+  }),
 }));
-vi.mock('../services/demo-quota.js', () => ({
-  assertDemoChatAllowed: vi.fn(),
-  estimateDemoReservation: vi.fn(() => 1_000),
-  getRemainingDemoTokens: vi.fn(async () => 50_000),
-  reserveDemoTokens: vi.fn(),
-  settleDemoTokens: vi.fn(async () => undefined),
-}));
+vi.mock('../services/demo-quota.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/demo-quota.js')>();
+  return {
+    assertDemoChatAllowedFor: actual.assertDemoChatAllowedFor,
+    estimateDemoReservation: vi.fn(() => 1_000),
+    getRemainingDemoTokens: vi.fn(async () => 50_000),
+    reserveDemoTokens: vi.fn(),
+    settleDemoTokens: vi.fn(async () => undefined),
+    settleDemoTokensIn: vi.fn(async () => undefined),
+  };
+});
 vi.mock('../services/providers.js', () => {
   class FreeTierModelError extends Error {}
   const modelOption = { id: 'gemini-4-hydrogen', label: 'Gemini', provider: 'google', contextWindow: 1_000_000 };
@@ -36,7 +45,10 @@ vi.mock('../langgraph/turn.js', () => ({ runLangGraphTurn: vi.fn() }));
 const { answerQuestion } = await import('../answer/engine.js');
 const { createUIStreamSink } = await import('../answer/ui-stream-sink.js');
 const { runLangGraphTurn } = await import('../langgraph/turn.js');
-const { reserveDemoTokens, settleDemoTokens } = await import('../services/demo-quota.js');
+const { reserveDemoTokens, settleDemoTokens, settleDemoTokensIn } = await import(
+  '../services/demo-quota.js'
+);
+const { encryptApiKey, resolveProviderKey } = await import('../services/vault.js');
 type AnswerSink = import('../answer/sink.js').AnswerSink;
 
 /** A sink that writes each call down as [method, ...args]. */
@@ -73,8 +85,17 @@ function request(userQuery: string) {
       id: 'conv-1',
       title: 'Fees',
       userMessageId: 'msg-user',
-      history: { turns: [] },
+      history: { turns: [], skippedCount: 0 },
       activeDocTitles: ['Contract'],
+      vault: { userId: 'user-1', keys: new Map([['google', encryptApiKey('stored-google-key')]]) },
+      usage: { questionsLastMinute: 0, questionsLastDay: 1, demoTokensUsed: 0 },
+      tenantMeta: {
+        activeDocumentCount: 1,
+        scopedChunks: 12,
+        scopedTokens: 4_000,
+        embeddingProvider: 'google' as const,
+        embeddingModel: 'gemini-embedding',
+      },
     },
     assistantMessageId: 'msg-assistant',
     signal: new AbortController().signal,
@@ -228,6 +249,50 @@ describe('answerQuestion', () => {
       'data-usage',
       'finish',
     ]);
+  });
+
+  it('resolves stored keys from the snapshot startTurn read, without a transaction', async () => {
+    transactions.length = 0;
+    let resolvedKey: string | undefined;
+    vi.mocked(runLangGraphTurn).mockImplementationOnce(async (params) => {
+      expect(params.tenantMeta).toEqual(request('q').turn.tenantMeta);
+      resolvedKey = (await resolveProviderKey('user-1', 'google'))?.apiKey;
+      return { outcome: 'abstained', scope: 'focused', activeDocumentCount: 1, documentCount: 1 } as never;
+    });
+    await answerQuestion(request('What is the fee?'), recordingSink().sink);
+
+    expect(resolvedKey).toBe('stored-google-key');
+    // Only the answer is saved; no key was read from the database.
+    expect(transactions).toHaveLength(1);
+  });
+
+  it('saves a shared-key answer and settles its charge in one transaction', async () => {
+    transactions.length = 0;
+    keyState.source = 'demo';
+    vi.mocked(settleDemoTokens).mockClear();
+    vi.mocked(settleDemoTokensIn).mockClear();
+    try {
+      await answerQuestion(request('hi'), recordingSink().sink);
+    } finally {
+      keyState.source = 'session';
+    }
+    expect(transactions).toHaveLength(1);
+    expect(settleDemoTokensIn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(settleDemoTokensIn).mock.calls[0]?.[0]).toBe(transactions[0]);
+    expect(settleDemoTokens).not.toHaveBeenCalled();
+  });
+
+  it('refuses a shared-key question over the daily limit from the usage startTurn read', async () => {
+    keyState.source = 'demo';
+    const overLimit = request('What is the fee?');
+    overLimit.turn.usage = { questionsLastMinute: 0, questionsLastDay: 10_000, demoTokensUsed: 0 };
+    try {
+      await expect(answerQuestion(overLimit, recordingSink().sink)).rejects.toThrow(
+        'Daily demo message limit reached'
+      );
+    } finally {
+      keyState.source = 'session';
+    }
   });
 
   describe('when the turn fails', () => {

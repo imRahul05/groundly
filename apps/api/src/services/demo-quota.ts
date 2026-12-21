@@ -11,8 +11,9 @@ import { UserFacingError } from '../lib/errors.js';
  * metered. The budget is enforced in three steps so it holds under
  * concurrent requests and when a user stops a reply part-way:
  *
- * 1. `assertDemoChatAllowed` — cheap read before retrieval, so a user who is
- *    already over the limit does not spend demo embedding calls.
+ * 1. `assertDemoChatAllowed` — cheap check before retrieval, so a user who is
+ *    already over the limit does not spend demo embedding calls. A chat turn
+ *    reads what it needs with `loadChatUsage` in its first transaction.
  * 2. `reserveDemoTokens` — one atomic UPDATE that books an estimate up front
  *    and only succeeds while the user is still under the cap.
  * 3. `settleDemoTokens` — swaps the estimate for the real usage when the
@@ -27,41 +28,55 @@ function demoTokenLimitMessage(used: number): string {
   return `Free demo token limit reached (${used.toLocaleString()} / ${env.DEMO_MAX_TOKENS_PER_USER.toLocaleString()} tokens used on Groundly's shared key). Add your own API key in API Keys for unlimited usage.`;
 }
 
-export async function assertDemoChatAllowed(userId: string): Promise<void> {
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const { demoTokensUsed, recentMessageCount } = await withTenantDb(
-    userId,
-    async (tx) => {
-      const [userRow] = await tx
-        .select({ demoTokensUsed: users.demoTokensUsed })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
+/** What the chat limits need to know about a user's recent use. */
+export interface ChatUsage {
+  /** Questions asked in the last minute. */
+  questionsLastMinute: number;
+  /** Questions asked in the last 24 hours. */
+  questionsLastDay: number;
+  /** Shared-key tokens spent so far. */
+  demoTokensUsed: number;
+}
 
-      const [countRow] = await tx
-        .select({ value: count() })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.userId, userId),
-            eq(messages.role, 'user'),
-            gte(messages.createdAt, since)
-          )
-        );
+/**
+ * Reads both question counts and the shared-key total in one query, in the
+ * caller's transaction. The counts scan the same rows the burst limit alone
+ * would, so this costs no more than that check did.
+ */
+export async function loadChatUsage(tx: TenantDb, userId: string): Promise<ChatUsage> {
+  const now = Date.now();
+  const minuteAgo = new Date(now - 60_000);
+  const dayAgo = new Date(now - 24 * 60 * 60 * 1000);
+  const [row] = await tx
+    .select({
+      questionsLastMinute: sql<number>`count(*) FILTER (WHERE ${messages.createdAt} >= ${minuteAgo})`.mapWith(Number),
+      questionsLastDay: count(),
+      demoTokensUsed: sql<number>`(SELECT ${users.demoTokensUsed} FROM ${users} WHERE ${users.id} = ${userId})`.mapWith(Number),
+    })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.role, 'user'),
+        gte(messages.createdAt, dayAgo)
+      )
+    );
+  return {
+    questionsLastMinute: row?.questionsLastMinute ?? 0,
+    questionsLastDay: row?.questionsLastDay ?? 0,
+    demoTokensUsed: row?.demoTokensUsed ?? 0,
+  };
+}
 
-      return {
-        demoTokensUsed: userRow?.demoTokensUsed ?? 0,
-        recentMessageCount: Number(countRow?.value ?? 0),
-      };
-    }
-  );
-
-  if (demoTokensUsed >= env.DEMO_MAX_TOKENS_PER_USER) {
-    throw new UserFacingError(demoTokenLimitMessage(demoTokensUsed), 429);
+/**
+ * Throws when the shared key's token or daily message limit is reached.
+ * `usage.questionsLastDay` must include the question being asked now.
+ */
+export function assertDemoChatAllowedFor(usage: ChatUsage): void {
+  if (usage.demoTokensUsed >= env.DEMO_MAX_TOKENS_PER_USER) {
+    throw new UserFacingError(demoTokenLimitMessage(usage.demoTokensUsed), 429);
   }
-
-  // The current question is already stored, hence `>` rather than `>=`.
-  if (recentMessageCount > env.DEMO_MAX_MESSAGES_PER_DAY) {
+  if (usage.questionsLastDay > env.DEMO_MAX_MESSAGES_PER_DAY) {
     throw new UserFacingError(
       `Daily demo message limit reached (${env.DEMO_MAX_MESSAGES_PER_DAY} messages/day). Add your own API key in API Keys for unlimited chats.`,
       429
@@ -69,26 +84,37 @@ export async function assertDemoChatAllowed(userId: string): Promise<void> {
   }
 }
 
+/** The same check for work that stores no question, such as a long job. */
+export async function assertDemoChatAllowed(userId: string): Promise<void> {
+  assertDemoChatAllowedFor(await withTenantDb(userId, (tx) => loadChatUsage(tx, userId)));
+}
+
 /**
  * About how many tokens one answer takes from the user's free allowance: the
  * average of answers that recorded it, or null before there are any.
  */
 export async function getDemoTokensPerAnswer(userId: string): Promise<number | null> {
-  const [row] = await withTenantDb(userId, (tx) =>
-    tx
-      .select({
-        average: sql<string | null>`avg((${messages.usage} ->> 'freeTokens')::numeric)`,
-      })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.userId, userId),
-          eq(messages.role, 'assistant'),
-          // Odd or older rows without a numeric value are skipped, never cast.
-          sql`jsonb_typeof(${messages.usage} -> 'freeTokens') = 'number'`
-        )
+  return withTenantDb(userId, (tx) => loadDemoTokensPerAnswer(tx, userId));
+}
+
+/** `getDemoTokensPerAnswer` in the caller's transaction. */
+export async function loadDemoTokensPerAnswer(
+  tx: TenantDb,
+  userId: string
+): Promise<number | null> {
+  const [row] = await tx
+    .select({
+      average: sql<string | null>`avg((${messages.usage} ->> 'freeTokens')::numeric)`,
+    })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.userId, userId),
+        eq(messages.role, 'assistant'),
+        // Odd or older rows without a numeric value are skipped, never cast.
+        sql`jsonb_typeof(${messages.usage} -> 'freeTokens') = 'number'`
       )
-  );
+    );
   const average = row?.average === null || row?.average === undefined ? NaN : Number(row.average);
   return Number.isFinite(average) && average >= 1 ? Math.round(average) : null;
 }
@@ -149,18 +175,38 @@ export async function settleDemoTokens(
   reservedTokens: number,
   actualTokens: number
 ): Promise<void> {
-  const delta = Math.round(actualTokens) - reservedTokens;
-  if (delta === 0) {
+  if (settlementDelta(reservedTokens, actualTokens) === 0) {
     return;
   }
   await withTenantDb(userId, (tx) =>
-    tx
-      .update(users)
-      .set({
-        demoTokensUsed: sql`GREATEST(0, ${users.demoTokensUsed} + ${delta})`,
-      })
-      .where(eq(users.id, userId))
+    settleDemoTokensIn(tx, userId, reservedTokens, actualTokens)
   );
+}
+
+function settlementDelta(reservedTokens: number, actualTokens: number): number {
+  return Math.round(actualTokens) - reservedTokens;
+}
+
+/**
+ * `settleDemoTokens` in the caller's transaction, so a saved answer and what
+ * it took from the allowance commit or roll back together.
+ */
+export async function settleDemoTokensIn(
+  tx: TenantDb,
+  userId: string,
+  reservedTokens: number,
+  actualTokens: number
+): Promise<void> {
+  const delta = settlementDelta(reservedTokens, actualTokens);
+  if (delta === 0) {
+    return;
+  }
+  await tx
+    .update(users)
+    .set({
+      demoTokensUsed: sql`GREATEST(0, ${users.demoTokensUsed} + ${delta})`,
+    })
+    .where(eq(users.id, userId));
 }
 
 const TOTAL_PERIOD = 'total';
@@ -343,22 +389,10 @@ export async function loadPriorDemoUsage(
 /**
  * Burst limit for chat. Counted in Postgres rather than in memory so it holds
  * across serverless instances, and it applies to personal keys too.
+ * `usage` is read before the new question is stored.
  */
-export async function assertChatRateAllowed(
-  tx: TenantDb,
-  userId: string
-): Promise<void> {
-  const [row] = await tx
-    .select({ value: count() })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.userId, userId),
-        eq(messages.role, 'user'),
-        gte(messages.createdAt, new Date(Date.now() - 60_000))
-      )
-    );
-  if (Number(row?.value ?? 0) >= env.CHAT_MAX_MESSAGES_PER_MINUTE) {
+export function assertChatRateAllowed(usage: ChatUsage): void {
+  if (usage.questionsLastMinute >= env.CHAT_MAX_MESSAGES_PER_MINUTE) {
     throw new UserFacingError(
       'You are sending messages very quickly. Wait a moment and try again.',
       429
