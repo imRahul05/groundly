@@ -14,6 +14,7 @@ interface WorkspaceSidebarProps {
   conversations: ConversationSummary[];
   activeConversationId: string | null;
   loadingConversationId: string | null;
+  streamingConversationIds: ReadonlySet<string>;
   isLibraryOpen: boolean;
   onSelectConversation: (conversationId: string) => void;
   onNewConversation: () => void;
@@ -45,6 +46,7 @@ export function WorkspaceSidebar({
   conversations,
   activeConversationId,
   loadingConversationId,
+  streamingConversationIds,
   isLibraryOpen,
   onSelectConversation,
   onNewConversation,
@@ -162,10 +164,11 @@ export function WorkspaceSidebar({
                 {group.items.map((conv) => {
                   const isActive = conv.id === activeConversationId && !isLibraryOpen;
                   const isLoadingThis = conv.id === loadingConversationId;
+                  const isStreamingThis = streamingConversationIds.has(conv.id);
                   return (
                     <li
                       key={conv.id}
-                      aria-busy={isLoadingThis}
+                      aria-busy={isLoadingThis || isStreamingThis}
                       className={cn(
                         'group flex items-center gap-1 rounded-lg text-sm transition-colors',
                         isActive || isLoadingThis ? 'bg-sunk font-medium' : 'text-muted-foreground hover:bg-sunk/60 hover:text-foreground'
@@ -178,9 +181,18 @@ export function WorkspaceSidebar({
                         onClick={() => onSelectConversation(conv.id)}
                         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-wait sm:min-h-8"
                       >
-                        {isLoadingThis && (
+                        {isLoadingThis ? (
                           <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
-                        )}
+                        ) : isStreamingThis ? (
+                          <span
+                            title="Generating answer…"
+                            aria-label="Generating answer"
+                            className="relative flex size-2.5 shrink-0 items-center justify-center"
+                          >
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
+                            <span className="relative inline-flex size-2 rounded-full bg-blue-500" />
+                          </span>
+                        ) : null}
                         <span className="truncate">{conv.title}</span>
                       </button>
                       <button

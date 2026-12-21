@@ -19,6 +19,7 @@ import {
   HoverCardTrigger,
 } from '@/components/ui/hover-card';
 import { AnswerTable } from '@/components/ai-elements/answer-table';
+import { MermaidDiagram } from '@/components/ai-elements/mermaid-diagram';
 import { Badge } from '@/components/ui/badge';
 import { cleanPassageExcerpt, cleanSectionPath } from '@/lib/format';
 import { remarkChartHints } from '@/lib/remark-chart-hints';
@@ -172,6 +173,35 @@ function CitedTable({ node, children }: ElementWithChildrenProps & ExtraProps) {
   );
 }
 
+function extractCodeText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractCodeText).join('');
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractCodeText(node.props.children);
+  }
+  return '';
+}
+
+function CitedPre({ children }: ElementWithChildrenProps) {
+  const context = useContext(CitationContext);
+  if (isValidElement<{ className?: string; children?: ReactNode }>(children)) {
+    const className = children.props.className ?? '';
+    if (/(?:^|\s)language-mermaid(?:\s|$)/i.test(className)) {
+      const rawCode = extractCodeText(children.props.children);
+      return <MermaidDiagram code={rawCode} isStreaming={context.isStreaming} />;
+    }
+  }
+  return (
+    <pre className="my-3.5 overflow-x-auto rounded-lg border border-border/70 bg-muted/60 p-3.5 font-mono text-xs leading-relaxed">
+      {children}
+    </pre>
+  );
+}
+
 // Defined once: new component identities on each render would remount every
 // table and lose the reader's chart or table choice.
 const MARKDOWN_COMPONENTS: Components = {
@@ -259,11 +289,7 @@ const MARKDOWN_COMPONENTS: Components = {
     </th>
   ),
   table: CitedTable,
-  pre: ({ children }) => (
-    <pre className="my-3.5 overflow-x-auto rounded-lg border border-border/70 bg-muted/60 p-3.5 font-mono text-xs leading-relaxed">
-      {children}
-    </pre>
-  ),
+  pre: CitedPre,
   code: ({ children }) => (
     <code className="rounded bg-muted/80 px-1.5 py-0.5 font-mono text-[12.5px] text-foreground">
       {children}
