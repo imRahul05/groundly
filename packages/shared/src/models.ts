@@ -165,8 +165,6 @@ export interface ProviderGroup {
   models: readonly ModelOption[];
 }
 
-export const DEFAULT_CHAT_MODEL_ID: ModelId = MODEL_IDS.GOOGLE_HYDROGEN;
-
 export const NEMOTRON_SUPER_MODEL_ID: ModelId = toProviderModelId(
   'nvidia',
   'nvidia/nemotron-3.5-super-vl-120b-a12b'
@@ -187,6 +185,8 @@ export const OPENROUTER_FREE_NEMOTRON_MODEL_ID: ModelId = toProviderModelId(
   'openrouter',
   'nvidia/nemotron-3-super-120b-a12b:free'
 );
+
+export const DEFAULT_CHAT_MODEL_ID: ModelId = NEMOTRON_SUPER_MODEL_ID;
 
 /**
  * Models people can use on the server's shared key. Every other model needs
@@ -569,7 +569,11 @@ export function getModelById(modelId: string): ModelOption {
   if (fromProvider) {
     return fromProvider;
   }
-  return MODEL_CATALOG.find((item) => item.id === DEFAULT_CHAT_MODEL_ID)!;
+  return (
+    MODEL_CATALOG.find((item) => item.id === DEFAULT_CHAT_MODEL_ID) ??
+    getProviderModelOption(DEFAULT_CHAT_MODEL_ID) ??
+    MODEL_CATALOG[0]!
+  );
 }
 
 export function resolveSupportedReasoningEffort(

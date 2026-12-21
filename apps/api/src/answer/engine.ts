@@ -1,5 +1,6 @@
 import {
   CONFIDENCE_LEVELS,
+  LLM_PROVIDERS,
   getModelById,
   type CitationItem,
   type CitationVerification,
@@ -173,7 +174,10 @@ export async function answerQuestion(
       request.reasoningEffort,
       request.sessionKeys
     );
-    const isDemoKey = answerModel.keySource === 'demo';
+    // NVIDIA free endpoints are not metered against Groundly's 50K starter token cap.
+    const isDemoKey =
+      answerModel.keySource === 'demo' &&
+      answerModel.modelOption.provider !== LLM_PROVIDERS.NVIDIA;
     if (isDemoKey) {
       await assertDemoChatAllowed(userId);
     }

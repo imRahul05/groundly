@@ -107,7 +107,7 @@ export function getDemoKeyForProvider(provider: KeyProvider): string | null {
     case KEY_PROVIDERS.DEEPGRAM:
       return env.DEMO_DEEPGRAM_API_KEY || null;
     case KEY_PROVIDERS.NVIDIA:
-      return env.DEMO_NVIDIA_API_KEY || null;
+      return env.DEMO_NVIDIA_API_KEY || env.NVIDIA_API_KEY || env.NVIDIA_KEY || null;
     case KEY_PROVIDERS.OPENROUTER:
       return env.DEMO_OPENROUTER_API_KEY || null;
     default:

@@ -69,8 +69,8 @@ function makeCandidate(
 }
 
 describe('model configuration', () => {
-  it('defaults to a model that free Google AI keys can use', () => {
-    expect(DEFAULT_CHAT_MODEL_ID).toBe(MODEL_IDS.GOOGLE_HYDROGEN);
+  it('defaults to NVIDIA Nemotron 3.5 Super VL on the free endpoint', () => {
+    expect(DEFAULT_CHAT_MODEL_ID).toBe('nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b');
   });
 
   it('does not offer "off" on Gemini 4, which cannot stop thinking', () => {
