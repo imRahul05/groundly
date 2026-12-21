@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { useChat } from '@ai-sdk/react';
+import { type Chat } from '@ai-sdk/react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, Menu, ShieldAlert } from 'lucide-react';
@@ -61,7 +61,7 @@ import {
 } from '@/components/workspace/composer-notices';
 import { summarizeChatUsage } from '@/components/workspace/chat-usage';
 import { useScrollDistance } from '@/hooks/use-scroll-distance';
-import { createChatTransport } from '@/lib/chat-transport';
+import { useChatSessions } from '@/hooks/use-chat-sessions';
 import { readStoredFlag, writeStoredFlag } from '@/lib/safe-storage';
 import {
   extractConversationDocumentIds,
@@ -191,21 +191,19 @@ export function WorkspaceShell({
   const docs = useDocuments(true);
   const convs = useConversations(true);
 
-  const transport = useMemo(() => createChatTransport(), []);
-
-  const chat = useChat<GroundlyUIMessage>({
-    transport,
-    onData: (dataPart) => {
-      if (dataPart.type === 'data-conversation') {
-        activeConversationIdRef.current = dataPart.data.id;
-        setActiveConversationId(dataPart.data.id);
+  const sessions = useChatSessions({
+    onConversationCreated: (convId, isActiveSession) => {
+      void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
+      if (isActiveSession) {
+        activeConversationIdRef.current = convId;
+        setActiveConversationId(convId);
         setFailedConversationId(null);
-        setChatUrl(dataPart.data.id, 'replace');
+        setChatUrl(convId, 'replace');
       }
     },
-    onFinish: ({ isError }) => {
+    onSessionFinish: ({ conversationId, isActiveSession, isError }) => {
       // A failed turn keeps its prompt, so "Try again" can send it.
-      if (!isError) {
+      if (isActiveSession && !isError) {
         lastSubmittedPromptRef.current = null;
         setLastFailedPrompt(null);
       }
@@ -213,21 +211,26 @@ export function WorkspaceShell({
       void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
       // The Usage window reads fresh numbers the next time it opens.
       void queryClient.invalidateQueries({ queryKey: USAGE_QUERY_KEY });
-      if (activeConversationIdRef.current) {
-        convs.invalidateConversationMessages(activeConversationIdRef.current);
+      if (conversationId) {
+        convs.invalidateConversationMessages(conversationId);
       }
     },
-    onError: (err) => {
-      const message = readErrorReason(err.message);
+    onSessionError: ({ error, isActiveSession }) => {
+      const message = readErrorReason(error.message);
       if (isFreeLimitMessage(message)) {
         void queryClient.invalidateQueries({ queryKey: KEYS_QUERY_KEY });
       }
-      setLastFailedPrompt({
-        prompt: lastSubmittedPromptRef.current ?? '',
-        errorMessage: message,
-      });
+      if (isActiveSession) {
+        setLastFailedPrompt({
+          prompt: lastSubmittedPromptRef.current ?? '',
+          errorMessage: message,
+        });
+      } else {
+        toast.error(message);
+      }
     },
   });
+  const { chat, streamingConversationIds } = sessions;
 
   const isStreaming =
     chat.status === 'submitted' || chat.status === 'streaming';
@@ -407,10 +410,6 @@ export function WorkspaceShell({
 
   /** Library: start a new chat limited to one document. */
   function handleAskAboutDocument(doc: Pick<DocumentItem, 'id'>) {
-    if (isStreaming) {
-      toast.info('Wait for the current response to finish before starting a new chat.');
-      return;
-    }
     resetToNewChat('push');
     setSelectedDocIds([doc.id]);
     window.setTimeout(focusComposer, 80);
@@ -418,22 +417,14 @@ export function WorkspaceShell({
 
   /** Library: start a new chat with the documents already ticked. */
   function handleAskSelectedDocuments() {
-    if (isStreaming) {
-      toast.info('Wait for the current response to finish before starting a new chat.');
-      return;
-    }
     resetToNewChat('push');
     window.setTimeout(focusComposer, 80);
   }
 
   /** Library: a suggested question always starts a new chat; it never joins the open one. */
   function handleAskSuggestion(question: string) {
-    if (isStreaming) {
-      toast.info('Wait for the current response to finish before starting a new chat.');
-      return;
-    }
-    resetToNewChat('push');
-    handleSendPrompt(question, null);
+    const freshDraft = resetToNewChat('push');
+    handleSendPrompt(question, null, freshDraft);
   }
 
   /** A deleted document or version must not stay open in the source panel. */
@@ -454,10 +445,14 @@ export function WorkspaceShell({
 
   function handleSendPrompt(
     promptText?: string,
-    overrideConversationId?: string | null
+    overrideConversationId?: string | null,
+    targetSession?: Chat<GroundlyUIMessage>
   ) {
     const text = (promptText ?? input).trim();
-    if (!text || isStreaming || loadingConversationId !== null) return;
+    const session = targetSession ?? sessions.activeChat;
+    const isTargetStreaming =
+      session.status === 'submitted' || session.status === 'streaming';
+    if (!text || isTargetStreaming || loadingConversationId !== null) return;
 
     if (!hasAnyLlmKey) {
       toast.error('Add an API key in the Key Vault before chatting.');
@@ -485,7 +480,7 @@ export function WorkspaceShell({
     lastSubmittedPromptRef.current = text;
     setLastFailedPrompt(null);
     updateInput('');
-    void chat.sendMessage(
+    void session.sendMessage(
       { text },
       {
         body: {
@@ -567,10 +562,6 @@ export function WorkspaceShell({
   }
 
   function handleSelectConversation(convId: string) {
-    if (isStreaming) {
-      toast.info('Wait for the current response to finish before switching chats.');
-      return;
-    }
     setIsMobileSidebarOpen(false);
     if (convId === activeConversationId && chat.messages.length > 0) {
       // Coming back from the Library: show the chat that is already loaded.
@@ -580,7 +571,7 @@ export function WorkspaceShell({
     void openConversation(convId, 'push');
   }
 
-  /** Loads a saved chat and the settings it was last used with. */
+  /** Loads a saved chat (or reconnects to its live background stream) and its settings. */
   async function openConversation(
     convId: string,
     historyMode: 'push' | 'replace'
@@ -589,6 +580,19 @@ export function WorkspaceShell({
       return;
     }
     panel.reset();
+    const { session, isLiveInMemory } = sessions.openOrReuseSession(convId);
+    if (isLiveInMemory) {
+      activeLoadRequestRef.current += 1;
+      pendingLoadIdRef.current = null;
+      setLoadingConversationId(null);
+      setFailedConversationId(null);
+      activeConversationIdRef.current = convId;
+      setActiveConversationId(convId);
+      setChatUrl(convId, historyMode);
+      setLastFailedPrompt(null);
+      return;
+    }
+
     const requestId = ++activeLoadRequestRef.current;
     pendingLoadIdRef.current = convId;
     setFailedConversationId(null);
@@ -613,7 +617,7 @@ export function WorkspaceShell({
       setChatUrl(convId, historyMode);
       setLastFailedPrompt(null);
       lastSubmittedPromptRef.current = null;
-      chat.setMessages(mapPersistedToUiMessages(persisted));
+      session.messages = mapPersistedToUiMessages(persisted);
 
       if (settings && canUseModel) {
         setModelId(settings.modelId);
@@ -651,7 +655,7 @@ export function WorkspaceShell({
     }
   }
 
-  function resetToNewChat(historyMode: 'push' | 'replace') {
+  function resetToNewChat(historyMode: 'push' | 'replace'): Chat<GroundlyUIMessage> {
     panel.reset();
     activeLoadRequestRef.current += 1;
     pendingLoadIdRef.current = null;
@@ -661,15 +665,12 @@ export function WorkspaceShell({
     setActiveConversationId(null);
     setLastFailedPrompt(null);
     lastSubmittedPromptRef.current = null;
-    chat.setMessages([]);
+    const freshDraft = sessions.startDraftSession();
     setChatUrl(null, historyMode);
+    return freshDraft;
   }
 
   function handleNewConversation() {
-    if (isStreaming) {
-      toast.info('Wait for the current response to finish before starting a new chat.');
-      return;
-    }
     resetToNewChat('push');
     setIsMobileSidebarOpen(false);
   }
@@ -682,11 +683,6 @@ export function WorkspaceShell({
     }
     const urlId = readChatIdFromUrl();
     if (urlId === activeConversationIdRef.current && !failedConversationId) {
-      return;
-    }
-    if (isStreaming) {
-      setChatUrl(activeConversationIdRef.current, 'push');
-      toast.info('Wait for the current response to finish before switching chats.');
       return;
     }
     if (urlId) {
@@ -738,6 +734,7 @@ export function WorkspaceShell({
   }
 
   async function handleDeleteConversation(convId: string) {
+    sessions.stopAndRemoveSession(convId);
     await convs.deleteConversationMutation.mutateAsync(convId);
     if (activeConversationId === convId) {
       resetToNewChat('replace');
@@ -762,6 +759,7 @@ export function WorkspaceShell({
     conversations: convs.conversations,
     activeConversationId,
     loadingConversationId,
+    streamingConversationIds,
     isLibraryOpen,
     onSelectConversation: handleSelectConversation,
     onNewConversation: handleNewConversation,
