@@ -109,6 +109,9 @@ async function seedDocument(
       storagePath: '/tmp/none',
       embeddingProvider: LLM_PROVIDERS.GOOGLE,
       embeddingModel: EMBEDDING_MODEL,
+      // Ingestion stores the totals of its chunks; questions size documents from them.
+      chunkCount: contents.length,
+      tokenCount: contents.length * tokenCount,
     });
     await tx.insert(documentChunks).values(
       contents.map((content, i) => ({
@@ -157,6 +160,8 @@ async function seedPieces(userId: string, pieces: SeededPiece[]): Promise<string
       storagePath: '/tmp/none',
       embeddingProvider: LLM_PROVIDERS.GOOGLE,
       embeddingModel: EMBEDDING_MODEL,
+      chunkCount: pieces.length,
+      tokenCount: pieces.reduce((sum, piece) => sum + piece.tokenCount, 0),
     });
     await tx.insert(documentChunks).values(
       pieces.map((piece, i) => ({

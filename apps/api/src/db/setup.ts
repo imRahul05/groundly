@@ -11,6 +11,61 @@ const roleCheckRowSchema = z.object({
   is_owner: z.boolean().nullable().optional(),
 });
 
+type AdminDb = Pick<typeof db, 'execute'>;
+
+/**
+ * Passages are read by position within a version (neighbours, openings,
+ * document text windows), so chunks are indexed on (version_id, chunk_index).
+ * That index also serves every lookup by version alone, so the older
+ * (version_id) index is dropped once the new one is valid.
+ *
+ * Built CONCURRENTLY so uploads keep writing while it builds. A build that
+ * was interrupted leaves an invalid index that IF NOT EXISTS would keep for
+ * good, so it is dropped first, unless another instance is building it now.
+ */
+async function ensureChunkPositionIndex(adminDb: AdminDb): Promise<void> {
+  await adminDb.execute(sql`
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = 'doc_chunks_version_chunk_idx'
+          AND NOT i.indisvalid
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_stat_progress_create_index p
+            WHERE p.index_relid = c.oid
+          )
+      ) THEN
+        DROP INDEX public.doc_chunks_version_chunk_idx;
+      END IF;
+    END $$;
+  `);
+  await adminDb.execute(sql`
+    CREATE INDEX CONCURRENTLY IF NOT EXISTS doc_chunks_version_chunk_idx
+    ON document_chunks (version_id, chunk_index)
+  `);
+  await adminDb.execute(sql`
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = 'doc_chunks_version_chunk_idx'
+          AND i.indisvalid
+      ) THEN
+        DROP INDEX IF EXISTS public.doc_chunks_version_idx;
+      END IF;
+    END $$;
+  `);
+}
+
 export async function initializeDatabase(): Promise<void> {
   const migrationPool = env.MIGRATION_DATABASE_URL
     ? new pg.Pool({
@@ -151,6 +206,7 @@ export async function initializeDatabase(): Promise<void> {
       embedding_model text,
       page_count integer NOT NULL DEFAULT 0,
       chunk_count integer NOT NULL DEFAULT 0,
+      token_count integer NOT NULL DEFAULT 0,
       table_count integer NOT NULL DEFAULT 0,
       file_size_bytes integer NOT NULL DEFAULT 0,
       file_hash text NOT NULL,
@@ -165,6 +221,12 @@ export async function initializeDatabase(): Promise<void> {
   await adminDb.execute(sql`
     ALTER TABLE document_versions
     ADD COLUMN IF NOT EXISTS llama_job_id text
+  `);
+  // Lets a question size its documents from the versions alone (see the
+  // backfill after document_chunks).
+  await adminDb.execute(sql`
+    ALTER TABLE document_versions
+    ADD COLUMN IF NOT EXISTS token_count integer NOT NULL DEFAULT 0
   `);
   await adminDb.execute(sql`
     CREATE UNIQUE INDEX IF NOT EXISTS doc_versions_doc_ver_idx
@@ -194,9 +256,7 @@ export async function initializeDatabase(): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `);
-  await adminDb.execute(sql`
-    CREATE INDEX IF NOT EXISTS doc_chunks_version_idx ON document_chunks (version_id)
-  `);
+  await ensureChunkPositionIndex(adminDb);
   await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS doc_chunks_user_doc_idx ON document_chunks (user_id, document_id)
   `);
@@ -206,6 +266,19 @@ export async function initializeDatabase(): Promise<void> {
   await adminDb.execute(sql`
     CREATE INDEX IF NOT EXISTS doc_chunks_embedding_hnsw_idx
     ON document_chunks USING hnsw (embedding vector_cosine_ops)
+  `);
+
+  // Versions ingested before token_count existed. Cheap once done: only
+  // versions still at 0 are summed, through the (version_id, chunk_index) index.
+  await adminDb.execute(sql`
+    UPDATE document_versions dv
+    SET token_count = COALESCE((
+      SELECT sum(c.token_count)::int
+      FROM document_chunks c
+      WHERE c.version_id = dv.id
+    ), 0)
+    WHERE dv.token_count = 0
+      AND dv.chunk_count > 0
   `);
 
   await adminDb.execute(sql`

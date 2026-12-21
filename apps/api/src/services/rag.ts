@@ -18,6 +18,12 @@ import { estimateTokenCount } from './chunker.js';
 import { buildExcerpt } from './citations.js';
 import { generateQueryEmbedding, generateQueryEmbeddings } from './providers.js';
 import { rerankCandidates } from './rerank.js';
+import {
+  FULL_CONTEXT_MAX_CHUNKS,
+  fitsWholeContext,
+  loadTenantMeta,
+  type TenantMeta,
+} from './tenant-meta.js';
 import type { SessionKeyOverrides } from './vault.js';
 
 export interface HybridCandidate {
@@ -79,12 +85,7 @@ const STRONG_LEXICAL_TAIL_FLOOR = 0.12;
 const RRF_TAIL_RATIO = 0.65;
 const LEXICAL_FLOOR = 0.04;
 const HIGH_CONFIDENCE_COMBO_LEXICAL = 0.12;
-/**
- * Document sets up to this size are sent whole instead of searched. Kept at
- * about what a search would send anyway, so it never costs noticeably more.
- */
-export const FULL_CONTEXT_MAX_TOKENS = 3_000;
-export const FULL_CONTEXT_MAX_CHUNKS = 40;
+export { FULL_CONTEXT_MAX_CHUNKS, FULL_CONTEXT_MAX_TOKENS } from './tenant-meta.js';
 /** Best hits of each search that rank fusion may never drop. */
 const PINNED_SEMANTIC_HITS = 3;
 const PINNED_LEXICAL_HITS = 2;
@@ -1269,14 +1270,6 @@ const neighborRowSchema = z.object({
   token_count: z.coerce.number(),
 });
 
-const tenantMetaRowSchema = z.object({
-  active_docs: z.coerce.number().optional(),
-  scoped_chunks: z.coerce.number().optional(),
-  scoped_tokens: z.coerce.number().optional(),
-  emb_provider: z.string().nullable().optional(),
-  emb_model: z.string().nullable().optional(),
-});
-
 type PassageRow = z.infer<typeof neighborRowSchema>;
 
 function toCandidate(
@@ -1511,32 +1504,92 @@ async function searchHybrid(
   );
 }
 
+/** Reads the passages that `clauses` name, from active ready versions only. */
+function buildNeighborQuery(userId: string, clauses: SQL[]): SQL {
+  return sql`
+    SELECT
+      c.id AS chunk_id,
+      c.document_id,
+      c.version_id,
+      c.chunk_index,
+      d.title AS document_title,
+      dv.version_number,
+      c.page_number,
+      c.section_path,
+      c.chunk_type,
+      c.content,
+      c.token_count
+    FROM document_chunks c
+    INNER JOIN document_versions dv ON dv.id = c.version_id
+    INNER JOIN documents d ON d.id = c.document_id
+    WHERE c.user_id = ${userId}::uuid
+      AND dv.user_id = ${userId}::uuid
+      AND dv.is_active = true
+      AND dv.status = 'ready'
+      AND d.user_id = ${userId}::uuid
+      AND (${sql.join(clauses, sql` OR `)})
+    ORDER BY c.chunk_index ASC
+  `;
+}
+
+const sectionRowSchema = neighborRowSchema.extend({
+  group_kind: z.string(),
+  group_parent: z.string(),
+  group_tokens: z.coerce.number(),
+});
+type SectionRow = z.infer<typeof sectionRowSchema>;
+
+interface TableToComplete {
+  versionId: string;
+  sectionPath: string;
+  bestRank: number;
+}
+interface SectionToComplete {
+  versionId: string;
+  parent: string;
+  count: number;
+  bestRank: number;
+}
+interface ClauseToComplete {
+  versionId: string;
+  sectionPath: string;
+  count: number;
+  bestRank: number;
+}
+
+/** What section completion will read, and what it needs to choose from the rows. */
+interface SectionCompletionPlan {
+  query: SQL;
+  tables: TableToComplete[];
+  sections: SectionToComplete[];
+  clauses: Map<string, ClauseToComplete>;
+  versions: Map<string, { count: number; bestRank: number }>;
+  broad: boolean;
+  wantsEveryItem: boolean;
+}
+
 /**
- * Adds the missing passages of a small clause when any of them is selected,
- * and of small sections that already have 2 or more selected passages, so a
- * table under "set out below" or a short sibling clause is not left out. Mutates `selected`; returns the new token total.
+ * Section completion adds the missing passages of a small clause when any of
+ * them is selected, and of small sections that already have 2 or more
+ * selected passages, so a table under "set out below" or a short sibling
+ * clause is not left out.
+ *
+ * This step works out what to read, from the scored passages only:
+ * neighbours and openings carry no scores, so the plan is the same before or
+ * after they are added, and the read can share their transaction. Null when
+ * no selected passage could need completing.
  */
-async function completeSmallSections(
+function planSectionCompletion(
   userId: string,
   selected: HybridCandidate[],
-  totalTokens: number,
   broad: boolean,
   wantsEveryItem: boolean,
   provider?: LlmProvider
-): Promise<number> {
+): SectionCompletionPlan | null {
   const thresholds = getSemanticThresholds(provider);
-  const tableGroups = new Map<
-    string,
-    { versionId: string; sectionPath: string; bestRank: number }
-  >();
-  const groups = new Map<
-    string,
-    { versionId: string; parent: string; count: number; bestRank: number }
-  >();
-  const clauses = new Map<
-    string,
-    { versionId: string; sectionPath: string; count: number; bestRank: number }
-  >();
+  const tableGroups = new Map<string, TableToComplete>();
+  const groups = new Map<string, SectionToComplete>();
+  const clauses = new Map<string, ClauseToComplete>();
   selected.forEach((c, rank) => {
     // Neighbours and openings carry no scores; they must not trigger completion.
     if (!c.versionId || !hasEvidence(c, thresholds)) return;
@@ -1578,16 +1631,11 @@ async function completeSmallSections(
       bestRank: Math.min(v?.bestRank ?? g.bestRank, g.bestRank),
     });
   }
-  if (versions.size === 0) return totalTokens;
+  if (versions.size === 0) return null;
 
   const maxGroupTokens = broad
     ? SECTION_GROUP_MAX_TOKENS_BROAD
     : SECTION_GROUP_MAX_TOKENS;
-  const sectionRowSchema = neighborRowSchema.extend({
-    group_kind: z.string(),
-    group_parent: z.string(),
-    group_tokens: z.coerce.number(),
-  });
   const rowColumns = sql`
     c.id AS chunk_id, c.document_id, c.version_id, c.chunk_index,
     d.title AS document_title, dv.version_number, c.page_number,
@@ -1687,33 +1735,52 @@ async function completeSmallSections(
         INNER JOIN documents d ON d.id = c.document_id
         WHERE c.user_id = ${userId}::uuid AND ${rowFilters}`;
 
-  let rows: z.infer<typeof sectionRowSchema>[];
-  try {
-    rows = await withTenantDb(userId, async (tx) => {
-      const result = await tx.execute(sql`
-        SELECT * FROM (
-          ${sectionPart ? sql`${sectionPart} UNION ALL` : sql``}
-          ${tablePart ? sql`${tablePart} UNION ALL` : sql``}
-          ${clausePart ? sql`${clausePart} UNION ALL` : sql``}
-          ${documentPart}
-        ) m
-        ORDER BY m.version_id, m.chunk_index
-      `);
-      return z.array(sectionRowSchema).parse(result.rows);
-    });
-  } catch {
-    console.warn('[rag] section completion skipped: query failed');
-    return totalTokens;
-  }
+  return {
+    query: sql`
+      SELECT * FROM (
+        ${sectionPart ? sql`${sectionPart} UNION ALL` : sql``}
+        ${tablePart ? sql`${tablePart} UNION ALL` : sql``}
+        ${clausePart ? sql`${clausePart} UNION ALL` : sql``}
+        ${documentPart}
+      ) m
+      ORDER BY m.version_id, m.chunk_index
+    `,
+    tables: tableList,
+    sections: wanted,
+    clauses,
+    versions,
+    broad,
+    wantsEveryItem,
+  };
+}
 
+async function readSectionRows(
+  tx: TenantDb,
+  plan: SectionCompletionPlan
+): Promise<SectionRow[]> {
+  const result = await tx.execute(plan.query);
+  return z.array(sectionRowSchema).parse(result.rows);
+}
+
+/**
+ * Adds the passages `planSectionCompletion` read to `selected`, within the
+ * token caps. Mutates `selected`; returns the new token total.
+ */
+function applySectionCompletion(
+  plan: SectionCompletionPlan,
+  rows: SectionRow[],
+  selected: HybridCandidate[],
+  totalTokens: number
+): number {
+  const { tables: tableList, sections: wanted, clauses, versions, broad, wantsEveryItem } = plan;
   const selectedIds = new Set(selected.map((c) => c.chunkId));
   const fingerprints = new Set(selected.map((c) => computeContentFingerprint(c.content)));
-  const toAdd = new Map<string, z.infer<typeof sectionRowSchema>[]>();
+  const toAdd = new Map<string, SectionRow[]>();
   const summaries: SectionGroup[] = [];
   const tableSummaries: TableGroup[] = [];
   const summarize = (
     group: Omit<SectionGroup, 'totalTokens' | 'missingTokens'>,
-    members: z.infer<typeof sectionRowSchema>[]
+    members: SectionRow[]
   ) => {
     if (members.length === 0) return;
     const seen = new Set(fingerprints);
@@ -1833,61 +1900,6 @@ async function completeSmallSections(
   return total;
 }
 
-interface TenantMeta {
-  activeDocumentCount: number;
-  scopedChunks: number;
-  scopedTokens: number;
-  embeddingProvider: LlmProvider | null;
-  embeddingModel: string | null;
-}
-
-/** Document count, size and embedding model of the documents a question may search. */
-async function loadTenantMeta(
-  userId: string,
-  docFilterClause: SQL
-): Promise<TenantMeta> {
-  return withTenantDb(userId, async (tx) => {
-    const countRes = await tx.execute(sql`
-      SELECT
-        count(DISTINCT dv.document_id)::int AS active_docs,
-        (
-          SELECT count(*)::int FROM document_chunks c
-          INNER JOIN document_versions v ON v.id = c.version_id
-          WHERE c.user_id = ${userId}::uuid AND v.is_active = true
-            AND v.status = 'ready' ${docFilterClause}
-        ) AS scoped_chunks,
-        (
-          SELECT coalesce(sum(c.token_count), 0)::int FROM document_chunks c
-          INNER JOIN document_versions v ON v.id = c.version_id
-          WHERE c.user_id = ${userId}::uuid AND v.is_active = true
-            AND v.status = 'ready' ${docFilterClause}
-        ) AS scoped_tokens,
-        max(dv.embedding_provider) AS emb_provider,
-        max(dv.embedding_model) AS emb_model
-      FROM document_versions dv
-      WHERE dv.user_id = ${userId}::uuid
-        AND dv.is_active = true
-        AND dv.status = 'ready'
-    `);
-    const parsedRow = tenantMetaRowSchema.safeParse(countRes.rows[0]);
-    const row = parsedRow.success ? parsedRow.data : undefined;
-
-    const embStr = row?.emb_provider;
-    const embeddingProvider: LlmProvider | null =
-      embStr === LLM_PROVIDERS.GOOGLE || embStr === LLM_PROVIDERS.OPENAI
-        ? embStr
-        : null;
-
-    return {
-      activeDocumentCount: Number(row?.active_docs ?? 0),
-      scopedChunks: row?.scoped_chunks ?? 0,
-      scopedTokens: row?.scoped_tokens ?? 0,
-      embeddingProvider,
-      embeddingModel: row?.emb_model ?? null,
-    };
-  });
-}
-
 export async function retrieveGroundedContext(params: {
   userId: string;
   query: string;
@@ -1900,6 +1912,11 @@ export async function retrieveGroundedContext(params: {
    * searches and normal completion.
    */
   plan?: Promise<SearchPlan>;
+  /**
+   * Already read for this turn with the same `documentIds`; saves a
+   * transaction on every search round. Read here when missing.
+   */
+  tenantMeta?: TenantMeta;
 }): Promise<RetrievalOutput> {
   const { userId, query, documentIds, sessionOverrides, abortSignal } = params;
   const docFilterClause = buildDocumentFilter(documentIds);
@@ -1909,7 +1926,9 @@ export async function retrieveGroundedContext(params: {
   );
 
   // Step 1: Discover active document count & consistent embedding provider/model for this tenant
-  const tenantMeta = await loadTenantMeta(userId, docFilterClause);
+  const tenantMeta =
+    params.tenantMeta ??
+    (await withTenantDb(userId, (tx) => loadTenantMeta(tx, userId, documentIds)));
 
   if (tenantMeta.activeDocumentCount === 0) {
     return {
@@ -1928,9 +1947,7 @@ export async function retrieveGroundedContext(params: {
     };
   }
 
-  const fitsWhole =
-    tenantMeta.scopedTokens <= FULL_CONTEXT_MAX_TOKENS &&
-    tenantMeta.scopedChunks <= FULL_CONTEXT_MAX_CHUNKS;
+  const fitsWhole = fitsWholeContext(tenantMeta);
 
   // Embeds the extra queries as soon as the helper has them. A document set
   // sent whole needs them only if the question alone finds nothing.
@@ -2148,8 +2165,6 @@ export async function retrieveGroundedContext(params: {
   const selected: HybridCandidate[] = [...initialSelection.selected];
   let totalTokens = initialSelection.totalTokens;
 
-  // Neighbor chunk expansion: fetch immediate adjacent chunks (idx - 1, idx + 1) for the top hit
-  // so split tables or clauses are never cut in half without dragging in unrelated sections.
   const topHitsForNeighbors = selected
     .slice(0, 1)
     .filter(
@@ -2157,47 +2172,58 @@ export async function retrieveGroundedContext(params: {
         typeof hit.versionId === 'string' && typeof hit.chunkIndex === 'number'
     );
 
-  if (topHitsForNeighbors.length > 0 && totalTokens < limits.maxTokens) {
-    const neighborClauses = [
-      ...topHitsForNeighbors.map(
-        (hit) =>
-          sql`(c.version_id = ${hit.versionId}::uuid AND c.chunk_index IN (${hit.chunkIndex - 1}, ${hit.chunkIndex + 1}))`
-      ),
-      ...findMainVersionIds(selected).map(
-        (versionId) =>
-          sql`(c.version_id = ${versionId}::uuid AND c.chunk_index = 0 AND c.token_count <= ${OPENING_MAX_TOKENS})`
-      ),
-    ];
+  const wantsNeighbors =
+    topHitsForNeighbors.length > 0 && totalTokens < limits.maxTokens;
+  const neighborQuery = wantsNeighbors
+    ? buildNeighborQuery(userId, [
+        ...topHitsForNeighbors.map(
+          (hit) =>
+            sql`(c.version_id = ${hit.versionId}::uuid AND c.chunk_index IN (${hit.chunkIndex - 1}, ${hit.chunkIndex + 1}))`
+        ),
+        ...findMainVersionIds(selected).map(
+          (versionId) =>
+            sql`(c.version_id = ${versionId}::uuid AND c.chunk_index = 0 AND c.token_count <= ${OPENING_MAX_TOKENS})`
+        ),
+      ])
+    : null;
+  const completion = planSectionCompletion(
+    userId,
+    selected,
+    isBroadQuestion(query),
+    (await params.plan?.then(
+      (plan) => plan.wantsEveryItem,
+      () => false
+    )) ?? false,
+    queryEmbed.provider
+  );
 
-    const neighborRows = await withTenantDb(userId, async (tx) => {
-      const neighborResult = await tx.execute(sql`
-        SELECT
-          c.id AS chunk_id,
-          c.document_id,
-          c.version_id,
-          c.chunk_index,
-          d.title AS document_title,
-          dv.version_number,
-          c.page_number,
-          c.section_path,
-          c.chunk_type,
-          c.content,
-          c.token_count
-        FROM document_chunks c
-        INNER JOIN document_versions dv ON dv.id = c.version_id
-        INNER JOIN documents d ON d.id = c.document_id
-        WHERE c.user_id = ${userId}::uuid
-          AND dv.user_id = ${userId}::uuid
-          AND dv.is_active = true
-          AND dv.status = 'ready'
-          AND d.user_id = ${userId}::uuid
-          AND (${sql.join(neighborClauses, sql` OR `)})
-        ORDER BY c.chunk_index ASC
-      `);
+  // Neighbours and section completion read in one transaction. Completion is
+  // best effort: if its read fails, the neighbours are read again on their own.
+  const readNeighbors = async (tx: TenantDb): Promise<PassageRow[]> =>
+    neighborQuery
+      ? z.array(neighborRowSchema).parse((await tx.execute(neighborQuery)).rows)
+      : [];
+  let neighborRows: PassageRow[] = [];
+  let sectionRows: SectionRow[] | null = null;
+  if (neighborQuery || completion) {
+    try {
+      [neighborRows, sectionRows] = await withTenantDb(userId, async (tx) => [
+        await readNeighbors(tx),
+        completion ? await readSectionRows(tx, completion) : null,
+      ]);
+    } catch (error) {
+      if (!completion) {
+        throw error;
+      }
+      // Usually the completion read; if it was the neighbours, the retry throws.
+      console.warn('[rag] section completion skipped: query failed');
+      neighborRows = neighborQuery ? await withTenantDb(userId, readNeighbors) : [];
+    }
+  }
 
-      return z.array(neighborRowSchema).parse(neighborResult.rows);
-    });
-
+  // Neighbor chunk expansion: the chunks either side of the top hit, so split
+  // tables or clauses are never cut in half, plus short document openings.
+  if (wantsNeighbors) {
     const selectedChunkIds = new Set(selected.map((item) => item.chunkId));
     const selectedFingerprints = new Set(
       selected.map((item) => computeContentFingerprint(item.content))
@@ -2239,17 +2265,9 @@ export async function retrieveGroundedContext(params: {
     }
   }
 
-  totalTokens = await completeSmallSections(
-    userId,
-    selected,
-    totalTokens,
-    isBroadQuestion(query),
-    (await params.plan?.then(
-      (plan) => plan.wantsEveryItem,
-      () => false
-    )) ?? false,
-    queryEmbed.provider
-  );
+  if (completion && sectionRows) {
+    totalTokens = applySectionCompletion(completion, sectionRows, selected, totalTokens);
+  }
 
   const citations = toCitations(selected);
 
@@ -2296,7 +2314,9 @@ export async function searchHybridQueries(params: {
   const topPerQuery = params.topPerQuery ?? FOCUSED_MAX_CHUNKS;
   const queries = params.queries.filter((q) => q.trim().length > 0);
   const docFilterClause = buildDocumentFilter(documentIds);
-  const tenantMeta = await loadTenantMeta(userId, docFilterClause);
+  const tenantMeta = await withTenantDb(userId, (tx) =>
+    loadTenantMeta(tx, userId, documentIds)
+  );
   if (tenantMeta.activeDocumentCount === 0 || queries.length === 0) {
     return {
       perQuery: queries.map(() => []),

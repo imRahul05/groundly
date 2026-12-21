@@ -1,8 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { KEY_PROVIDERS, type KeyProvider } from '@groundly/shared';
 import { env } from '../config/env.js';
-import { withTenantDb } from '../db/client.js';
+import { withTenantDb, type TenantDb } from '../db/client.js';
 import { userApiKeys } from '../db/schema.js';
 
 export interface EncryptedSecret {
@@ -139,6 +140,78 @@ export function extractSessionOverrides(
   return overrides;
 }
 
+type StoredKey = Pick<EncryptedSecret, 'encryptedKey' | 'iv' | 'authTag'>;
+
+/**
+ * A user's stored keys, read once for a whole request. Keys stay encrypted
+ * here and are decrypted only when a call resolves one.
+ */
+export interface VaultSnapshot {
+  readonly userId: string;
+  readonly keys: ReadonlyMap<string, StoredKey>;
+}
+
+/** Reads every stored key of the user in the caller's transaction. */
+export async function loadVaultSnapshot(
+  tx: TenantDb,
+  userId: string
+): Promise<VaultSnapshot> {
+  const rows = await tx
+    .select({
+      provider: userApiKeys.provider,
+      encryptedKey: userApiKeys.encryptedKey,
+      iv: userApiKeys.iv,
+      authTag: userApiKeys.authTag,
+    })
+    .from(userApiKeys)
+    .where(eq(userApiKeys.userId, userId));
+  return {
+    userId,
+    keys: new Map(rows.map(({ provider, ...key }) => [provider, key])),
+  };
+}
+
+const requestVault = new AsyncLocalStorage<VaultSnapshot>();
+
+/**
+ * Runs `operation` with `snapshot` standing in for the user's stored keys.
+ * A chat turn resolves keys for the answer model, the helper model and every
+ * embedding call; inside this scope they all come from the one read made
+ * when the turn started, instead of a transaction each. A key saved or
+ * deleted meanwhile applies from the next request. Calls for any other user
+ * still read the database.
+ */
+export function withVaultSnapshot<T>(
+  snapshot: VaultSnapshot,
+  operation: () => Promise<T>
+): Promise<T> {
+  return requestVault.run(snapshot, operation);
+}
+
+async function readStoredKey(
+  userId: string,
+  provider: KeyProvider
+): Promise<StoredKey | null> {
+  const snapshot = requestVault.getStore();
+  if (snapshot && snapshot.userId === userId) {
+    return snapshot.keys.get(provider) ?? null;
+  }
+  return withTenantDb(userId, async (tx) => {
+    const rows = await tx
+      .select({
+        encryptedKey: userApiKeys.encryptedKey,
+        iv: userApiKeys.iv,
+        authTag: userApiKeys.authTag,
+      })
+      .from(userApiKeys)
+      .where(
+        and(eq(userApiKeys.userId, userId), eq(userApiKeys.provider, provider))
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  });
+}
+
 export async function resolveProviderKey(
   userId: string,
   provider: KeyProvider,
@@ -158,26 +231,9 @@ export async function resolveProviderKey(
     return { apiKey: sessionKey, source: 'session' };
   }
 
-  const stored = await withTenantDb(userId, async (tx) => {
-    const rows = await tx
-      .select()
-      .from(userApiKeys)
-      .where(
-        and(eq(userApiKeys.userId, userId), eq(userApiKeys.provider, provider))
-      )
-      .limit(1);
-    return rows[0] ?? null;
-  });
-
+  const stored = await readStoredKey(userId, provider);
   if (stored) {
-    return {
-      apiKey: decryptApiKey({
-        encryptedKey: stored.encryptedKey,
-        iv: stored.iv,
-        authTag: stored.authTag,
-      }),
-      source: 'vault',
-    };
+    return { apiKey: decryptApiKey(stored), source: 'vault' };
   }
 
   const demoKey = getDemoKeyForProvider(provider);

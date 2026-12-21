@@ -29,7 +29,7 @@ import {
 } from '../services/vault.js';
 import { listProviderModels } from '../services/extra-providers.js';
 import { testProviderCredential } from '../services/providers.js';
-import { getDemoTokensPerAnswer } from '../services/demo-quota.js';
+import { loadDemoTokensPerAnswer } from '../services/demo-quota.js';
 
 export const keysRouter = Router();
 
@@ -45,6 +45,7 @@ keysRouter.get('/', async (req: Request, res: Response) => {
     activeEmbeddingProvider,
     demoTokensUsed,
     demoLlamaparseCreditsUsed,
+    tokensPerAnswer,
   } = await withTenantDb(authReq.user.userId, async (tx) => {
       const rows = await tx
         .select({
@@ -86,6 +87,7 @@ keysRouter.get('/', async (req: Request, res: Response) => {
         activeEmbeddingProvider: validEmb,
         demoTokensUsed: userRow?.demoTokensUsed ?? 0,
         demoLlamaparseCreditsUsed: userRow?.demoLlamaparseCreditsUsed ?? 0,
+        tokensPerAnswer: await loadDemoTokensPerAnswer(tx, authReq.user.userId),
       };
     });
 
@@ -112,8 +114,6 @@ keysRouter.get('/', async (req: Request, res: Response) => {
       updatedAt: entry?.updatedAt.toISOString() ?? null,
     };
   });
-
-  const tokensPerAnswer = await getDemoTokensPerAnswer(authReq.user.userId);
 
   res.json({
     keys,

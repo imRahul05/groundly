@@ -15,7 +15,7 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth.js';
 
-import { hydrateCitations } from '../services/citations.js';
+import { hydrateCitations, toHistoryCitations } from '../services/citations.js';
 import { verifyGroundedAnswer } from '../services/rag.js';
 
 export const conversationsRouter = Router();
@@ -105,13 +105,14 @@ conversationsRouter.get('/:id/messages', async (req: Request, res: Response) => 
       rows.map((m) => m.citations ?? [])
     );
 
+    // Verification needs the full passages; the response needs only excerpts.
     const serialized: PersistedMessage[] = rows.map((m, i) => ({
       id: m.id,
       conversationId: m.conversationId,
       role: m.role === 'user' ? 'user' : 'assistant',
       content: m.content,
       reasoning: m.reasoning,
-      citations: citationLists[i] ?? [],
+      citations: toHistoryCitations(citationLists[i] ?? []),
       trace: m.trace ?? [],
       usage: m.usage ?? null,
       confidence:

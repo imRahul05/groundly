@@ -150,6 +150,8 @@ export const documentVersions = pgTable(
     embeddingModel: text('embedding_model'),
     pageCount: integer('page_count').notNull().default(0),
     chunkCount: integer('chunk_count').notNull().default(0),
+    /** Sum of the chunks' token counts, so a question can size its documents without reading every chunk. */
+    tokenCount: integer('token_count').notNull().default(0),
     tableCount: integer('table_count').notNull().default(0),
     fileSizeBytes: integer('file_size_bytes').notNull().default(0),
     fileHash: text('file_hash').notNull(),
@@ -190,7 +192,8 @@ export const documentChunks = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    index('doc_chunks_version_idx').on(table.versionId),
+    // Serves version-wide reads too, so there is no separate (version_id) index.
+    index('doc_chunks_version_chunk_idx').on(table.versionId, table.chunkIndex),
     index('doc_chunks_user_doc_idx').on(table.userId, table.documentId),
   ]
 );

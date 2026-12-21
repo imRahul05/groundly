@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   ALLOWED_EXTENSIONS,
@@ -72,6 +72,13 @@ const upload = multer({
 
 const uuidSchema = z.string().uuid();
 
+const IN_PROGRESS_STATUSES = [
+  DOCUMENT_STATUSES.QUEUED,
+  DOCUMENT_STATUSES.PARSING,
+  DOCUMENT_STATUSES.CHUNKING,
+  DOCUMENT_STATUSES.EMBEDDING,
+];
+
 const EXTENSION_CONTENT_TYPES: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.docx':
@@ -134,15 +141,48 @@ documentsRouter.get('/', async (req: Request, res: Response) => {
         return [];
       }
 
-      const versions = await tx
-        .select()
+      // The list shows only each document's active and newest version, so
+      // only those rows are loaded, with a count of all its versions. Any
+      // version still processing is loaded too, so maintenance runs for it.
+      // This is the upload status poll; the rest is left to the detail view.
+      const ranked = tx
+        .select({
+          ...getTableColumns(documentVersions),
+          newestRank: sql<number>`row_number() OVER (
+            PARTITION BY ${documentVersions.documentId}
+            ORDER BY ${documentVersions.versionNumber} DESC
+          )`
+            .mapWith(Number)
+            .as('newest_rank'),
+          versionCount: sql<number>`count(*) OVER (PARTITION BY ${documentVersions.documentId})`
+            .mapWith(Number)
+            .as('version_count'),
+        })
         .from(documentVersions)
         .where(eq(documentVersions.userId, authReq.user.userId))
-        .orderBy(desc(documentVersions.versionNumber));
+        .as('ranked');
+      const versions = await tx
+        .select()
+        .from(ranked)
+        .where(
+          or(
+            eq(ranked.newestRank, 1),
+            eq(ranked.isActive, true),
+            inArray(ranked.status, IN_PROGRESS_STATUSES)
+          )
+        )
+        .orderBy(desc(ranked.versionNumber));
 
-      const versionsByDoc = new Map<string, DocumentVersionItem[]>();
-      for (const ver of versions) {
-        const list = versionsByDoc.get(ver.documentId) ?? [];
+      const versionsByDoc = new Map<
+        string,
+        { active: DocumentVersionItem | null; latest: DocumentVersionItem | null; count: number }
+      >();
+      for (const { newestRank, versionCount, ...ver } of versions) {
+        const entry = versionsByDoc.get(ver.documentId) ?? {
+          active: null,
+          latest: null,
+          count: versionCount,
+        };
         const serialized = serializeVersion(ver);
         if (
           serialized.status !== DOCUMENT_STATUSES.READY &&
@@ -150,15 +190,17 @@ documentsRouter.get('/', async (req: Request, res: Response) => {
         ) {
           hasInProgressVersion = true;
         }
-        list.push(serialized);
-        versionsByDoc.set(ver.documentId, list);
+        if (newestRank === 1) {
+          entry.latest = serialized;
+        }
+        if (serialized.isActive) {
+          entry.active ??= serialized;
+        }
+        versionsByDoc.set(ver.documentId, entry);
       }
 
       return docs.map((doc) => {
-        const docVersions = versionsByDoc.get(doc.id) ?? [];
-        const activeVersion =
-          docVersions.find((v) => v.isActive) ?? null;
-        const latestVersion = docVersions[0] ?? null;
+        const docVersions = versionsByDoc.get(doc.id);
 
         return {
           id: doc.id,
@@ -166,9 +208,9 @@ documentsRouter.get('/', async (req: Request, res: Response) => {
           canonicalFilename: doc.canonicalFilename,
           mimeType: doc.mimeType,
           activeVersionId: doc.activeVersionId,
-          activeVersion,
-          latestVersion,
-          versionCount: docVersions.length,
+          activeVersion: docVersions?.active ?? null,
+          latestVersion: docVersions?.latest ?? null,
+          versionCount: docVersions?.count ?? 0,
           createdAt: doc.createdAt.toISOString(),
           updatedAt: doc.updatedAt.toISOString(),
         };

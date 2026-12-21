@@ -229,6 +229,7 @@ export async function finalizeParsedDocumentVersion(params: {
         embeddingModel: embedResult.modelName,
         pageCount: parsed.pageCount,
         chunkCount: chunks.length,
+        tokenCount: chunks.reduce((sum, chunk) => sum + chunk.tokenCount, 0),
         tableCount,
         summary: orientation.summary,
         suggestedQuestions: orientation.suggestedQuestions,

@@ -57,6 +57,8 @@ async function seedUser(label: string, titles: string[]): Promise<Seeded> {
         isActive: true,
         embeddingProvider: 'google',
         embeddingModel: 'gemini-embedding-001',
+        chunkCount: 2,
+        tokenCount: 200,
       });
       await tx.update(documents).set({ activeVersionId: versionId }).where(eq(documents.id, documentId));
       for (const index of [0, 1]) {

@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { withTenantDb } from '../db/client.js';
-import { FULL_CONTEXT_MAX_CHUNKS, FULL_CONTEXT_MAX_TOKENS } from './rag.js';
+import { fitsWholeContext } from './tenant-meta.js';
 
 export interface SearchOutline {
   text: string;
@@ -189,9 +189,7 @@ export async function loadSearchOutline(params: {
 
   const totalChunks = rows.reduce((sum, row) => sum + row.chunk_count, 0);
   const totalTokens = rows.reduce((sum, row) => sum + row.token_count, 0);
-  const isSmall =
-    totalTokens <= FULL_CONTEXT_MAX_TOKENS &&
-    totalChunks <= FULL_CONTEXT_MAX_CHUNKS;
+  const isSmall = fitsWholeContext({ scopedChunks: totalChunks, scopedTokens: totalTokens });
   if (isSmall) {
     return { text: '', isSmall: true };
   }
