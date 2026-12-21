@@ -105,7 +105,7 @@ describe('resolving extra provider models', () => {
 
   it('uses the preset helper model, or none', () => {
     expect(getFastRouterModelId(LLM_PROVIDERS.NVIDIA)).toBe(
-      toProviderModelId(LLM_PROVIDERS.NVIDIA, 'nvidia/nemotron-3.5-bolt-e4b')
+      toProviderModelId(LLM_PROVIDERS.NVIDIA, 'nvidia/nemotron-3.5-lightning-30b-a3b')
     );
     expect(getFastRouterModelId(LLM_PROVIDERS.OPENROUTER)).toBeNull();
     expect(getHelperReasoning(LLM_PROVIDERS.NVIDIA)).toBe('provider-default');

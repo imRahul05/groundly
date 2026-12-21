@@ -20,6 +20,9 @@ const GENERIC_GENERATION_ERROR =
 const CONTEXT_OVERFLOW_PATTERN =
   /context[_ -]?length|maximum context|too many tokens|token limit|prompt is too long|exceeds.*context/i;
 
+const DEGRADED_ENDPOINT_PATTERN =
+  /degraded function|cannot be invoked|model.*unavailable|endpoint.*degraded/i;
+
 const SECRET_PATTERN =
   /\b(?:Bearer\s+[^\s"']+|nvapi-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{16,})\b/gi;
 
@@ -66,6 +69,9 @@ export function toClientErrorMessage(
       CONTEXT_OVERFLOW_PATTERN.test(rawDetail)
     ) {
       return 'This question and retrieved document context exceeded the model’s context window. Try scoping to fewer documents or starting a new chat.';
+    }
+    if (status === 400 && DEGRADED_ENDPOINT_PATTERN.test(rawDetail)) {
+      return 'This model endpoint is currently degraded or unavailable on the provider. Please select another model.';
     }
     if (status === 400 || status === 422) {
       return 'The model provider rejected the request parameters for this model. Try another model or adjust your prompt.';

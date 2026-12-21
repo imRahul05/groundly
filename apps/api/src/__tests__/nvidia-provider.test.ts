@@ -26,19 +26,25 @@ describe('NVIDIA provider registration & verified catalogue', () => {
     expect(preset.keyUrl).toBe('https://build.nvidia.com');
     expect(preset.keyCheck).toEqual({
       kind: 'chat',
-      model: 'nvidia/nemotron-3.5-bolt-e4b',
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      fallbackModels: ['nvidia/nemotron-3.5-super-vl-120b-a12b'],
+      disableThinking: true,
     });
 
     const models = getModelsByProvider(LLM_PROVIDERS.NVIDIA);
     expect(models.map((m) => m.id)).toEqual([
       'nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b',
-      'nvidia:nvidia/nemotron-3.5-bolt-e4b',
       'nvidia:nvidia/nemotron-3.5-lightning-30b-a3b',
+      'nvidia:nvidia/nemotron-3.5-bolt-e4b',
       'nvidia:nvidia/nemotron-3-ultra-550b-a55b',
     ]);
 
+    expect(models[0]?.availabilityStatus).toBe(MODEL_AVAILABILITY_STATUSES.AVAILABLE);
+    expect(models[1]?.availabilityStatus).toBe(MODEL_AVAILABILITY_STATUSES.AVAILABLE);
+    expect(models[2]?.availabilityStatus).toBe(MODEL_AVAILABILITY_STATUSES.LIMITED);
+    expect(models[3]?.availabilityStatus).toBe(MODEL_AVAILABILITY_STATUSES.LIMITED);
+
     for (const model of models) {
-      expect(model.availabilityStatus).toBe(MODEL_AVAILABILITY_STATUSES.AVAILABLE);
       expect(model.pricingCategory).toBe(MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT);
       expect(model.requiresByok).toBe(true);
       expect(model.isReasoningCapable).toBe(true);
@@ -120,9 +126,18 @@ describe('NVIDIA live /models filtering & key verification (mocked)', () => {
     expect(forbidden.message).toContain('403');
 
     fetchSpy.mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    fetchSpy.mockResolvedValueOnce(new Response('{}', { status: 404 }));
     const missing = await testExtraProviderKey(EXTRA_LLM_PROVIDERS.NVIDIA, 'nvapi-valid-key-123456');
     expect(missing.isValid).toBe(false);
     expect(missing.message).toContain('404');
+
+    // Falls back to Super VL when the primary verification model times out
+    const timeoutErr = new Error('The operation timed out');
+    timeoutErr.name = 'TimeoutError';
+    fetchSpy.mockRejectedValueOnce(timeoutErr);
+    fetchSpy.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    const recovered = await testExtraProviderKey(EXTRA_LLM_PROVIDERS.NVIDIA, 'nvapi-valid-key-123456');
+    expect(recovered.isValid).toBe(true);
 
     fetchSpy.mockResolvedValueOnce(new Response('{}', { status: 429 }));
     const rateLimited = await testExtraProviderKey(EXTRA_LLM_PROVIDERS.NVIDIA, 'nvapi-valid-key-123456');
@@ -169,6 +184,11 @@ describe('NVIDIA API key encryption & error handling', () => {
     expect(
       toClientErrorMessage(makeApiErr(400, 'maximum context length exceeded'))
     ).toMatch(/context window/i);
+    expect(
+      toClientErrorMessage(
+        makeApiErr(400, 'Bad Request', '{"detail":"DEGRADED function cannot be invoked"}')
+      )
+    ).toMatch(/degraded or unavailable/i);
     expect(toClientErrorMessage(makeApiErr(503, 'Service Unavailable'))).toMatch(/having trouble/i);
 
     const timeout = new Error('The operation timed out');
