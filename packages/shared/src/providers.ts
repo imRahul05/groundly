@@ -47,9 +47,15 @@ export type KeyCheck =
   | { kind: 'get'; path: string }
   /**
    * A one-token chat call. Used where `/models` answers without a key, so a
-   * plain list request would accept any key.
+   * plain list request would accept any key. Optional `fallbackModels` guard
+   * against a single hosted function being temporarily degraded or slow.
    */
-  | { kind: 'chat'; model: string };
+  | {
+      kind: 'chat';
+      model: string;
+      fallbackModels?: readonly string[];
+      disableThinking?: boolean;
+    };
 
 export const MODEL_PRICING_CATEGORIES = {
   NVIDIA_FREE_ENDPOINT: 'nvidia-free-endpoint',
@@ -258,13 +264,20 @@ export const PROVIDER_PRESETS: Record<ExtraLlmProvider, ProviderPreset> = {
     baseURL: 'https://integrate.api.nvidia.com/v1',
     keyUrl: 'https://build.nvidia.com',
     // NVIDIA's model list is public, so only a real call proves the key.
-    keyCheck: { kind: 'chat', model: 'nvidia/nemotron-3.5-bolt-e4b' },
+    // Use Lightning (verified ~0.4s with thinking disabled) and fall back to
+    // Super VL if a single hosted function is temporarily degraded or slow.
+    keyCheck: {
+      kind: 'chat',
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      fallbackModels: ['nvidia/nemotron-3.5-super-vl-120b-a12b'],
+      disableThinking: true,
+    },
     monogram: 'NV',
     defaultContextWindow: 128 * K,
     maxOutputTokens: 16 * K,
     reasoningControl: false,
     structuredOutputs: true,
-    helperModel: 'nvidia/nemotron-3.5-bolt-e4b',
+    helperModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     featuredModels: [
       {
         model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
@@ -286,25 +299,7 @@ export const PROVIDER_PRESETS: Record<ExtraLlmProvider, ProviderPreset> = {
         supportsStructuredOutput: true,
         supportsStreaming: true,
         specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
-        lastVerifiedAt: '2026-12-20',
-      },
-      {
-        model: 'nvidia/nemotron-3.5-bolt-e4b',
-        label: 'Nemotron 3.5 Bolt',
-        description: 'Compact reasoning model for everyday document questions',
-        contextWindow: 64 * K,
-        tier: 'fast',
-        availabilityStatus: MODEL_AVAILABILITY_STATUSES.AVAILABLE,
-        pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
-        requiresByok: true,
-        inputModalities: [MODEL_MODALITIES.TEXT],
-        outputModalities: [MODEL_MODALITIES.TEXT],
-        isReasoningCapable: true,
-        supportsToolCalling: true,
-        supportsStructuredOutput: true,
-        supportsStreaming: true,
-        specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
-        lastVerifiedAt: '2026-12-20',
+        lastVerifiedAt: '2026-12-21',
       },
       {
         model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
@@ -322,15 +317,15 @@ export const PROVIDER_PRESETS: Record<ExtraLlmProvider, ProviderPreset> = {
         supportsStructuredOutput: true,
         supportsStreaming: true,
         specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
-        lastVerifiedAt: '2026-12-20',
+        lastVerifiedAt: '2026-12-21',
       },
       {
-        model: 'nvidia/nemotron-3-ultra-550b-a55b',
-        label: 'Nemotron 3 Ultra',
-        description: '550B flagship reasoning model for the hardest document questions',
-        contextWindow: 1_000 * K,
-        tier: 'flagship',
-        availabilityStatus: MODEL_AVAILABILITY_STATUSES.AVAILABLE,
+        model: 'nvidia/nemotron-3.5-bolt-e4b',
+        label: 'Nemotron 3.5 Bolt',
+        description: 'Compact reasoning model (hosted endpoint may respond slowly)',
+        contextWindow: 64 * K,
+        tier: 'fast',
+        availabilityStatus: MODEL_AVAILABILITY_STATUSES.LIMITED,
         pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
         requiresByok: true,
         inputModalities: [MODEL_MODALITIES.TEXT],
@@ -340,7 +335,25 @@ export const PROVIDER_PRESETS: Record<ExtraLlmProvider, ProviderPreset> = {
         supportsStructuredOutput: true,
         supportsStreaming: true,
         specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
-        lastVerifiedAt: '2026-12-20',
+        lastVerifiedAt: '2026-12-21',
+      },
+      {
+        model: 'nvidia/nemotron-3-ultra-550b-a55b',
+        label: 'Nemotron 3 Ultra',
+        description: '550B flagship reasoning model (hosted availability varies)',
+        contextWindow: 1_000 * K,
+        tier: 'flagship',
+        availabilityStatus: MODEL_AVAILABILITY_STATUSES.LIMITED,
+        pricingCategory: MODEL_PRICING_CATEGORIES.NVIDIA_FREE_ENDPOINT,
+        requiresByok: true,
+        inputModalities: [MODEL_MODALITIES.TEXT],
+        outputModalities: [MODEL_MODALITIES.TEXT],
+        isReasoningCapable: true,
+        supportsToolCalling: true,
+        supportsStructuredOutput: true,
+        supportsStreaming: true,
+        specialisedCategory: SPECIALISED_MODEL_CATEGORIES.CHAT,
+        lastVerifiedAt: '2026-12-21',
       },
     ],
     freeNote:

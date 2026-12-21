@@ -186,55 +186,103 @@ export async function testExtraProviderKey(
     return { isValid: false, message: `${preset.label} is not set up on this server.` };
   }
   const check = preset.keyCheck;
-  let res: Response;
-  try {
-    res =
-      check.kind === 'get'
-        ? await fetch(`${baseURL}${check.path}`, {
-            headers: { Authorization: `Bearer ${apiKey}`, ...attributionHeaders(provider) },
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-          })
-        : await fetch(`${baseURL}/chat/completions`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              model: check.model,
-              messages: [{ role: 'user', content: 'Hi' }],
-              max_tokens: 1,
-            }),
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 3),
-          });
-  } catch (err) {
-    const isTimeout =
-      err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+
+  if (check.kind === 'get') {
+    let res: Response;
+    try {
+      res = await fetch(`${baseURL}${check.path}`, {
+        headers: { Authorization: `Bearer ${apiKey}`, ...attributionHeaders(provider) },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      const isTimeout =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      return {
+        isValid: false,
+        message: isTimeout
+          ? `${preset.label} took too long to respond. Please try again.`
+          : `Could not reach ${preset.label} to verify this key.`,
+      };
+    }
+    return mapKeyCheckStatus(preset.label, res.status);
+  }
+
+  const candidateModels = [check.model, ...(check.fallbackModels ?? [])];
+  let lastResult: { isValid: boolean; message: string } = {
+    isValid: false,
+    message: `Could not reach ${preset.label} to verify this key.`,
+  };
+
+  for (const model of candidateModels) {
+    let res: Response;
+    try {
+      res = await fetch(`${baseURL}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: 'Hi' }],
+          max_tokens: 1,
+          ...(check.disableThinking
+            ? { chat_template_kwargs: { enable_thinking: false } }
+            : {}),
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      const isTimeout =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      lastResult = {
+        isValid: false,
+        message: isTimeout
+          ? `${preset.label} took too long to respond. Please try again.`
+          : `Could not reach ${preset.label} to verify this key.`,
+      };
+      // Try next fallback model if this specific hosted endpoint timed out.
+      continue;
+    }
+
+    // Auth failures apply to the key itself — fail fast without trying fallbacks.
+    if (res.status === 401 || res.status === 403) {
+      return mapKeyCheckStatus(preset.label, res.status);
+    }
+
+    // Success or rate limit proves the key is valid.
+    if (res.ok || res.status === 429) {
+      return { isValid: true, message: `${preset.label} key verified.` };
+    }
+
+    lastResult = mapKeyCheckStatus(preset.label, res.status);
+    // If a specific hosted model is degraded/404/5xx, try the next fallback model.
+  }
+
+  return lastResult;
+}
+
+function mapKeyCheckStatus(
+  providerLabel: string,
+  status: number
+): { isValid: boolean; message: string } {
+  if (status === 401) {
+    return { isValid: false, message: `${providerLabel} rejected this API key (401).` };
+  }
+  if (status === 403) {
     return {
       isValid: false,
-      message: isTimeout
-        ? `${preset.label} took too long to respond. Please try again.`
-        : `Could not reach ${preset.label} to verify this key.`,
+      message: `${providerLabel} denied access for this key or account (403).`,
     };
   }
-  if (res.status === 401) {
-    return { isValid: false, message: `${preset.label} rejected this API key (401).` };
-  }
-  if (res.status === 403) {
+  if (status === 404) {
     return {
       isValid: false,
-      message: `${preset.label} denied access for this key or account (403).`,
+      message: `${providerLabel} reported the verification model as unavailable (404).`,
     };
   }
-  if (res.status === 404) {
-    return {
-      isValid: false,
-      message: `${preset.label} reported the verification model as unavailable (404).`,
-    };
+  if (status === 429 || (status >= 200 && status < 300)) {
+    return { isValid: true, message: `${providerLabel} key verified.` };
   }
-  // A rate limit still proves the key is real.
-  if (!res.ok && res.status !== 429) {
-    return { isValid: false, message: `${preset.label} returned ${res.status}.` };
-  }
-  return { isValid: true, message: `${preset.label} key verified.` };
+  return { isValid: false, message: `${providerLabel} returned ${status}.` };
 }
