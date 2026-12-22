@@ -862,6 +862,7 @@ export function WorkspaceShell({
               readyDocuments={readyDocuments}
               selectedDocumentIds={selectedDocIds}
               onToggleDocument={handleToggleSelectDocument}
+              onSelectAllDocuments={(ids) => setSelectedDocIds(ids)}
               onClearDocuments={() => setSelectedDocIds([])}
               isSidebarOpen={isSidebarOpen}
               onToggleSidebar={handleToggleSidebar}
