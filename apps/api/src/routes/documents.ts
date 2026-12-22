@@ -48,6 +48,7 @@ import {
   deleteStoredDocument,
   readStoredDocument,
 } from '../services/storage.js';
+import { trackGroundlyDocumentUpload } from '../services/usage-stats.js';
 
 /** True when the saved steps of these jobs are gone; a failure is logged and reported. */
 async function removeJobDataOf(jobIds: string[]): Promise<boolean> {
@@ -501,6 +502,7 @@ documentsRouter.post('/commit', async (req: Request, res: Response) => {
       sessionOverrides: authReq.sessionKeys,
     });
 
+    trackGroundlyDocumentUpload(authReq.user.userId);
     res.status(202).json(result);
   } catch (err) {
     sendRouteError(res, err, 'Document commit failed');
@@ -542,6 +544,7 @@ documentsRouter.post(
         sessionOverrides: authReq.sessionKeys,
       });
 
+      trackGroundlyDocumentUpload(authReq.user.userId);
       res.status(202).json(result);
     } catch (err) {
       sendRouteError(res, err, 'Document upload failed');
