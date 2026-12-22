@@ -23,6 +23,7 @@ interface ChatToolbarProps {
   readyDocuments: DocumentItem[];
   selectedDocumentIds: string[];
   onToggleDocument: (documentId: string) => void;
+  onSelectAllDocuments: (documentIds: string[]) => void;
   onClearDocuments: () => void;
   /** The left sidebar can be folded away on wide screens. */
   isSidebarOpen: boolean;
@@ -89,6 +90,7 @@ export function ChatToolbar({
   readyDocuments,
   selectedDocumentIds,
   onToggleDocument,
+  onSelectAllDocuments,
   onClearDocuments,
   isSidebarOpen,
   onToggleSidebar,
@@ -116,6 +118,7 @@ export function ChatToolbar({
           documents={readyDocuments}
           selectedIds={selectedDocumentIds}
           onToggle={onToggleDocument}
+          onSelectAll={onSelectAllDocuments}
           onClear={onClearDocuments}
         />
         {isPanelDocked && (

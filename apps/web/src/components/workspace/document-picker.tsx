@@ -16,13 +16,18 @@ interface DocumentPickerProps {
   documents: DocumentItem[];
   selectedIds: string[];
   onToggle: (documentId: string) => void;
+  onSelectAll: (documentIds: string[]) => void;
   onClear: () => void;
 }
 
-export function formatDocumentScope(count: number): string {
-  return count === 0
-    ? 'All ready documents'
-    : `${count} ${count === 1 ? 'document' : 'documents'}`;
+export function formatDocumentScope(count: number, totalCount?: number): string {
+  if (count === 0) {
+    return 'All ready documents';
+  }
+  if (totalCount !== undefined && totalCount > 0 && count >= totalCount) {
+    return `All ${totalCount} ${totalCount === 1 ? 'document' : 'documents'}`;
+  }
+  return `${count} ${count === 1 ? 'document' : 'documents'}`;
 }
 
 /** The pill at the top of the chat: limit questions to chosen documents. */
@@ -30,11 +35,13 @@ export function DocumentPicker({
   documents,
   selectedIds,
   onToggle,
+  onSelectAll,
   onClear,
 }: DocumentPickerProps) {
   const [query, setQuery] = useState('');
   const shown = filterByQuery(documents, query);
   const scopedCount = documents.filter((d) => selectedIds.includes(d.id)).length;
+  const isAllSelected = documents.length > 0 && scopedCount === documents.length;
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -54,14 +61,14 @@ export function DocumentPicker({
   return (
     <Popover onOpenChange={() => setQuery('')}>
       <PopoverTrigger
-        aria-label={`Documents for questions: ${formatDocumentScope(scopedCount)}`}
+        aria-label={`Documents for questions: ${formatDocumentScope(scopedCount, documents.length)}`}
         className={cn(
           'inline-flex h-11 max-w-full items-center gap-1.5 rounded-full border bg-background px-3.5 text-xs text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-muted sm:h-8 sm:px-3',
           scopedCount > 0 ? 'border-foreground/40' : 'border-border'
         )}
       >
         <AtSign aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate">{formatDocumentScope(scopedCount)}</span>
+        <span className="truncate">{formatDocumentScope(scopedCount, documents.length)}</span>
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80" onKeyDown={handleKeyDown}>
@@ -86,21 +93,34 @@ export function DocumentPicker({
           </p>
         ) : (
           <>
-            <div className="flex items-center justify-between px-2 py-1 font-prose text-xs text-muted-foreground">
-              <span>
+            <div className="flex items-center justify-between gap-2 px-2 py-1 font-prose text-xs text-muted-foreground">
+              <span className="truncate">
                 {scopedCount === 0
                   ? 'Questions use every ready document'
-                  : `Limited to ${formatDocumentScope(scopedCount)}`}
+                  : isAllSelected
+                    ? `All ${documents.length} ${documents.length === 1 ? 'document' : 'documents'} selected`
+                    : `Limited to ${formatDocumentScope(scopedCount)}`}
               </span>
-              {scopedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onClear}
-                  className="min-h-8 rounded-md px-1.5 text-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-                >
-                  Use all
-                </button>
-              )}
+              <div className="flex shrink-0 items-center gap-1">
+                {!isAllSelected && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectAll(documents.map((d) => d.id))}
+                    className="min-h-8 cursor-pointer rounded-md px-1.5 font-medium text-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    Use all
+                  </button>
+                )}
+                {scopedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onClear}
+                    className="min-h-8 cursor-pointer rounded-md px-1.5 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
             <ul className="max-h-64 overflow-y-auto" aria-label="Documents">
               {shown.map((doc) => {
