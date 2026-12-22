@@ -1,6 +1,17 @@
 'use client';
 
-import { Book, Loader2, MessageSquare, RotateCcw, Trash2, Upload, X, AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  Book,
+  GitCompareArrows,
+  Loader2,
+  MessageSquare,
+  RotateCcw,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   DOCUMENT_STATUSES,
   type DocumentDetail,
@@ -14,6 +25,7 @@ import { formatLongDate } from '@/lib/file-kind';
 import { cn } from '@/lib/utils';
 import { FileIcon } from './file-icon';
 import { PipeBar } from './library-rows';
+import { VersionDiffDialog } from './version-diff-dialog';
 
 interface DocumentDrawerProps {
   /** The open document; null closes the drawer. */
@@ -26,7 +38,7 @@ interface DocumentDrawerProps {
   onOpenVersion: (doc: DocumentItem, version: DocumentVersionItem) => void;
   onMakeLive: (documentId: string, versionId: string, versionNumber: number) => void;
   onRetryVersion: (documentId: string, versionId: string, versionNumber: number) => void;
-  onDeleteVersion: (documentId: string, versionId: string) => void;
+  onDeleteVersion: (doc: DocumentItem, version: DocumentVersionItem) => void;
   onDeleteDocument: (doc: DocumentItem) => void;
 }
 
@@ -47,14 +59,18 @@ export function DocumentDrawer({
   onDeleteVersion,
   onDeleteDocument,
 }: DocumentDrawerProps) {
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
   const active = detail?.activeVersion ?? null;
   const latest = detail?.latestVersion ?? null;
   const progress = latest ? getReadingProgress(latest.status) : null;
   const failed = latest?.status === DOCUMENT_STATUSES.FAILED ? latest : null;
   const questions = active?.suggestedQuestions ?? [];
   const nextVersion = (detail?.versions.reduce((max, v) => Math.max(max, v.versionNumber), 0) ?? 0) + 1;
+  const readyVersions =
+    detail?.versions.filter((v) => v.status === DOCUMENT_STATUSES.READY) ?? [];
 
   return (
+    <>
     <Sheet open={detail !== null || isLoading} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         showCloseButton={false}
@@ -156,15 +172,28 @@ export function DocumentDrawer({
               <section>
                 <div className="mb-1 flex items-center justify-between">
                   <h4 className="text-[13.5px] font-medium text-faint">Versions</h4>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => onUploadVersion(detail.id)}
-                    className="h-11 gap-2 rounded-lg border-line2 bg-card px-[11px] text-[13px] font-medium sm:h-8"
-                  >
-                    <Upload aria-hidden="true" className="size-4" />
-                    Upload v{nextVersion}
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    {readyVersions.length >= 2 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setIsCompareOpen(true)}
+                        className="h-11 gap-1.5 rounded-lg border-line2 bg-card px-[11px] text-[13px] font-medium sm:h-8"
+                      >
+                        <GitCompareArrows aria-hidden="true" className="size-4" />
+                        Compare
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => onUploadVersion(detail.id)}
+                      className="h-11 gap-2 rounded-lg border-line2 bg-card px-[11px] text-[13px] font-medium sm:h-8"
+                    >
+                      <Upload aria-hidden="true" className="size-4" />
+                      Upload v{nextVersion}
+                    </Button>
+                  </div>
                 </div>
                 {detail.versions.map((version) => {
                   const isBusy = busyVersionId === version.id;
@@ -235,7 +264,7 @@ export function DocumentDrawer({
                         <button
                           type="button"
                           aria-label={`Delete version ${version.versionNumber}`}
-                          onClick={() => onDeleteVersion(detail.id, version.id)}
+                          onClick={() => onDeleteVersion(detail, version)}
                           className={ICON_BUTTON}
                         >
                           <Trash2 aria-hidden="true" className="size-4" />
@@ -262,5 +291,15 @@ export function DocumentDrawer({
         )}
       </SheetContent>
     </Sheet>
+    {detail && readyVersions.length >= 2 && (
+      <VersionDiffDialog
+        open={isCompareOpen}
+        onOpenChange={setIsCompareOpen}
+        documentId={detail.id}
+        documentTitle={detail.title}
+        readyVersions={readyVersions}
+      />
+    )}
+    </>
   );
 }

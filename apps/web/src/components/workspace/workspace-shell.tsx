@@ -993,6 +993,7 @@ export function WorkspaceShell({
               onVersionDeleted={handleSourceRemoved}
               selectedDocumentIds={selectedDocIds}
               onToggleDocument={handleToggleSelectDocument}
+              onClearDocuments={() => setSelectedDocIds([])}
               onAskSelected={handleAskSelectedDocuments}
             />
           )}

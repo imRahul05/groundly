@@ -24,6 +24,7 @@ import {
   fetchChunkDetail,
   fetchDocuments,
   fetchDocumentText,
+  fetchDocumentVersionDiff,
   fetchOriginalFile,
   retryDocumentVersion,
   uploadDocumentFile,
@@ -187,6 +188,37 @@ export function useChunkText(params: {
     select: (chunk) => chunk.content,
     enabled,
     // A chunk's text never changes; a new version has new chunks.
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+export function useDocumentVersionDiff(params: {
+  documentId: string | null;
+  fromVersionId: string | null;
+  toVersionId: string | null;
+  enabled: boolean;
+}) {
+  const { documentId, fromVersionId, toVersionId, enabled } = params;
+  const canQuery =
+    enabled &&
+    Boolean(documentId) &&
+    Boolean(fromVersionId) &&
+    Boolean(toVersionId) &&
+    fromVersionId !== toVersionId;
+
+  return useQuery({
+    queryKey: ['documents', documentId, 'diff', fromVersionId, toVersionId],
+    queryFn: ({ signal }) =>
+      fetchDocumentVersionDiff(
+        {
+          documentId: documentId ?? '',
+          fromVersionId: fromVersionId ?? '',
+          toVersionId: toVersionId ?? '',
+        },
+        signal
+      ),
+    enabled: canQuery,
     staleTime: Infinity,
     retry: false,
   });
