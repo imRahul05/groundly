@@ -11,7 +11,7 @@ import {
 } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FileText, Table2 } from 'lucide-react';
+import { ExternalLink, FileText, Table2 } from 'lucide-react';
 import { CHUNK_TYPES, type CitationItem } from '@groundly/shared';
 import {
   HoverCard,
@@ -265,9 +265,13 @@ const MARKDOWN_COMPONENTS: Components = {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-foreground underline underline-offset-4 hover:opacity-80"
+        className="inline-flex items-baseline gap-0.5 rounded-[3px] px-0.5 -mx-0.5 font-medium text-blue-600 underline decoration-blue-600/45 underline-offset-[3px] transition-colors hover:bg-blue-500/10 hover:text-blue-700 hover:decoration-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 dark:text-blue-400 dark:decoration-blue-400/45 dark:hover:text-blue-300 dark:hover:decoration-blue-400"
       >
-        {enhanced}
+        <span>{enhanced}</span>
+        <ExternalLink
+          aria-hidden="true"
+          className="inline-block size-3 shrink-0 self-center opacity-75"
+        />
       </a>
     );
   },
@@ -364,7 +368,9 @@ function InlineCitationBadge({
           <button
             type="button"
             onClick={() => onSelect(citation)}
-            className="mx-0.5 inline-flex -translate-y-0.5 cursor-pointer items-center h-[19px] min-w-[19px] justify-center gap-0.5 rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-ring border border-foreground/15 bg-foreground/[0.06] px-[5px] align-baseline font-mono text-[11px] font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-foreground hover:text-background"
+            aria-label={`Open source ${citation.index}: ${citation.documentTitle}, page ${citation.pageNumber}`}
+            title={`Source ${citation.index} · ${citation.documentTitle} (p.${citation.pageNumber}) — Click to open passage`}
+            className="mx-0.5 inline-flex h-[19px] min-w-[20px] -translate-y-0.5 cursor-pointer items-center justify-center gap-0.5 rounded-full border border-blue-500/35 bg-blue-500/10 px-1.5 align-baseline font-mono text-[11px] font-semibold leading-tight text-blue-700 shadow-[0_1px_0_rgb(59_130_246/.12)] outline-none transition-all hover:-translate-y-[3px] hover:border-blue-600 hover:bg-blue-600 hover:text-white focus-visible:ring-2 focus-visible:ring-blue-500/60 dark:border-blue-400/35 dark:bg-blue-400/12 dark:text-blue-300 dark:hover:border-blue-400 dark:hover:bg-blue-400 dark:hover:text-slate-950"
           />
         }
       >

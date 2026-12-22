@@ -255,6 +255,59 @@ export type DocumentItem = z.infer<typeof documentItemSchema>;
 export type DocumentDetail = z.infer<typeof documentDetailSchema>;
 export type ChunkDetail = z.infer<typeof chunkDetailSchema>;
 
+export const versionDiffLineKindSchema = z.enum([
+  'added',
+  'removed',
+  'modified',
+  'unchanged',
+]);
+
+export const versionDiffLineSchema = z.object({
+  kind: versionDiffLineKindSchema,
+  text: z.string(),
+  previousText: z.string().optional(),
+  fromLine: z.number().int().positive().nullable().optional(),
+  toLine: z.number().int().positive().nullable().optional(),
+});
+
+export const versionDiffHunkSchema = z.object({
+  sectionPath: z.string(),
+  fromPage: z.number().int().positive().nullable(),
+  toPage: z.number().int().positive().nullable(),
+  lines: z.array(versionDiffLineSchema),
+});
+
+export const documentVersionDiffSchema = z.object({
+  documentId: z.string().uuid(),
+  documentTitle: z.string(),
+  fromVersion: z.object({
+    id: z.string().uuid(),
+    versionNumber: z.number().int().positive(),
+    pageCount: z.number().int().nonnegative(),
+    createdAt: z.string(),
+  }),
+  toVersion: z.object({
+    id: z.string().uuid(),
+    versionNumber: z.number().int().positive(),
+    pageCount: z.number().int().nonnegative(),
+    createdAt: z.string(),
+  }),
+  summary: z.object({
+    addedLines: z.number().int().nonnegative(),
+    removedLines: z.number().int().nonnegative(),
+    modifiedLines: z.number().int().nonnegative(),
+    unchangedLines: z.number().int().nonnegative(),
+    totalChanges: z.number().int().nonnegative(),
+  }),
+  truncated: z.boolean(),
+  hunks: z.array(versionDiffHunkSchema),
+});
+
+export type VersionDiffLineKind = z.infer<typeof versionDiffLineKindSchema>;
+export type VersionDiffLine = z.infer<typeof versionDiffLineSchema>;
+export type VersionDiffHunk = z.infer<typeof versionDiffHunkSchema>;
+export type DocumentVersionDiff = z.infer<typeof documentVersionDiffSchema>;
+
 // --- Citations, Trace, Token Usage ---
 export const citationItemSchema = z.object({
   index: z.number().int().positive(),

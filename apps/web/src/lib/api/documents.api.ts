@@ -8,6 +8,7 @@ import {
   documentItemSchema,
   documentOutlineSchema,
   documentTextSchema,
+  documentVersionDiffSchema,
   presignUploadResponseSchema,
   uploadDocumentResponseSchema,
   type ChunkDetail,
@@ -15,6 +16,7 @@ import {
   type DocumentItem,
   type DocumentOutline,
   type DocumentTextSegment,
+  type DocumentVersionDiff,
   type UploadDocumentResponse,
 } from '@groundly/shared';
 import { httpDownload, httpRequest } from './http';
@@ -29,6 +31,10 @@ const documentDetailEnvelopeSchema = z.object({
 
 const chunkEnvelopeSchema = z.object({
   chunk: chunkDetailSchema,
+});
+
+const versionDiffEnvelopeSchema = z.object({
+  diff: documentVersionDiffSchema,
 });
 
 const deleteDocResponseSchema = z.object({
@@ -86,6 +92,28 @@ export async function fetchDocumentOutline(
     schema: documentOutlineSchema,
     signal,
   });
+}
+
+export async function fetchDocumentVersionDiff(
+  params: {
+    documentId: string;
+    fromVersionId: string;
+    toVersionId: string;
+  },
+  signal?: AbortSignal
+): Promise<DocumentVersionDiff> {
+  const query = new URLSearchParams({
+    from: params.fromVersionId,
+    to: params.toVersionId,
+  });
+  const res = await httpRequest(
+    `/api/documents/${params.documentId}/diff?${query}`,
+    {
+      schema: versionDiffEnvelopeSchema,
+      signal,
+    }
+  );
+  return res.diff;
 }
 
 export async function fetchDocumentText(

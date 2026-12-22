@@ -137,9 +137,13 @@ export function DocumentRow({
         <input
           type="checkbox"
           checked={isSelected}
-          disabled={group !== 'ready'}
+          disabled={!isSelected && group !== 'ready'}
           onChange={() => onToggleSelected(doc)}
-          aria-label={`Ask only about ${doc.title}`}
+          aria-label={
+            isSelected
+              ? `Stop limiting answers to ${doc.title}`
+              : `Ask only about ${doc.title}`
+          }
           className="size-[18px] cursor-pointer accent-foreground disabled:cursor-not-allowed disabled:opacity-50"
         />
       </label>

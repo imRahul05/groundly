@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
-import { and, desc, eq, getTableColumns, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   ALLOWED_EXTENSIONS,
@@ -38,6 +38,7 @@ import {
   loadDocumentOutline,
   loadDocumentText,
 } from '../services/document-text.js';
+import { computeVersionDiff } from '../services/version-diff.js';
 import { sendRouteError } from '../lib/errors.js';
 import { createProductionRuntime } from '../langgraph/jobs/runtime.js';
 import { removeJobThreads, scrubJobsOfDocument } from '../langgraph/jobs/cleanup.js';
@@ -291,6 +292,131 @@ documentsRouter.get('/:id', async (req: Request, res: Response) => {
   }
 
   res.json({ document: detail });
+});
+
+documentsRouter.get('/:id/diff', async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const docId = uuidSchema.safeParse(req.params.id);
+  const fromVersionId = uuidSchema.safeParse(req.query.from);
+  const toVersionId = uuidSchema.safeParse(req.query.to);
+
+  if (!docId.success || !fromVersionId.success || !toVersionId.success) {
+    res.status(400).json({ error: 'Valid document ID, from, and to version IDs are required' });
+    return;
+  }
+
+  if (fromVersionId.data === toVersionId.data) {
+    res.status(400).json({ error: 'Choose two different versions to compare' });
+    return;
+  }
+
+  const loaded = await withTenantDb(authReq.user.userId, async (tx) => {
+    const [doc] = await tx
+      .select({ id: documents.id, title: documents.title })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.id, docId.data),
+          eq(documents.userId, authReq.user.userId)
+        )
+      )
+      .limit(1);
+
+    if (!doc) {
+      return { kind: 'not_found' as const };
+    }
+
+    const versionRows = await tx
+      .select({
+        id: documentVersions.id,
+        versionNumber: documentVersions.versionNumber,
+        status: documentVersions.status,
+        pageCount: documentVersions.pageCount,
+        createdAt: documentVersions.createdAt,
+      })
+      .from(documentVersions)
+      .where(
+        and(
+          eq(documentVersions.documentId, doc.id),
+          eq(documentVersions.userId, authReq.user.userId),
+          inArray(documentVersions.id, [fromVersionId.data, toVersionId.data])
+        )
+      );
+
+    const fromRow = versionRows.find((v) => v.id === fromVersionId.data);
+    const toRow = versionRows.find((v) => v.id === toVersionId.data);
+
+    if (!fromRow || !toRow) {
+      return { kind: 'version_not_found' as const };
+    }
+
+    if (
+      fromRow.status !== DOCUMENT_STATUSES.READY ||
+      toRow.status !== DOCUMENT_STATUSES.READY
+    ) {
+      return { kind: 'not_ready' as const };
+    }
+
+    const chunkRows = await tx
+      .select({
+        versionId: documentChunks.versionId,
+        chunkIndex: documentChunks.chunkIndex,
+        pageNumber: documentChunks.pageNumber,
+        sectionPath: documentChunks.sectionPath,
+        content: documentChunks.content,
+      })
+      .from(documentChunks)
+      .where(
+        and(
+          eq(documentChunks.userId, authReq.user.userId),
+          inArray(documentChunks.versionId, [fromRow.id, toRow.id])
+        )
+      )
+      .orderBy(asc(documentChunks.chunkIndex));
+
+    return {
+      kind: 'ok' as const,
+      doc,
+      fromRow,
+      toRow,
+      fromChunks: chunkRows.filter((c) => c.versionId === fromRow.id),
+      toChunks: chunkRows.filter((c) => c.versionId === toRow.id),
+    };
+  });
+
+  if (loaded.kind === 'not_found') {
+    res.status(404).json({ error: 'Document not found' });
+    return;
+  }
+  if (loaded.kind === 'version_not_found') {
+    res.status(404).json({ error: 'One or both versions were not found' });
+    return;
+  }
+  if (loaded.kind === 'not_ready') {
+    res.status(400).json({ error: 'Both versions must be ready before comparing' });
+    return;
+  }
+
+  const diff = computeVersionDiff({
+    documentId: loaded.doc.id,
+    documentTitle: loaded.doc.title,
+    fromVersion: {
+      id: loaded.fromRow.id,
+      versionNumber: loaded.fromRow.versionNumber,
+      pageCount: loaded.fromRow.pageCount,
+      createdAt: loaded.fromRow.createdAt.toISOString(),
+    },
+    toVersion: {
+      id: loaded.toRow.id,
+      versionNumber: loaded.toRow.versionNumber,
+      pageCount: loaded.toRow.pageCount,
+      createdAt: loaded.toRow.createdAt.toISOString(),
+    },
+    fromChunks: loaded.fromChunks,
+    toChunks: loaded.toChunks,
+  });
+
+  res.json({ diff });
 });
 
 documentsRouter.get(

@@ -9,6 +9,14 @@ import {
   type DocumentVersionItem,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { UPLOAD_ACCEPT, useDocumentUpload } from '@/hooks/use-document-upload';
 import { useDocumentDetail, useDocuments } from '@/hooks/use-documents';
 import { filterByQuery } from '@/lib/mention';
@@ -37,9 +45,19 @@ interface DocumentLibraryProps {
   /** Documents chosen for the next question, and how to change them. */
   selectedDocumentIds: string[];
   onToggleDocument: (documentId: string) => void;
+  onClearDocuments: () => void;
   /** Start a new chat that uses only the chosen documents. */
   onAskSelected: () => void;
 }
+
+type PendingDeleteTarget =
+  | { kind: 'document'; doc: DocumentItem }
+  | {
+      kind: 'version';
+      documentId: string;
+      docTitle: string;
+      version: DocumentVersionItem;
+    };
 
 /** The Library page: upload, find and manage documents and their versions. */
 export function DocumentLibrary({
@@ -50,6 +68,7 @@ export function DocumentLibrary({
   onVersionDeleted,
   selectedDocumentIds,
   onToggleDocument,
+  onClearDocuments,
   onAskSelected,
 }: DocumentLibraryProps) {
   const docs = useDocuments(true);
@@ -61,6 +80,8 @@ export function DocumentLibrary({
   const [inspectDocId, setInspectDocId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [busyVersionId, setBusyVersionId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget | null>(null);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<LibraryFilter>('all');
 
@@ -174,10 +195,34 @@ export function DocumentLibrary({
     }
   }
 
-  async function handleDeleteVersion(documentId: string, versionId: string) {
+  async function handleConfirmDelete() {
+    if (!pendingDelete) return;
+    setIsConfirmingDelete(true);
+    try {
+      if (pendingDelete.kind === 'document') {
+        await handleHardDelete(pendingDelete.doc);
+      } else {
+        await handleDeleteVersion(
+          pendingDelete.documentId,
+          pendingDelete.version.id,
+          pendingDelete.version.versionNumber
+        );
+      }
+      setPendingDelete(null);
+    } finally {
+      setIsConfirmingDelete(false);
+    }
+  }
+
+  async function handleDeleteVersion(
+    documentId: string,
+    versionId: string,
+    versionNumber: number
+  ) {
     try {
       await docs.deleteVersionMutation.mutateAsync({ documentId, versionId });
       onVersionDeleted(documentId, versionId);
+      toast.success(`Version v${versionNumber} was permanently deleted.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Delete failed');
     }
@@ -191,7 +236,10 @@ export function DocumentLibrary({
         : id === 'processing'
           ? totals.processing
           : totals.failed;
-  const selectedCount = selectedDocumentIds.length;
+  const selectedCount = useMemo(() => {
+    const existingIds = new Set(documents.map((d) => d.id));
+    return selectedDocumentIds.filter((id) => existingIds.has(id)).length;
+  }, [documents, selectedDocumentIds]);
 
   function openVersionPicker(documentId: string) {
     setVersionTargetId(documentId);
@@ -244,18 +292,6 @@ export function DocumentLibrary({
               autoComplete="off"
               className="h-11 w-full rounded-[10px] border border-line2 bg-background px-3 text-base outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60 sm:h-10 sm:max-w-60 sm:text-sm"
             />
-            <Button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="h-11 gap-2 rounded-[10px] px-4 text-sm font-medium sm:h-10 max-sm:w-full"
-            >
-              {isUploading ? (
-                <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
-              ) : (
-                <Upload aria-hidden="true" className="size-4" />
-              )}
-              Upload
-            </Button>
           </div>
 
           <p className="-mt-2 mb-[18px] flex flex-wrap gap-x-[18px] gap-y-1 text-[13.5px] text-muted-foreground">
@@ -282,10 +318,16 @@ export function DocumentLibrary({
             )}
           >
             <span className="grid size-[42px] shrink-0 place-items-center rounded-xl bg-sunk">
-              <Upload aria-hidden="true" className="size-[18px]" />
+              {isUploading ? (
+                <Loader2 aria-hidden="true" className="size-[18px] animate-spin motion-reduce:animate-none" />
+              ) : (
+                <Upload aria-hidden="true" className="size-[18px]" />
+              )}
             </span>
             <span className="min-w-0">
-              <b className="block font-medium">Drop PDF, Word, CSV or Markdown files here</b>
+              <b className="block font-medium">
+                {isUploading ? 'Uploading files…' : 'Drop PDF, Word, CSV or Markdown files here, or click to upload'}
+              </b>
               <small className="block text-[13px] text-faint">
                 Up to 20 MB each. A file with the same name becomes a new version, and the old one stays live until it&apos;s ready.
               </small>
@@ -336,25 +378,35 @@ export function DocumentLibrary({
                     d.latestVersion &&
                     void handleRetryVersion(d.id, d.latestVersion.id, d.latestVersion.versionNumber)
                   }
-                  onDelete={(d) => void handleHardDelete(d)}
+                  onDelete={(d) => setPendingDelete({ kind: 'document', doc: d })}
                 />
               ))}
             </ul>
           )}
 
           {selectedCount > 0 && (
-            <div className="mt-4 flex items-center gap-2.5 rounded-[14px] bg-warn-soft px-3.5 py-2.5 text-sm">
+            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-[14px] bg-warn-soft px-3.5 py-2.5 text-sm">
               <span className="min-w-0 flex-1 text-foreground">
                 {selectedCount} {selectedCount === 1 ? 'document' : 'documents'} selected. New questions will use only{' '}
                 {selectedCount === 1 ? 'this one' : 'these'}.
               </span>
-              <Button
-                type="button"
-                onClick={onAskSelected}
-                className="h-11 shrink-0 rounded-lg px-[11px] text-[13px] font-medium sm:h-8"
-              >
-                Ask about {selectedCount === 1 ? 'it' : 'them'}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={onClearDocuments}
+                  className="h-11 shrink-0 rounded-lg px-2.5 text-[13px] font-medium text-foreground/80 hover:bg-background/50 sm:h-8"
+                >
+                  Clear
+                </Button>
+                <Button
+                  type="button"
+                  onClick={onAskSelected}
+                  className="h-11 shrink-0 rounded-lg px-[11px] text-[13px] font-medium sm:h-8"
+                >
+                  Ask about {selectedCount === 1 ? 'it' : 'them'}
+                </Button>
+              </div>
             </div>
           )}
         </div>
@@ -380,11 +432,83 @@ export function DocumentLibrary({
         onRetryVersion={(documentId, versionId, versionNumber) =>
           void handleRetryVersion(documentId, versionId, versionNumber)
         }
-        onDeleteVersion={(documentId, versionId) =>
-          void handleDeleteVersion(documentId, versionId)
+        onDeleteVersion={(doc, version) =>
+          setPendingDelete({
+            kind: 'version',
+            documentId: doc.id,
+            docTitle: doc.title,
+            version,
+          })
         }
-        onDeleteDocument={(doc: DocumentItem) => void handleHardDelete(doc)}
+        onDeleteDocument={(doc: DocumentItem) =>
+          setPendingDelete({ kind: 'document', doc })
+        }
       />
+
+      <Dialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open && !isConfirmingDelete) {
+            setPendingDelete(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {pendingDelete?.kind === 'version'
+                ? `Delete version v${pendingDelete.version.versionNumber}?`
+                : 'Delete document?'}
+            </DialogTitle>
+            <DialogDescription>
+              {pendingDelete?.kind === 'version' ? (
+                <>
+                  This will permanently remove{' '}
+                  <strong className="font-medium text-foreground">
+                    v{pendingDelete.version.versionNumber}
+                  </strong>{' '}
+                  of{' '}
+                  <strong className="font-medium text-foreground">
+                    {pendingDelete.docTitle}
+                  </strong>{' '}
+                  and all its indexed passages.
+                  {pendingDelete.version.isActive &&
+                    ' This version is currently live in answers — another ready version will be promoted if available.'}
+                </>
+              ) : pendingDelete?.kind === 'document' ? (
+                <>
+                  This will permanently delete{' '}
+                  <strong className="font-medium text-foreground">
+                    {pendingDelete.doc.title}
+                  </strong>{' '}
+                  along with all its versions, uploaded files, and indexed passages. This cannot be undone.
+                </>
+              ) : null}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isConfirmingDelete}
+              onClick={() => setPendingDelete(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isConfirmingDelete}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {isConfirmingDelete ? (
+                <Loader2 aria-hidden="true" className="mr-1.5 size-4 animate-spin" />
+              ) : null}
+              {pendingDelete?.kind === 'version' ? 'Delete version' : 'Delete document'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
