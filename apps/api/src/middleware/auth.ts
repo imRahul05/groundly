@@ -16,6 +16,7 @@ import {
   extractSessionOverrides,
   type SessionKeyOverrides,
 } from '../services/vault.js';
+import { trackGroundlyUserActivity } from '../services/usage-stats.js';
 
 export interface AuthenticatedRequest extends Request {
   user: SessionPayload;
@@ -212,5 +213,6 @@ export async function requireAuth(
     userId: canonicalUserId,
   };
   authReq.sessionKeys = extractSessionOverrides(req.headers);
+  trackGroundlyUserActivity(canonicalUserId);
   next();
 }

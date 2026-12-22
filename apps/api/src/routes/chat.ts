@@ -8,6 +8,7 @@ import { runChatTurn } from '../chat/run-turn.js';
 import { startTurn, type StartedTurn } from '../chat/start-turn.js';
 import type { GroundlyStreamMessage } from '../chat/types.js';
 import { sendRouteError, toClientErrorMessage } from '../lib/errors.js';
+import { trackGroundlyChatTurn } from '../services/usage-stats.js';
 
 export type { GroundlyStreamMessage } from '../chat/types.js';
 
@@ -72,6 +73,8 @@ chatRouter.post('/', async (req: Request, res: Response) => {
     sendRouteError(res, err, 'Could not start this chat turn');
     return;
   }
+
+  trackGroundlyChatTurn(authReq.user.userId, modelId);
 
   const stream = createUIMessageStream<GroundlyStreamMessage>({
     execute: ({ writer }) =>
