@@ -58,9 +58,9 @@ const nextConfig: NextConfig = {
       beforeFiles: [],
       afterFiles: [
         {
-          // Keep /api/auth/* inside Next.js for Neon Managed Better Auth;
+          // Keep /api/auth/* and /api/updates inside Next.js;
           // proxy all other /api/* endpoints to the Express backend.
-          source: '/api/:path((?!auth(?:/|$)).*)',
+          source: '/api/:path((?!auth(?:/|$)|updates(?:/|$)).*)',
           destination: `${apiOrigin}/api/:path`,
         },
       ],

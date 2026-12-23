@@ -298,6 +298,7 @@ export function LandingPage() {
           <Brand />
           <span>© {new Date().getFullYear()} Groundly</span>
           <nav aria-label="Footer">
+            <Link href="/updates">Updates</Link>
             <Link href={LEGAL_PATHS.TERMS}>Terms</Link>
             <Link href={LEGAL_PATHS.PRIVACY}>Privacy</Link>
             <a href={REPO_URL} target="_blank" rel="noreferrer">
