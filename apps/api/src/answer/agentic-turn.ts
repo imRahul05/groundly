@@ -20,6 +20,10 @@ import {
 } from '../services/external/tools.js';
 import { extractDomain } from '../services/external/url-extract.js';
 import type { ResolvedLanguageModel } from '../services/providers.js';
+import {
+  CACHE_BREAKPOINT,
+  withPromptCacheKey,
+} from '../services/prompt-builder.js';
 import { searchHybridQueries, toCitations } from '../services/rag.js';
 import type { SessionKeyOverrides } from '../services/vault.js';
 import type { AnswerSink } from './sink.js';
@@ -30,6 +34,7 @@ const MAX_WEB_ITEM_CHARS = 2_400;
 
 export interface AgenticToolTurnParams {
   userId: string;
+  cacheScope: string;
   userQuery: string;
   history: readonly NormalizedChatMessage[];
   activeDocTitles: readonly string[];
@@ -54,6 +59,7 @@ export interface AgenticToolTurnResult {
   inputTokens: number;
   outputTokens: number;
   reasoningTokens: number;
+  cachedInputTokens: number;
   totalTokens: number;
 }
 
@@ -164,6 +170,7 @@ export async function runAgenticToolTurn(
 ): Promise<AgenticToolTurnResult> {
   const {
     userId,
+    cacheScope,
     userQuery,
     history,
     activeDocTitles,
@@ -473,12 +480,35 @@ export async function runAgenticToolTurn(
     directImages,
   });
 
+  // Mark the last prior assistant message as an Anthropic cache breakpoint so
+  // multi-turn follow-ups and multi-step tool loops reuse the cached prefix.
+  for (let i = messages.length - 2; i >= 0; i -= 1) {
+    const candidate = messages[i];
+    if (candidate?.role === 'assistant') {
+      candidate.providerOptions = CACHE_BREAKPOINT;
+      break;
+    }
+  }
+
+  const providerOptions = withPromptCacheKey(
+    answerModel.modelOption.provider,
+    answerModel.providerOptions,
+    cacheScope
+  );
+
   const stream = streamText({
     model: answerModel.model,
-    system: systemPrompt,
-    messages,
+    messages: [
+      {
+        role: 'system',
+        content: systemPrompt,
+        providerOptions: CACHE_BREAKPOINT,
+      },
+      ...messages,
+    ],
     tools,
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
+    ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
     ...(answerModel.temperature !== undefined
       ? { temperature: answerModel.temperature }
       : {}),
@@ -504,6 +534,8 @@ export async function runAgenticToolTurn(
   const outputTokens = totalUsage.outputTokens ?? 0;
   const reasoningTokens =
     totalUsage.outputTokenDetails?.reasoningTokens ?? 0;
+  const cachedInputTokens =
+    totalUsage.inputTokenDetails?.cacheReadTokens ?? 0;
   const totalTokens =
     totalUsage.totalTokens ?? inputTokens + outputTokens;
 
@@ -514,6 +546,7 @@ export async function runAgenticToolTurn(
     inputTokens,
     outputTokens,
     reasoningTokens,
+    cachedInputTokens,
     totalTokens,
   };
 }

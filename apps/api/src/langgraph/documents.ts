@@ -4,9 +4,36 @@ import { CHUNK_TYPES, type CitationItem } from '@groundly/shared';
 import { withTenantDb } from '../db/client.js';
 import { buildExcerpt } from '../services/citations.js';
 import { searchHybridQueries, toCitations, type HybridCandidate } from '../services/rag.js';
+import { createTtlCache } from '../services/ttl-cache.js';
 import type { SessionKeyOverrides } from '../services/vault.js';
 import { WORKER_PASSAGES_PER_FIELD } from './config.js';
 import type { DocumentAccess, DocumentInfo } from './ports.js';
+
+const DOCUMENT_CACHE_TTL_MS = 60 * 1000;
+const DOCUMENT_CACHE_MAX_ENTRIES = 300;
+
+const documentListCache = createTtlCache<DocumentInfo[]>({
+  maxEntries: DOCUMENT_CACHE_MAX_ENTRIES,
+  ttlMs: DOCUMENT_CACHE_TTL_MS,
+});
+
+const documentWholeCache = createTtlCache<CitationItem[]>({
+  maxEntries: DOCUMENT_CACHE_MAX_ENTRIES,
+  ttlMs: DOCUMENT_CACHE_TTL_MS,
+});
+
+/** Evicts cached LangGraph document lists & full-document reads for a user. */
+export function invalidateUserDocumentCache(userId: string): void {
+  const prefix = `${userId}:`;
+  documentListCache.deleteByPrefix(prefix);
+  documentWholeCache.deleteByPrefix(prefix);
+}
+
+/** Clears all LangGraph document access caches (useful in tests). */
+export function clearDocumentAccessCache(): void {
+  documentListCache.clear();
+  documentWholeCache.clear();
+}
 
 const infoRowSchema = z.object({
   document_id: z.string(),
@@ -69,6 +96,11 @@ export function createDocumentAccess(params: {
 
   return {
     async list(): Promise<DocumentInfo[]> {
+      const cacheKey = `${userId}:list:${[...scope].sort().join(',')}`;
+      const cached = documentListCache.get(cacheKey);
+      if (cached) {
+        return cached;
+      }
       const rows = await withTenantDb(userId, async (tx) => {
         const result = await tx.execute(sql`
           SELECT d.id AS document_id, d.title,
@@ -90,16 +122,25 @@ export function createDocumentAccess(params: {
         `);
         return z.array(infoRowSchema).parse(result.rows);
       });
-      return rows.map((r) => ({
+      const docs = rows.map((r) => ({
         documentId: r.document_id,
         title: r.title,
         tokenCount: r.token_count,
       }));
+      if (docs.length > 0) {
+        documentListCache.set(cacheKey, docs);
+      }
+      return docs;
     },
 
     async loadWhole(documentId): Promise<CitationItem[]> {
       if (!inScope(documentId)) {
         return [];
+      }
+      const cacheKey = `${userId}:whole:${documentId}`;
+      const cached = documentWholeCache.get(cacheKey);
+      if (cached) {
+        return cached;
       }
       const rows = await withTenantDb(userId, async (tx) => {
         const result = await tx.execute(sql`
@@ -112,7 +153,11 @@ export function createDocumentAccess(params: {
         `);
         return z.array(passageRowSchema).parse(result.rows);
       });
-      return rows.map((row, i) => toItem(row, i + 1));
+      const items = rows.map((row, i) => toItem(row, i + 1));
+      if (items.length > 0) {
+        documentWholeCache.set(cacheKey, items);
+      }
+      return items;
     },
 
     async searchWithin(documentId, queries): Promise<CitationItem[]> {

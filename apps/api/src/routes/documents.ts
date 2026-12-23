@@ -42,6 +42,13 @@ import { computeVersionDiff } from '../services/version-diff.js';
 import { sendRouteError } from '../lib/errors.js';
 import { createProductionRuntime } from '../langgraph/jobs/runtime.js';
 import { removeJobThreads, scrubJobsOfDocument } from '../langgraph/jobs/cleanup.js';
+import { invalidateUserDocumentCache } from '../langgraph/documents.js';
+import { invalidateUserRetrievalCache } from '../services/rag.js';
+
+function invalidateUserCaches(userId: string): void {
+  invalidateUserDocumentCache(userId);
+  invalidateUserRetrievalCache(userId);
+}
 
 import {
   createPresignedDownloadUrl,
@@ -670,6 +677,7 @@ documentsRouter.post('/commit', async (req: Request, res: Response) => {
       sessionOverrides: authReq.sessionKeys,
     });
 
+    invalidateUserCaches(authReq.user.userId);
     trackGroundlyDocumentUpload(authReq.user.userId);
     res.status(202).json(result);
   } catch (err) {
@@ -740,6 +748,7 @@ documentsRouter.post(
         sessionOverrides: authReq.sessionKeys,
       });
 
+      invalidateUserCaches(authReq.user.userId);
       res.status(202).json(result);
     } catch (err) {
       sendRouteError(res, err, 'Failed to retry document version');
@@ -766,6 +775,7 @@ documentsRouter.post(
         versionId: versionId.data,
       });
 
+      invalidateUserCaches(authReq.user.userId);
       res.json({
         activated: true,
         versionId: result.activeVersionId,
@@ -830,6 +840,7 @@ documentsRouter.delete('/:id', async (req: Request, res: Response) => {
     deletedResult.paths.map((filePath) => deleteStoredDocument(filePath))
   );
   const jobDataRemoved = await removeJobDataOf(deletedResult.jobIds);
+  invalidateUserCaches(authReq.user.userId);
 
   res.json({
     deleted: true,
@@ -927,6 +938,7 @@ documentsRouter.delete(
 
     const filesRemoved = await deleteStoredDocument(storagePath);
     const jobDataRemoved = await removeJobDataOf(jobIds);
+    invalidateUserCaches(authReq.user.userId);
     res.json({ deleted: true, versionId: versionId.data, filesRemoved, jobDataRemoved });
   }
 );

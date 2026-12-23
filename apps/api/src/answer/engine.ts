@@ -290,6 +290,7 @@ async function runAnswer(
       await booking.reserve(estimateDemoReservation(ANSWER_CONTEXT_MAX_TOKENS));
       const agentResult = await runAgenticToolTurn({
         userId,
+        cacheScope: turn.id,
         userQuery,
         history: turn.history.turns,
         activeDocTitles: turn.activeDocTitles,
@@ -312,6 +313,7 @@ async function runAnswer(
         inputTokens: agentResult.inputTokens,
         outputTokens: agentResult.outputTokens,
         reasoningTokens: agentResult.reasoningTokens,
+        cachedInputTokens: agentResult.cachedInputTokens,
         contextChunkTokens: 0,
         totalTokens,
         ...(visionSubagentTokens > 0
@@ -330,7 +332,10 @@ async function runAnswer(
         citations: toStoredCitations(agentResult.docCitations),
         confidence: hasGroundedSources ? CONFIDENCE_LEVELS.HIGH : null,
         usage,
-        settleTokens: totalTokens,
+        settleTokens: booking.billableAnswerTokens(
+          totalTokens,
+          agentResult.cachedInputTokens
+        ),
       });
     }
 
