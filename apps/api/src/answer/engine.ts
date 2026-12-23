@@ -2,6 +2,7 @@ import {
   CONFIDENCE_LEVELS,
   LLM_PROVIDERS,
   VISION_MODES,
+  VISION_SUBAGENT_MODEL_IDS,
   getModelById,
   type ChatImageAttachment,
   type CitationItem,
@@ -336,35 +337,78 @@ async function runAnswer(
     // Several model calls are made; the real total settles the booking.
     await booking.reserve(estimateDemoReservation(ANSWER_CONTEXT_MAX_TOKENS));
 
-    const result = await runLangGraphTurn({
-      userId,
-      question: effectiveQuestion,
-      history: turn.history,
-      documentIds: request.documentIds,
-      versionIds: request.versionIds,
-      attachedImages: directImages,
-      sessionKeys: request.sessionKeys,
-      abortSignal: signal,
-      answerModel,
-      helperModel,
-      ledger,
-      documentTitles: turn.activeDocTitles,
-      tenantMeta: turn.tenantMeta,
-      conversationId: turn.id,
-      onStep: pushTrace,
-      onCitations: (items, confidence) => {
-        shownCitations = items;
-        shownConfidence = confidence;
-        sink.citations(items, confidence);
-      },
-      onReasoning: (delta) => sink.reasoningDelta(delta),
-      onText: (delta) => {
-        partialText += delta;
-        sink.answerDelta(delta);
-      },
-      reserveTokens: isDemoKey ? (tokens) => booking.reserve(tokens) : undefined,
-      remainingTokens: isDemoKey ? () => getRemainingDemoTokens(userId) : undefined,
-    });
+    const canFallbackToVisionSubagent =
+      hasImages &&
+      visionPlan.strategy === 'direct' &&
+      (request.visionMode ?? VISION_MODES.AUTO) === VISION_MODES.AUTO;
+    const subagentFallbackIds = [
+      VISION_SUBAGENT_MODEL_IDS.PRIMARY,
+      VISION_SUBAGENT_MODEL_IDS.FALLBACK,
+    ].filter((id) => id !== answerModel.modelOption.id);
+
+    const runGraph = (
+      questionText: string,
+      imagesForDirect: readonly ChatImageAttachment[] | undefined
+    ) =>
+      runLangGraphTurn({
+        userId,
+        question: questionText,
+        history: turn.history,
+        documentIds: request.documentIds,
+        versionIds: request.versionIds,
+        attachedImages: imagesForDirect,
+        sessionKeys: request.sessionKeys,
+        abortSignal: signal,
+        answerModel,
+        helperModel,
+        ledger,
+        documentTitles: turn.activeDocTitles,
+        tenantMeta: turn.tenantMeta,
+        conversationId: turn.id,
+        onStep: pushTrace,
+        onCitations: (items, confidence) => {
+          shownCitations = items;
+          shownConfidence = confidence;
+          sink.citations(items, confidence);
+        },
+        onReasoning: (delta) => sink.reasoningDelta(delta),
+        onText: (delta) => {
+          partialText += delta;
+          sink.answerDelta(delta);
+        },
+        reserveTokens: isDemoKey ? (tokens) => booking.reserve(tokens) : undefined,
+        remainingTokens: isDemoKey ? () => getRemainingDemoTokens(userId) : undefined,
+      });
+
+    let result: Awaited<ReturnType<typeof runLangGraphTurn>>;
+    try {
+      result = await runGraph(effectiveQuestion, directImages);
+    } catch (directErr) {
+      if (
+        !canFallbackToVisionSubagent ||
+        signal.aborted ||
+        partialText.length > 0 ||
+        subagentFallbackIds.length === 0
+      ) {
+        throw directErr;
+      }
+      // Direct multimodal call failed (e.g., NVIDIA NVCF image safety screening outage).
+      // Automatically fall back to the Vision Sub-Agent, then rerun text-only RAG.
+      const fallbackVision = await runVisionSubagent({
+        userId,
+        images,
+        userQuery,
+        fallbackModelIds: subagentFallbackIds,
+        sessionKeys: request.sessionKeys,
+        signal,
+        onTrace: pushTrace,
+      });
+      visionSubagentTokens += fallbackVision.tokensUsed;
+      result = await runGraph(
+        `${userQuery}\n\n${fallbackVision.evidenceBlock}`,
+        undefined
+      );
+    }
     sink.liveOutputDone();
 
     const totals = ledger.totals();
