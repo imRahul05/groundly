@@ -55,17 +55,25 @@ export async function runExternalSubagent(params: {
   const urlPromises = urls.map((url) =>
     fetchReferenceUrlWithFallback(url, signal)
   );
-  const docsPromise = enableWebSearch
-    ? lookupContext7Docs(query, signal)
-    : Promise.resolve(null);
-  const webPromise = enableWebSearch
-    ? searchWebWithFallback(query, signal)
-    : Promise.resolve(null);
 
-  const [urlResults, docsResult, webResult] = await Promise.all([
+  // Context7 is free (1,000/mo + 20/day bonus): try Context7 FIRST for
+  // library/framework queries and only spend Exa/Tavily credits if Context7
+  // returns empty or the query is not a library docs question.
+  const webAndDocsPromise = (async () => {
+    if (!enableWebSearch) {
+      return { docsResult: null, webResult: null };
+    }
+    const docsResult = await lookupContext7Docs(query, signal);
+    if (docsResult.value && docsResult.value.length > 0) {
+      return { docsResult, webResult: null };
+    }
+    const webResult = await searchWebWithFallback(query, signal);
+    return { docsResult, webResult };
+  })();
+
+  const [urlResults, { docsResult, webResult }] = await Promise.all([
     Promise.all(urlPromises),
-    docsPromise,
-    webPromise,
+    webAndDocsPromise,
   ]);
 
   const items: ExternalEvidenceItem[] = [];
