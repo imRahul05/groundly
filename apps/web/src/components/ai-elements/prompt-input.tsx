@@ -48,6 +48,7 @@ import { UPLOAD_ACCEPT } from '@/hooks/use-document-upload';
 import { getVisionAttachmentCapability } from '@/lib/vision-settings';
 import type { VoiceMode } from '@/hooks/use-voice-input';
 import { ModelSelector, ReasoningSelector } from './model-selector';
+import { MobileComposerSheet } from './mobile-composer-sheet';
 import { ContextMeter } from './context-meter';
 import { MentionMenu, MENTION_LISTBOX_ID, mentionOptionId } from './mention-menu';
 import { useMention, type MentionOption } from '@/hooks/use-mention';
@@ -146,6 +147,7 @@ export function PromptInput({
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const [isUrlInputOpen, setIsUrlInputOpen] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
+  const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
   const canSubmit =
     value.trim().length > 0 ||
     attachedImages.length > 0 ||
@@ -220,7 +222,7 @@ export function PromptInput({
   return (
     <form
       onSubmit={handleFormSubmit}
-      className={`font-jb relative rounded-2xl border bg-card shadow-sm transition-all ${
+      className={`font-jb relative rounded-[26px] border bg-card shadow-sm transition-all sm:rounded-2xl ${
         isRecording
           ? 'border-red-500/60 ring-2 ring-red-500/15'
           : 'border-border/90 focus-within:border-foreground/40'
@@ -408,34 +410,132 @@ export function PromptInput({
         />
       )}
 
-      <Textarea
-        ref={textareaRef}
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-          mention.handleChange(e.target);
-        }}
-        onSelect={(e) => mention.handleSelect(e.currentTarget)}
-        onCompositionStart={mention.handleCompositionStart}
-        onCompositionEnd={(e) => mention.handleCompositionEnd(e.currentTarget)}
-        onKeyDown={handleKeyDown}
-        role="combobox"
-        aria-label="Ask about your documents"
-        aria-autocomplete="list"
-        aria-haspopup="listbox"
-        aria-expanded={mention.isOpen}
-        aria-controls={mention.isOpen ? MENTION_LISTBOX_ID : undefined}
-        aria-activedescendant={
-          mention.isOpen ? mentionOptionId(mention.activeIndex) : undefined
-        }
-        placeholder={
-          isRecording
-            ? 'Speak naturally — words appear live here…'
-            : 'Ask about your documents…'
-        }
-        rows={1}
-        // 16px on phones: iOS zooms the page when a smaller field is focused.
-        className="font-jb min-h-12 max-h-44 resize-none border-0 bg-transparent px-4 pt-3.5 pb-2 text-base shadow-none focus-visible:ring-0 sm:min-h-[60px] sm:text-sm dark:bg-transparent"
+      <div className="flex items-end gap-1.5 px-1.5 py-1.5 sm:block sm:p-0">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={isStreaming || isUploadingDocument}
+          onClick={() => setIsMobileSheetOpen(true)}
+          className="relative size-9 shrink-0 rounded-full border border-border/80 bg-muted/50 sm:hidden"
+          aria-label="Open attachments, web search, model and reasoning"
+        >
+          {isUploadingDocument ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Plus className="size-4" />
+          )}
+          {isWebSearchEnabled && (
+            <span
+              aria-hidden="true"
+              className="absolute top-0 right-0 size-2.5 rounded-full border-2 border-card bg-blue-500"
+            />
+          )}
+        </Button>
+
+        <Textarea
+          ref={textareaRef}
+          value={value}
+          onChange={(e) => {
+            onChange(e.target.value);
+            mention.handleChange(e.target);
+          }}
+          onSelect={(e) => mention.handleSelect(e.currentTarget)}
+          onCompositionStart={mention.handleCompositionStart}
+          onCompositionEnd={(e) => mention.handleCompositionEnd(e.currentTarget)}
+          onKeyDown={handleKeyDown}
+          role="combobox"
+          aria-label="Ask about your documents"
+          aria-autocomplete="list"
+          aria-haspopup="listbox"
+          aria-expanded={mention.isOpen}
+          aria-controls={mention.isOpen ? MENTION_LISTBOX_ID : undefined}
+          aria-activedescendant={
+            mention.isOpen ? mentionOptionId(mention.activeIndex) : undefined
+          }
+          placeholder={
+            isRecording
+              ? 'Speak naturally — words appear live here…'
+              : 'Ask about your documents…'
+          }
+          rows={1}
+          // 16px on phones: iOS zooms the page when a smaller field is focused.
+          className="font-jb min-h-9 max-h-36 min-w-0 flex-1 resize-none border-0 bg-transparent px-1.5 py-2 text-base shadow-none focus-visible:ring-0 sm:min-h-[60px] sm:max-h-44 sm:w-full sm:flex-none sm:px-4 sm:pt-3.5 sm:pb-2 sm:text-sm dark:bg-transparent"
+        />
+
+        {/* Mobile single-row right controls: Context ring, Voice, Send/Stop */}
+        <div className="flex shrink-0 items-center gap-0.5 sm:hidden">
+          <ContextMeter
+            usage={contextUsage}
+            chatCostUsd={chatCostUsd}
+            chatFreeTokens={chatFreeTokens}
+          />
+
+          <Button
+            type="button"
+            variant={isRecording ? 'destructive' : 'ghost'}
+            size="icon"
+            disabled={isTranscribing || isStreaming}
+            onClick={onToggleVoice}
+            className={`relative size-9 rounded-full transition-all ${
+              isRecording ? 'ring-4 ring-red-500/20' : ''
+            }`}
+            aria-label={isRecording ? 'Stop dictation' : 'Start voice dictation'}
+          >
+            {isTranscribing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : isRecording ? (
+              <Square className="h-3 w-3 fill-current" />
+            ) : (
+              <Mic className="h-4 w-4" />
+            )}
+          </Button>
+
+          {isStreaming ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="secondary"
+              onClick={onStop}
+              className="size-9 rounded-full"
+              aria-label="Stop generating"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              disabled={!canSubmit}
+              className="size-9 rounded-full"
+              aria-label="Send message"
+            >
+              <ArrowUp className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <MobileComposerSheet
+        open={isMobileSheetOpen}
+        onOpenChange={setIsMobileSheetOpen}
+        modelId={modelId}
+        onModelChange={onModelChange}
+        reasoningEffort={reasoningEffort}
+        onReasoningChange={onReasoningChange}
+        isProviderReady={isProviderReady}
+        isModelLocked={isModelLocked}
+        onOpenVault={onOpenVault}
+        isWebSearchEnabled={isWebSearchEnabled}
+        onToggleWebSearch={onToggleWebSearch}
+        canAttachImage={visionCapability.canAttach}
+        hasImageAction={Boolean(onAddImageFiles)}
+        hasDocumentAction={Boolean(onUploadDocumentFile)}
+        hasLinkAction={Boolean(onAddReferenceUrl)}
+        onPickImage={() => imageInputRef.current?.click()}
+        onPickDocument={() => docInputRef.current?.click()}
+        onOpenLinkInput={() => setIsUrlInputOpen(true)}
+        isDisabled={isStreaming || isUploadingDocument}
       />
 
       <input
@@ -456,7 +556,8 @@ export function PromptInput({
         aria-hidden="true"
       />
 
-      <div className="flex items-center justify-between gap-1 px-2 pb-2 sm:gap-2 sm:px-3 sm:pb-3">
+      {/* Desktop & tablet toolbar: completely unchanged */}
+      <div className="hidden items-center justify-between gap-2 px-3 pb-3 sm:flex">
         <div className="flex min-w-0 items-center gap-0.5 sm:gap-1.5">
           {(onAddImageFiles || onUploadDocumentFile) && (
             <DropdownMenu>
