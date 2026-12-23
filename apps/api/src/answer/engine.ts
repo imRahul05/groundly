@@ -22,6 +22,7 @@ import { resolveVisionPlan } from '../services/vision/vision-router.js';
 import { runVisionSubagent } from '../services/vision/vision-subagent.js';
 import { runExternalSubagent } from '../services/external/external-subagent.js';
 import { extractUrlsFromText } from '../services/external/url-extract.js';
+import { decideWebSearchToolCall } from '../services/external/web-intent.js';
 import { toStoredCitations } from '../services/citations.js';
 import {
   assertDemoChatAllowedFor,
@@ -225,7 +226,6 @@ async function runAnswer(
       new Set([...(request.referenceUrls ?? []), ...detectedUrls])
     ).slice(0, 4);
     const enableWebSearch = Boolean(request.enableWebSearch);
-    const hasExternalRequest = allExternalUrls.length > 0 || enableWebSearch;
 
     const visionPlan = resolveVisionPlan({
       modelId: answerModel.modelOption.id,
@@ -236,7 +236,9 @@ async function runAnswer(
       throw new UserFacingError(visionPlan.reason, 400);
     }
 
-    if (!hasImages && !hasExternalRequest) {
+    // Always short-circuit simple greetings / non-questions unless the user
+    // explicitly attached an image or pasted a URL to inspect.
+    if (!hasImages && allExternalUrls.length === 0) {
       const garbageReply = detectObviousGarbagePrompt(userQuery);
       const instantReply = garbageReply ?? detectSimpleGreeting(userQuery);
       if (instantReply) {
@@ -245,7 +247,7 @@ async function runAnswer(
           label: garbageReply ? 'Checked request' : 'Quick chat',
           detail: garbageReply
             ? 'This does not read as a question — answered directly (0 tokens spent).'
-            : 'No document search needed — answered directly (0 tokens spent).',
+            : 'No search needed — answered directly (0 tokens spent).',
           status: garbageReply ? 'abstained' : 'done',
           durationMs: 0,
         });
@@ -257,11 +259,41 @@ async function runAnswer(
       }
     }
 
+    const hasExplicitDocScope =
+      Boolean(request.documentIds && request.documentIds.length > 0) ||
+      Boolean(request.versionIds && request.versionIds.length > 0);
+
+    // Universal tool decision: works across every model provider (even those
+    // without native function calling) by letting the fast router decide
+    // whether to invoke `web_search` and rewrite follow-ups into clean queries.
+    const webIntent = enableWebSearch
+      ? await decideWebSearchToolCall({
+          query: userQuery,
+          recentHistory: turn.history.turns,
+          activeDocumentCount: turn.tenantMeta.activeDocumentCount,
+          hasExplicitDocScope,
+          helperModel: await resolveFastRouterModel(
+            userId,
+            answerModel.modelOption.provider,
+            request.sessionKeys,
+            answerModel.modelOption.id
+          ).catch(() => null),
+          signal,
+        })
+      : {
+          shouldCallWebSearch: false,
+          searchQuery: null,
+          scope: 'web' as const,
+        };
+
+    const shouldRunExternalTools =
+      allExternalUrls.length > 0 || webIntent.shouldCallWebSearch;
+
     let visionEvidenceBlock: string | null = null;
     let directImages: readonly ChatImageAttachment[] | undefined = undefined;
     let visionSubagentTokens = 0;
 
-    // Run Vision Sub-Agent and External URL/Web/Context7 Sub-Agent in parallel when both apply.
+    // Run Vision Sub-Agent and External Tools (`read_url` / `web_search`) in parallel when both apply.
     const visionPromise =
       visionPlan.strategy === 'subagent'
         ? runVisionSubagent({
@@ -275,11 +307,12 @@ async function runAnswer(
           })
         : Promise.resolve(null);
 
-    const externalPromise = hasExternalRequest
+    const externalPromise = shouldRunExternalTools
       ? runExternalSubagent({
-          query: userQuery,
+          query: webIntent.searchQuery ?? userQuery,
           urls: allExternalUrls,
-          enableWebSearch,
+          enableWebSearch: webIntent.shouldCallWebSearch,
+          webSearchScope: webIntent.scope,
           signal,
           onTrace: pushTrace,
         })
@@ -306,9 +339,6 @@ async function runAnswer(
     ].filter((part): part is string => Boolean(part && part.length > 0));
     const effectiveQuestion = questionParts.join('\n\n');
 
-    const hasExplicitDocScope =
-      Boolean(request.documentIds && request.documentIds.length > 0) ||
-      Boolean(request.versionIds && request.versionIds.length > 0);
     const shouldAnswerDirectlyFromAttachmentsOrWeb =
       (hasImages && turn.tenantMeta.activeDocumentCount === 0) ||
       (externalSourcesCount > 0 && !hasExplicitDocScope);

@@ -202,11 +202,11 @@ export function MobileComposerSheet({
                     </span>
                     <div className="min-w-0">
                       <p className="text-[13px] font-medium text-foreground">
-                        Web &amp; Docs Search
+                        Web Search
                       </p>
                       <p className="truncate text-[11px] text-muted-foreground">
                         {isWebSearchEnabled
-                          ? 'Live web & Context7 docs enabled'
+                          ? 'Searches the live web when needed'
                           : 'Search your documents only'}
                       </p>
                     </div>
