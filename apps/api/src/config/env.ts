@@ -85,6 +85,14 @@ const envSchema = z.object({
   // are sent to Cohere; leave empty to keep everything on the chat provider.
   RERANK_COHERE_API_KEY: z.string().optional().default(''),
   RERANK_MODEL: z.string().optional().default('rerank-v5.0-fast'),
+  // Optional external web/URL/docs adapter keys. All are optional: Local
+  // Readability, Exa keyless MCP, Jina Reader, and Context7 keyless work with 0 keys.
+  EXA_API_KEY: z.string().optional().default(''),
+  TAVILY_API_KEY: z.string().optional().default(''),
+  FIRECRAWL_API_KEY: z.string().optional().default(''),
+  BRAVE_API_KEY: z.string().optional().default(''),
+  JINA_API_KEY: z.string().optional().default(''),
+  CONTEXT7_API_KEY: z.string().optional().default(''),
   // Burst limit per user, on shared and personal keys alike.
   CHAT_MAX_MESSAGES_PER_MINUTE: z.coerce.number().int().positive().default(20),
   // Per-user daily caps on the shared keys, for work not counted in tokens.

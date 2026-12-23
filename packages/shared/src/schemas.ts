@@ -369,6 +369,46 @@ export const chatImageAttachmentSchema = z.object({
 
 export type ChatImageAttachment = z.infer<typeof chatImageAttachmentSchema>;
 
+export const EXTERNAL_SOURCE_TYPES = {
+  URL: 'url',
+  WEB: 'web',
+  DOCS: 'docs',
+} as const;
+
+export type ExternalSourceType =
+  (typeof EXTERNAL_SOURCE_TYPES)[keyof typeof EXTERNAL_SOURCE_TYPES];
+
+export const externalSourceTypeSchema = z.enum([
+  EXTERNAL_SOURCE_TYPES.URL,
+  EXTERNAL_SOURCE_TYPES.WEB,
+  EXTERNAL_SOURCE_TYPES.DOCS,
+]);
+
+export const MAX_REFERENCE_URLS = 4;
+
+export const referenceUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(2048)
+  .refine((value) => /^https?:\/\//i.test(value), {
+    message: 'Reference URL must start with http:// or https://',
+  });
+
+export const externalCitationSchema = z.object({
+  id: z.string().min(1),
+  /** Short citation label such as `W1` (web/URL) or `D1` (Context7 docs). */
+  label: z.string().min(1),
+  sourceType: externalSourceTypeSchema,
+  title: z.string().min(1),
+  url: z.string().url(),
+  domain: z.string().min(1),
+  snippet: z.string(),
+  provider: z.string().min(1),
+});
+
+export type ExternalCitation = z.infer<typeof externalCitationSchema>;
+
 export const traceSubagentSchema = z.object({
   name: z.string(),
   modelLabel: z.string(),
@@ -395,6 +435,8 @@ export const traceStepSchema = z.object({
     .optional(),
   /** Delegated sub-agent run metadata rendered via shadcn Trace/Subagent. */
   subagent: traceSubagentSchema.optional(),
+  /** External web, URL, or Context7 doc sources retrieved in this step. */
+  externalSources: z.array(externalCitationSchema).optional(),
 });
 
 export const scopedVersionRefSchema = z.object({
@@ -564,6 +606,10 @@ export const chatRequestSchema = z.object({
   images: z.array(chatImageAttachmentSchema).max(MAX_CHAT_IMAGE_ATTACHMENTS).optional(),
   /** How attached images are processed: auto, always sub-agent, or direct model only. */
   visionMode: visionModeSchema.default(VISION_MODES.AUTO),
+  /** Optional explicit reference URLs attached by the user. */
+  referenceUrls: z.array(referenceUrlSchema).max(MAX_REFERENCE_URLS).optional(),
+  /** Opt-in live web & Context7 docs search toggle (OFF by default). */
+  enableWebSearch: z.boolean().default(false),
 });
 
 export const checkpointRequestSchema = z.object({

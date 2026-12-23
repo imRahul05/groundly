@@ -471,12 +471,16 @@ export function WorkspaceShell({
   ) {
     const rawText = (promptText ?? input).trim();
     const pendingImages = promptText === undefined ? attachments.images : [];
+    const pendingUrls =
+      promptText === undefined ? attachments.referenceUrls : [];
     const text =
       rawText.length > 0
         ? rawText
         : pendingImages.length > 0
           ? 'Analyze the attached image(s).'
-          : '';
+          : pendingUrls.length > 0
+            ? 'Summarize the attached reference link(s).'
+            : '';
     const session = targetSession ?? sessions.activeChat;
     const isTargetStreaming =
       session.status === 'submitted' || session.status === 'streaming';
@@ -507,6 +511,9 @@ export function WorkspaceShell({
     if (pendingImages.length > 0) {
       attachments.clearImages();
     }
+    if (pendingUrls.length > 0) {
+      attachments.clearReferenceUrls();
+    }
     const fileParts =
       pendingImages.length > 0
         ? pendingImages.map((img) => ({
@@ -528,6 +535,8 @@ export function WorkspaceShell({
           versionIds: chatScope.versionIds,
           images: pendingImages.length > 0 ? pendingImages : undefined,
           visionMode,
+          referenceUrls: pendingUrls.length > 0 ? pendingUrls : undefined,
+          enableWebSearch: attachments.isWebSearchEnabled,
         },
       }
     );
@@ -1014,6 +1023,11 @@ export function WorkspaceShell({
                     attachedImages={attachments.images}
                     onAddImageFiles={(files) => void attachments.addImageFiles(files)}
                     onRemoveImage={attachments.removeImage}
+                    referenceUrls={attachments.referenceUrls}
+                    onAddReferenceUrl={attachments.addReferenceUrl}
+                    onRemoveReferenceUrl={attachments.removeReferenceUrl}
+                    isWebSearchEnabled={attachments.isWebSearchEnabled}
+                    onToggleWebSearch={attachments.toggleWebSearch}
                     onUploadDocumentFile={(file) => void chatUpload.uploadFiles([file])}
                     isUploadingDocument={chatUpload.isUploading}
                     visionMode={visionMode}
