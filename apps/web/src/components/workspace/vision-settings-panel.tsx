@@ -29,7 +29,7 @@ const VISION_MODE_OPTIONS: ReadonlyArray<{
     value: VISION_MODES.SUBAGENT,
     label: 'Always Vision Sub-Agent',
     description:
-      'Always extracts structured text, tables, and visual details via the Vision Sub-Agent (Nemotron 3.5 Super VL with Gemini 4 Hydrogen fallback) before passing evidence to your chat model.',
+      'Always extracts structured text, tables, and visual details via the Vision Sub-Agent (Nemotron 3.5 Super VL with Gemini 3.5 Flash Lite fallback) before passing evidence to your chat model.',
   },
   {
     value: VISION_MODES.DIRECT,
