@@ -39,8 +39,11 @@ chatRouter.post('/', async (req: Request, res: Response) => {
     versionIds,
     images,
     visionMode,
+    referenceUrls,
+    enableWebSearch,
   } = parsed.data;
   const hasImages = Boolean(images && images.length > 0);
+  const hasReferenceUrls = Boolean(referenceUrls && referenceUrls.length > 0);
   const visionPlan = resolveVisionPlan({ modelId, visionMode, hasImages });
   if (visionPlan.strategy === 'unsupported') {
     res.status(400).json({ error: visionPlan.reason });
@@ -60,7 +63,9 @@ chatRouter.post('/', async (req: Request, res: Response) => {
       ? rawUserQuery
       : hasImages
         ? 'Analyze the attached image(s).'
-        : '';
+        : hasReferenceUrls
+          ? 'Summarize the attached reference link(s).'
+          : '';
 
   if (userQuery.length === 0) {
     res.status(400).json({ error: 'A non-empty user message is required' });
@@ -111,6 +116,8 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         versionIds,
         images,
         visionMode,
+        referenceUrls,
+        enableWebSearch,
         userQuery,
         turn: convRecord,
         assistantMessageId,

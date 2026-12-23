@@ -6,6 +6,7 @@ import {
   type CitationItem,
   type CitationVerification,
   type ConfidenceLevel,
+  type ExternalCitation,
   type MessageIdsPayload,
   type ModelId,
   type PersistedMessage,
@@ -44,6 +45,7 @@ export interface ExtractedMessageView {
   attachedImages: AttachedImageView[];
   trace: TraceStep[];
   citations: CitationItem[];
+  externalSources: ExternalCitation[];
   confidence: ConfidenceLevel | null;
   usage: TokenUsageMetrics | null;
   verification: CitationVerification | null;
@@ -179,12 +181,18 @@ export function extractMessageView(msg: GroundlyUIMessage): ExtractedMessageView
     }
   }
 
+  const traceList = Array.from(traceMap.values());
+  const externalSources = traceList.flatMap(
+    (step) => step.externalSources ?? []
+  );
+
   return {
     text,
     reasoning,
     attachedImages,
-    trace: Array.from(traceMap.values()),
+    trace: traceList,
     citations,
+    externalSources,
     confidence,
     usage,
     verification,

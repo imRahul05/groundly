@@ -2,6 +2,7 @@
 
 import {
   useRef,
+  useState,
   type ChangeEvent,
   type FormEvent,
   type KeyboardEvent,
@@ -9,7 +10,9 @@ import {
 import {
   ArrowUp,
   FileUp,
+  Globe,
   ImagePlus,
+  Link2,
   Loader2,
   Mic,
   Plus,
@@ -33,6 +36,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -80,6 +84,11 @@ interface PromptInputProps {
   attachedImages?: readonly ChatImageAttachment[];
   onAddImageFiles?: (files: FileList) => void;
   onRemoveImage?: (id: string) => void;
+  referenceUrls?: readonly string[];
+  onAddReferenceUrl?: (url: string) => boolean;
+  onRemoveReferenceUrl?: (url: string) => void;
+  isWebSearchEnabled?: boolean;
+  onToggleWebSearch?: () => void;
   onUploadDocumentFile?: (file: File) => void;
   isUploadingDocument?: boolean;
   visionMode?: VisionMode;
@@ -121,6 +130,11 @@ export function PromptInput({
   attachedImages = [],
   onAddImageFiles,
   onRemoveImage,
+  referenceUrls = [],
+  onAddReferenceUrl,
+  onRemoveReferenceUrl,
+  isWebSearchEnabled = false,
+  onToggleWebSearch,
   onUploadDocumentFile,
   isUploadingDocument = false,
   visionMode = 'auto',
@@ -130,7 +144,12 @@ export function PromptInput({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
-  const canSubmit = value.trim().length > 0 || attachedImages.length > 0;
+  const [isUrlInputOpen, setIsUrlInputOpen] = useState(false);
+  const [urlDraft, setUrlDraft] = useState('');
+  const canSubmit =
+    value.trim().length > 0 ||
+    attachedImages.length > 0 ||
+    referenceUrls.length > 0;
   const mention = useMention({
     value,
     onChange,
@@ -181,6 +200,14 @@ export function PromptInput({
       onUploadDocumentFile?.(file);
     }
     event.target.value = '';
+  }
+
+  function handleConfirmReferenceUrl() {
+    if (!urlDraft.trim()) return;
+    if (onAddReferenceUrl?.(urlDraft)) {
+      setUrlDraft('');
+      setIsUrlInputOpen(false);
+    }
   }
 
   const voiceModeLabel =
@@ -253,6 +280,73 @@ export function PromptInput({
           <span className="font-mono text-[10px] text-muted-foreground">
             {visionCapability.helperLabel}
           </span>
+        </div>
+      )}
+
+      {referenceUrls.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 px-3 py-1.5">
+          <span className="font-mono text-[10px] tracking-wider uppercase text-muted-foreground">
+            Links:
+          </span>
+          {referenceUrls.map((url) => (
+            <Badge
+              key={url}
+              variant="secondary"
+              className="gap-1 pr-1 text-[11px] font-normal"
+            >
+              <Link2 className="size-3 shrink-0 text-blue-600 dark:text-blue-400" />
+              <span className="max-w-52 truncate font-mono">{url}</span>
+              <button
+                type="button"
+                onClick={() => onRemoveReferenceUrl?.(url)}
+                className="rounded-full p-0.5 hover:bg-foreground/10"
+                aria-label={`Remove ${url}`}
+              >
+                <X className="size-2.5" />
+              </button>
+            </Badge>
+          ))}
+        </div>
+      )}
+
+      {isUrlInputOpen && (
+        <div className="flex items-center gap-2 border-b border-border/70 bg-muted/25 px-3 py-2">
+          <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
+          <Input
+            type="url"
+            value={urlDraft}
+            onChange={(e) => setUrlDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleConfirmReferenceUrl();
+              } else if (e.key === 'Escape') {
+                setIsUrlInputOpen(false);
+              }
+            }}
+            placeholder="https://example.com/docs/page"
+            className="h-8 flex-1 text-xs"
+            autoFocus
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="h-8 text-xs"
+            onClick={handleConfirmReferenceUrl}
+          >
+            Add
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7"
+            onClick={() => setIsUrlInputOpen(false)}
+            aria-label="Close link input"
+          >
+            <X className="size-3.5" />
+          </Button>
         </div>
       )}
 
@@ -414,8 +508,52 @@ export function PromptInput({
                     </div>
                   </DropdownMenuItem>
                 )}
+                {onAddReferenceUrl && (
+                  <DropdownMenuItem
+                    onClick={() => setIsUrlInputOpen(true)}
+                  >
+                    <Link2 className="size-4" />
+                    <div className="flex flex-col">
+                      <span>Add reference link</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        Fetch & read any public URL
+                      </span>
+                    </div>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
+          )}
+
+          {onToggleWebSearch && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant={isWebSearchEnabled ? 'secondary' : 'ghost'}
+                    size="sm"
+                    disabled={isStreaming}
+                    onClick={onToggleWebSearch}
+                    className={`h-11 gap-1.5 rounded-full px-2.5 text-xs sm:h-8 ${
+                      isWebSearchEnabled
+                        ? 'border border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                        : 'text-muted-foreground'
+                    }`}
+                    aria-pressed={isWebSearchEnabled}
+                    aria-label="Toggle live web and docs search"
+                  />
+                }
+              >
+                <Globe className="size-3.5" />
+                <span className="hidden sm:inline">Web</span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {isWebSearchEnabled
+                  ? 'Web & Context7 Docs search ON (Exa → Tavily → Firecrawl)'
+                  : 'Enable live Web & Context7 Docs search'}
+              </TooltipContent>
+            </Tooltip>
           )}
 
           <ModelSelector

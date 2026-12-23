@@ -239,11 +239,15 @@ export function buildActivity({
   const runningVision = allSteps.find(
     (step) => step.id === 'vision' && step.status === 'running'
   );
+  const runningExternal = allSteps.find(
+    (step) => step.id === 'external-search' && step.status === 'running'
+  );
   const activeRow = rows.findLast((row) => row.isActive);
   // Not the "document 5 of 14" label: screen readers hear one message for the
   // whole read, not one per document.
   const stage =
     (runningVision ? 'Reading your image' : null) ??
+    (runningExternal ? runningExternal.label : null) ??
     (activeRow?.progress ? 'Reading your documents' : activeRow?.label) ??
     (rows.length > 0 ? 'Preparing the answer' : 'Reading your question');
 
@@ -252,9 +256,11 @@ export function buildActivity({
     return {
       headline: runningVision
         ? 'Reading your image'
-        : activeRow?.kind === 'think' && currentThought
-          ? stripMarkdownInline(currentThought)
-          : (activeRow?.label ?? stage),
+        : runningExternal
+          ? runningExternal.label
+          : activeRow?.kind === 'think' && currentThought
+            ? stripMarkdownInline(currentThought)
+            : (activeRow?.label ?? stage),
       stage,
       tone: 'neutral',
       rows,
