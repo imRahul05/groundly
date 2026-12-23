@@ -40,6 +40,7 @@ import {
   type SettingsSection,
 } from '@/components/workspace/settings-dialog';
 import { DocumentViewer } from '@/components/documents/document-viewer';
+import { type ScopedVersionTarget } from '@/components/documents/version-diff-dialog';
 import { ChatToolbar } from '@/components/workspace/chat-toolbar';
 import { OverviewCard } from '@/components/workspace/overview-card';
 import { summarizeChatOverview } from '@/components/workspace/chat-overview';
@@ -161,6 +162,9 @@ export function WorkspaceShell({
     string | null
   >(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [selectedVersions, setSelectedVersions] = useState<
+    ScopedVersionTarget[]
+  >([]);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection | null>(null);
   const [hasDismissedWelcome, setHasDismissedWelcome] = useState<boolean>(() =>
@@ -336,13 +340,16 @@ export function WorkspaceShell({
     [docs.documents]
   );
 
-  const scopedDocumentTitles = useMemo(
-    () =>
-      docs.documents
-        .filter((d) => selectedDocIds.includes(d.id))
-        .map((d) => ({ id: d.id, title: d.title })),
-    [docs.documents, selectedDocIds]
-  );
+  const scopedDocumentTitles = useMemo(() => {
+    const docItems = docs.documents
+      .filter((d) => selectedDocIds.includes(d.id))
+      .map((d) => ({ id: d.id, title: d.title }));
+    const versionItems = selectedVersions.map((v) => ({
+      id: `ver:${v.versionId}`,
+      title: `${v.documentTitle} · v${v.versionNumber}`,
+    }));
+    return [...docItems, ...versionItems];
+  }, [docs.documents, selectedDocIds, selectedVersions]);
 
   function handleModelChange(nextModelId: ModelId) {
     const nextModel = getModelById(nextModelId);
@@ -411,13 +418,29 @@ export function WorkspaceShell({
   /** Library: start a new chat limited to one document. */
   function handleAskAboutDocument(doc: Pick<DocumentItem, 'id'>) {
     resetToNewChat('push');
+    setSelectedVersions([]);
     setSelectedDocIds([doc.id]);
+    window.setTimeout(focusComposer, 80);
+  }
+
+  /** Library / Diff: start a new chat pinned to one or more specific document versions. */
+  function handleAskAboutVersions(
+    versions: ScopedVersionTarget[],
+    suggestedPrompt?: string
+  ) {
+    resetToNewChat('push');
+    setSelectedDocIds([]);
+    setSelectedVersions(versions);
+    if (suggestedPrompt) {
+      updateInput(suggestedPrompt);
+    }
     window.setTimeout(focusComposer, 80);
   }
 
   /** Library: start a new chat with the documents already ticked. */
   function handleAskSelectedDocuments() {
     resetToNewChat('push');
+    setSelectedVersions([]);
     window.setTimeout(focusComposer, 80);
   }
 
@@ -438,6 +461,13 @@ export function WorkspaceShell({
   }
 
   function handleToggleSelectDocument(docId: string) {
+    if (docId.startsWith('ver:')) {
+      const versionId = docId.slice(4);
+      setSelectedVersions((prev) =>
+        prev.filter((v) => v.versionId !== versionId)
+      );
+      return;
+    }
     setSelectedDocIds((prev) =>
       prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
     );
@@ -477,6 +507,8 @@ export function WorkspaceShell({
       ? selectedDocIds
       : selectedDocIds.filter((id) => existingIds.has(id));
 
+    const scopeVersionIds = selectedVersions.map((v) => v.versionId);
+
     lastSubmittedPromptRef.current = text;
     setLastFailedPrompt(null);
     updateInput('');
@@ -487,7 +519,11 @@ export function WorkspaceShell({
           conversationId: effectiveConversationId ?? undefined,
           modelId,
           reasoningEffort,
-          documentIds: scopeIds.length > 0 ? scopeIds : undefined,
+          documentIds:
+            scopeVersionIds.length === 0 && scopeIds.length > 0
+              ? scopeIds
+              : undefined,
+          versionIds: scopeVersionIds.length > 0 ? scopeVersionIds : undefined,
         },
       }
     );
@@ -628,6 +664,7 @@ export function WorkspaceShell({
           )
         );
       }
+      setSelectedVersions([]);
       setSelectedDocIds(
         settings?.scopeDocumentIds ?? extractConversationDocumentIds(persisted)
       );
@@ -862,8 +899,14 @@ export function WorkspaceShell({
               readyDocuments={readyDocuments}
               selectedDocumentIds={selectedDocIds}
               onToggleDocument={handleToggleSelectDocument}
-              onSelectAllDocuments={(ids) => setSelectedDocIds(ids)}
-              onClearDocuments={() => setSelectedDocIds([])}
+              onSelectAllDocuments={(ids) => {
+                setSelectedVersions([]);
+                setSelectedDocIds(ids);
+              }}
+              onClearDocuments={() => {
+                setSelectedDocIds([]);
+                setSelectedVersions([]);
+              }}
               isSidebarOpen={isSidebarOpen}
               onToggleSidebar={handleToggleSidebar}
               isOverviewOpen={isOverviewShown}
@@ -985,16 +1028,28 @@ export function WorkspaceShell({
           {isLibraryOpen && (
             <DocumentLibrary
               onAskAboutDocument={handleAskAboutDocument}
+              onAskAboutVersions={handleAskAboutVersions}
               onAskSuggestion={handleAskSuggestion}
               onOpenDocument={handleOpenDocument}
               onDocumentDeleted={(id) => {
                 setSelectedDocIds((prev) => prev.filter((docId) => docId !== id));
+                setSelectedVersions((prev) =>
+                  prev.filter((v) => v.documentId !== id)
+                );
                 handleSourceRemoved(id);
               }}
-              onVersionDeleted={handleSourceRemoved}
+              onVersionDeleted={(id) => {
+                setSelectedVersions((prev) =>
+                  prev.filter((v) => v.documentId !== id)
+                );
+                handleSourceRemoved(id);
+              }}
               selectedDocumentIds={selectedDocIds}
               onToggleDocument={handleToggleSelectDocument}
-              onClearDocuments={() => setSelectedDocIds([])}
+              onClearDocuments={() => {
+                setSelectedDocIds([]);
+                setSelectedVersions([]);
+              }}
               onAskSelected={handleAskSelectedDocuments}
             />
           )}

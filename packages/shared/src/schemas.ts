@@ -495,6 +495,8 @@ export const chatRequestSchema = z.object({
   modelId: z.string().min(1).default(DEFAULT_CHAT_MODEL_ID),
   reasoningEffort: reasoningEffortSchema.default(DEFAULT_REASONING_EFFORT),
   documentIds: z.array(z.string().uuid()).optional(),
+  /** Optional explicit ready version IDs to query instead of only active versions. */
+  versionIds: z.array(z.string().uuid()).optional(),
 });
 
 export const checkpointRequestSchema = z.object({

@@ -149,9 +149,19 @@ function buildDocumentFilter(documentIds: string[] | undefined) {
 export async function loadSearchOutline(params: {
   userId: string;
   documentIds?: string[];
+  versionIds?: string[];
 }): Promise<SearchOutline> {
-  const { userId, documentIds } = params;
-  const docFilterClause = buildDocumentFilter(documentIds);
+  const { userId, documentIds, versionIds } = params;
+  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
+  const versionClause = hasExplicitVersions
+    ? sql`dv.id = ANY(ARRAY[${sql.join(
+        (versionIds ?? []).map((id) => sql`${id}::uuid`),
+        sql`, `
+      )}])`
+    : sql`dv.is_active = true`;
+  const docFilterClause = hasExplicitVersions
+    ? sql``
+    : buildDocumentFilter(documentIds);
 
   const rows = await withTenantDb(userId, async (tx) => {
     const result = await tx.execute(sql`
@@ -174,7 +184,7 @@ export async function loadSearchOutline(params: {
         INNER JOIN document_versions dv ON dv.id = c.version_id
         WHERE c.user_id = ${userId}::uuid
           AND dv.user_id = ${userId}::uuid
-          AND dv.is_active = true
+          AND ${versionClause}
           AND dv.status = 'ready'
           ${docFilterClause}
         GROUP BY c.document_id, c.section_path

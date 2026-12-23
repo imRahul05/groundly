@@ -30,7 +30,8 @@ chatRouter.post('/', async (req: Request, res: Response) => {
     return;
   }
 
-  const { conversationId, modelId, reasoningEffort, documentIds } = parsed.data;
+  const { conversationId, modelId, reasoningEffort, documentIds, versionIds } =
+    parsed.data;
   // Only the newest user message is taken from the request body; earlier
   // turns are loaded from the database below.
   const latestUserMsg = [...parsed.data.messages]
@@ -68,6 +69,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
       conversationId,
       userQuery,
       documentIds,
+      versionIds,
     });
   } catch (err) {
     sendRouteError(res, err, 'Could not start this chat turn');
@@ -85,6 +87,7 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         modelId,
         reasoningEffort,
         documentIds,
+        versionIds,
         userQuery,
         turn: convRecord,
         assistantMessageId,

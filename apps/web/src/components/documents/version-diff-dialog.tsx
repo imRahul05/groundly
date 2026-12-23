@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   GitCompareArrows,
   Loader2,
+  MessageSquare,
   Minus,
   Pencil,
   Plus,
@@ -25,12 +26,20 @@ import { cn } from '@/lib/utils';
 
 type DiffFilter = 'all' | 'added' | 'removed' | 'modified';
 
+export interface ScopedVersionTarget {
+  versionId: string;
+  documentId: string;
+  documentTitle: string;
+  versionNumber: number;
+}
+
 interface VersionDiffDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   documentId: string;
   documentTitle: string;
   readyVersions: DocumentVersionItem[];
+  onAskAiInChat?: (versions: ScopedVersionTarget[], suggestedPrompt: string) => void;
 }
 
 export function VersionDiffDialog({
@@ -39,6 +48,7 @@ export function VersionDiffDialog({
   documentId,
   documentTitle,
   readyVersions,
+  onAskAiInChat,
 }: VersionDiffDialogProps) {
   const orderedVersions = useMemo(
     () => [...readyVersions].sort((a, b) => a.versionNumber - b.versionNumber),
@@ -97,6 +107,31 @@ export function VersionDiffDialog({
     if (!fromVersionId || !toVersionId) return;
     setSelectedFromId(toVersionId);
     setSelectedToId(fromVersionId);
+  }
+
+  function handleAskInChat() {
+    if (!onAskAiInChat || !fromVersionId || !toVersionId || isSameVersion) return;
+    const fromVer = orderedVersions.find((v) => v.id === fromVersionId);
+    const toVer = orderedVersions.find((v) => v.id === toVersionId);
+    if (!fromVer || !toVer) return;
+    onOpenChange(false);
+    onAskAiInChat(
+      [
+        {
+          versionId: fromVer.id,
+          documentId,
+          documentTitle,
+          versionNumber: fromVer.versionNumber,
+        },
+        {
+          versionId: toVer.id,
+          documentId,
+          documentTitle,
+          versionNumber: toVer.versionNumber,
+        },
+      ],
+      `Compare v${fromVer.versionNumber} and v${toVer.versionNumber} of ${documentTitle} and explain the key differences.`
+    );
   }
 
   return (
@@ -164,6 +199,19 @@ export function VersionDiffDialog({
           </label>
 
           <span className="flex-1" />
+
+          {onAskAiInChat && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSameVersion || !fromVersionId || !toVersionId}
+              onClick={handleAskInChat}
+              className="h-9 gap-1.5 rounded-lg px-3 text-xs font-medium"
+            >
+              <MessageSquare aria-hidden="true" className="size-3.5" />
+              Ask AI in chat
+            </Button>
+          )}
 
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
             <input

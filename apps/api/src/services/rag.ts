@@ -1337,12 +1337,23 @@ function supportsIterativeScan(): Promise<boolean> {
   return iterativeScanSupport;
 }
 
-/** Loads every active passage in reading order, for small document sets. */
+function buildVersionClause(versionIds: string[] | undefined): SQL {
+  return versionIds && versionIds.length > 0
+    ? sql`dv.id = ANY(ARRAY[${sql.join(
+        versionIds.map((id) => sql`${id}::uuid`),
+        sql`, `
+      )}])`
+    : sql`dv.is_active = true`;
+}
+
+/** Loads every active (or explicitly pinned) passage in reading order, for small document sets. */
 async function loadFullContext(
   userId: string,
   documentIds: string[] | undefined,
-  scored: HybridCandidate[]
+  scored: HybridCandidate[],
+  versionIds?: string[] | undefined
 ): Promise<HybridCandidate[]> {
+  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
   const rows = await withTenantDb(userId, async (tx) => {
     const result = await tx.execute(sql`
       SELECT
@@ -1355,10 +1366,10 @@ async function loadFullContext(
       WHERE c.user_id = ${userId}::uuid
         AND dv.user_id = ${userId}::uuid
         AND d.user_id = ${userId}::uuid
-        AND dv.is_active = true
+        AND ${buildVersionClause(versionIds)}
         AND dv.status = 'ready'
-        ${buildDocumentFilter(documentIds)}
-      ORDER BY d.created_at, d.id, c.chunk_index
+        ${hasExplicitVersions ? sql`` : buildDocumentFilter(documentIds)}
+      ORDER BY d.created_at, d.id, dv.version_number, c.chunk_index
       LIMIT ${FULL_CONTEXT_MAX_CHUNKS}
     `);
     return z.array(neighborRowSchema).parse(result.rows);
@@ -1390,6 +1401,7 @@ interface HybridSearchParams {
   vectorLiteral: string;
   modelName: string;
   docFilterClause: SQL;
+  versionClause: SQL;
   canScanIteratively: boolean;
 }
 
@@ -1398,7 +1410,8 @@ async function searchHybrid(
   tx: TenantDb,
   params: HybridSearchParams
 ): Promise<HybridCandidate[]> {
-  const { userId, query, vectorLiteral, modelName, docFilterClause } = params;
+  const { userId, query, vectorLiteral, modelName, docFilterClause, versionClause } =
+    params;
   const tsQueryString = buildLexicalTsQuery(query);
   const lexicalCte =
     tsQueryString.length > 0
@@ -1413,7 +1426,7 @@ async function searchHybrid(
         INNER JOIN document_versions dv ON dv.id = c.version_id
         WHERE c.user_id = ${userId}::uuid
           AND dv.user_id = ${userId}::uuid
-          AND dv.is_active = true
+          AND ${versionClause}
           AND dv.status = 'ready'
           AND c.search_vector @@ to_tsquery('english', ${tsQueryString})
           ${docFilterClause}
@@ -1444,7 +1457,7 @@ async function searchHybrid(
       INNER JOIN document_versions dv ON dv.id = c.version_id
       WHERE c.user_id = ${userId}::uuid
         AND dv.user_id = ${userId}::uuid
-        AND dv.is_active = true
+        AND ${versionClause}
         AND dv.status = 'ready'
         AND c.embedding IS NOT NULL
         AND (dv.embedding_model IS NULL OR dv.embedding_model = ${modelName})
@@ -1486,7 +1499,7 @@ async function searchHybrid(
     INNER JOIN document_chunks c ON c.id = f.chunk_id
     INNER JOIN document_versions dv ON dv.id = c.version_id
     INNER JOIN documents d ON d.id = c.document_id
-    WHERE dv.is_active = true
+    WHERE ${versionClause}
       AND d.user_id = ${userId}::uuid
     ORDER BY f.rrf_score DESC, f.semantic_score DESC
     LIMIT 60
@@ -1504,8 +1517,12 @@ async function searchHybrid(
   );
 }
 
-/** Reads the passages that `clauses` name, from active ready versions only. */
-function buildNeighborQuery(userId: string, clauses: SQL[]): SQL {
+/** Reads the passages that `clauses` name, from active (or explicitly pinned) ready versions only. */
+function buildNeighborQuery(
+  userId: string,
+  clauses: SQL[],
+  versionClause: SQL
+): SQL {
   return sql`
     SELECT
       c.id AS chunk_id,
@@ -1524,7 +1541,7 @@ function buildNeighborQuery(userId: string, clauses: SQL[]): SQL {
     INNER JOIN documents d ON d.id = c.document_id
     WHERE c.user_id = ${userId}::uuid
       AND dv.user_id = ${userId}::uuid
-      AND dv.is_active = true
+      AND ${versionClause}
       AND dv.status = 'ready'
       AND d.user_id = ${userId}::uuid
       AND (${sql.join(clauses, sql` OR `)})
@@ -1584,7 +1601,8 @@ function planSectionCompletion(
   selected: HybridCandidate[],
   broad: boolean,
   wantsEveryItem: boolean,
-  provider?: LlmProvider
+  provider?: LlmProvider,
+  versionClause: SQL = sql`dv.is_active = true`
 ): SectionCompletionPlan | null {
   const thresholds = getSemanticThresholds(provider);
   const tableGroups = new Map<string, TableToComplete>();
@@ -1642,7 +1660,7 @@ function planSectionCompletion(
     c.section_path, c.chunk_type, c.content, c.token_count`;
   const rowFilters = sql`
     dv.user_id = ${userId}::uuid
-    AND dv.is_active = true
+    AND ${versionClause}
     AND dv.status = 'ready'
     AND d.user_id = ${userId}::uuid`;
   const sectionPart =
@@ -1904,6 +1922,7 @@ export async function retrieveGroundedContext(params: {
   userId: string;
   query: string;
   documentIds?: string[];
+  versionIds?: string[];
   sessionOverrides?: SessionKeyOverrides;
   abortSignal?: AbortSignal;
   /**
@@ -1918,8 +1937,13 @@ export async function retrieveGroundedContext(params: {
    */
   tenantMeta?: TenantMeta;
 }): Promise<RetrievalOutput> {
-  const { userId, query, documentIds, sessionOverrides, abortSignal } = params;
-  const docFilterClause = buildDocumentFilter(documentIds);
+  const { userId, query, documentIds, versionIds, sessionOverrides, abortSignal } =
+    params;
+  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
+  const versionClause = buildVersionClause(versionIds);
+  const docFilterClause = hasExplicitVersions
+    ? sql``
+    : buildDocumentFilter(documentIds);
   const extraQueriesPromise = params.plan?.then(
     (plan) => plan.searches,
     (): string[] => []
@@ -1928,7 +1952,9 @@ export async function retrieveGroundedContext(params: {
   // Step 1: Discover active document count & consistent embedding provider/model for this tenant
   const tenantMeta =
     params.tenantMeta ??
-    (await withTenantDb(userId, (tx) => loadTenantMeta(tx, userId, documentIds)));
+    (await withTenantDb(userId, (tx) =>
+      loadTenantMeta(tx, userId, documentIds, versionIds)
+    ));
 
   if (tenantMeta.activeDocumentCount === 0) {
     return {
@@ -2006,6 +2032,7 @@ export async function retrieveGroundedContext(params: {
   const searchParams = {
     userId,
     docFilterClause,
+    versionClause,
     canScanIteratively,
     modelName: queryEmbed.modelName,
   };
@@ -2076,7 +2103,8 @@ export async function retrieveGroundedContext(params: {
     const passages = await loadFullContext(
       userId,
       documentIds,
-      mergeCandidates([candidates, ...extraResults])
+      mergeCandidates([candidates, ...extraResults]),
+      versionIds
     );
     const citations = toCitations(passages);
     // Keyed by content identity, so any upload, rollback or delete changes it.
@@ -2175,16 +2203,20 @@ export async function retrieveGroundedContext(params: {
   const wantsNeighbors =
     topHitsForNeighbors.length > 0 && totalTokens < limits.maxTokens;
   const neighborQuery = wantsNeighbors
-    ? buildNeighborQuery(userId, [
-        ...topHitsForNeighbors.map(
-          (hit) =>
-            sql`(c.version_id = ${hit.versionId}::uuid AND c.chunk_index IN (${hit.chunkIndex - 1}, ${hit.chunkIndex + 1}))`
-        ),
-        ...findMainVersionIds(selected).map(
-          (versionId) =>
-            sql`(c.version_id = ${versionId}::uuid AND c.chunk_index = 0 AND c.token_count <= ${OPENING_MAX_TOKENS})`
-        ),
-      ])
+    ? buildNeighborQuery(
+        userId,
+        [
+          ...topHitsForNeighbors.map(
+            (hit) =>
+              sql`(c.version_id = ${hit.versionId}::uuid AND c.chunk_index IN (${hit.chunkIndex - 1}, ${hit.chunkIndex + 1}))`
+          ),
+          ...findMainVersionIds(selected).map(
+            (versionId) =>
+              sql`(c.version_id = ${versionId}::uuid AND c.chunk_index = 0 AND c.token_count <= ${OPENING_MAX_TOKENS})`
+          ),
+        ],
+        versionClause
+      )
     : null;
   const completion = planSectionCompletion(
     userId,
@@ -2194,7 +2226,8 @@ export async function retrieveGroundedContext(params: {
       (plan) => plan.wantsEveryItem,
       () => false
     )) ?? false,
-    queryEmbed.provider
+    queryEmbed.provider,
+    versionClause
   );
 
   // Neighbours and section completion read in one transaction. Completion is
@@ -2306,16 +2339,21 @@ export async function searchHybridQueries(params: {
   userId: string;
   queries: string[];
   documentIds?: string[];
+  versionIds?: string[];
   sessionOverrides?: SessionKeyOverrides;
   abortSignal?: AbortSignal;
   topPerQuery?: number;
 }): Promise<PlainHybridSearchOutput> {
-  const { userId, documentIds, sessionOverrides, abortSignal } = params;
+  const { userId, documentIds, versionIds, sessionOverrides, abortSignal } = params;
   const topPerQuery = params.topPerQuery ?? FOCUSED_MAX_CHUNKS;
   const queries = params.queries.filter((q) => q.trim().length > 0);
-  const docFilterClause = buildDocumentFilter(documentIds);
+  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
+  const versionClause = buildVersionClause(versionIds);
+  const docFilterClause = hasExplicitVersions
+    ? sql``
+    : buildDocumentFilter(documentIds);
   const tenantMeta = await withTenantDb(userId, (tx) =>
-    loadTenantMeta(tx, userId, documentIds)
+    loadTenantMeta(tx, userId, documentIds, versionIds)
   );
   if (tenantMeta.activeDocumentCount === 0 || queries.length === 0) {
     return {
@@ -2341,6 +2379,7 @@ export async function searchHybridQueries(params: {
       const hits = await searchHybrid(tx, {
         userId,
         docFilterClause,
+        versionClause,
         canScanIteratively,
         modelName: embedded.modelName,
         query,
