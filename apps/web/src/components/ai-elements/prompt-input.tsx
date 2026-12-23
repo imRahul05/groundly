@@ -1,21 +1,38 @@
 'use client';
 
-import { useRef, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  useRef,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   ArrowUp,
+  FileUp,
+  ImagePlus,
   Loader2,
   Mic,
+  Plus,
   Square,
   X,
 } from 'lucide-react';
 import {
+  ALLOWED_CHAT_IMAGE_TYPES,
   getModelById,
+  type ChatImageAttachment,
   type KeyProvider,
   type ModelId,
   type ReasoningEffort,
   type TokenUsageMetrics,
+  type VisionMode,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -23,6 +40,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { UPLOAD_ACCEPT } from '@/hooks/use-document-upload';
+import { getVisionAttachmentCapability } from '@/lib/vision-settings';
 import type { VoiceMode } from '@/hooks/use-voice-input';
 import { ModelSelector, ReasoningSelector } from './model-selector';
 import { ContextMeter } from './context-meter';
@@ -58,6 +77,12 @@ interface PromptInputProps {
   chatCostUsd?: number | null;
   /** Free tokens this chat took; null unless it runs on the shared key. */
   chatFreeTokens?: number | null;
+  attachedImages?: readonly ChatImageAttachment[];
+  onAddImageFiles?: (files: FileList) => void;
+  onRemoveImage?: (id: string) => void;
+  onUploadDocumentFile?: (file: File) => void;
+  isUploadingDocument?: boolean;
+  visionMode?: VisionMode;
 }
 
 function formatTimer(seconds: number): string {
@@ -93,9 +118,19 @@ export function PromptInput({
   contextUsage = null,
   chatCostUsd = null,
   chatFreeTokens = null,
+  attachedImages = [],
+  onAddImageFiles,
+  onRemoveImage,
+  onUploadDocumentFile,
+  isUploadingDocument = false,
+  visionMode = 'auto',
 }: PromptInputProps) {
   const activeModel = getModelById(modelId);
+  const visionCapability = getVisionAttachmentCapability(modelId, visionMode);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
+  const canSubmit = value.trim().length > 0 || attachedImages.length > 0;
   const mention = useMention({
     value,
     onChange,
@@ -106,7 +141,7 @@ export function PromptInput({
 
   function handleFormSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!isStreaming && value.trim().length > 0) {
+    if (!isStreaming && canSubmit) {
       if (isRecording) {
         onToggleVoice();
       }
@@ -124,13 +159,28 @@ export function PromptInput({
     }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
-      if (!isStreaming && value.trim().length > 0) {
+      if (!isStreaming && canSubmit) {
         if (isRecording) {
           onToggleVoice();
         }
         onSubmit();
       }
     }
+  }
+
+  function handleImageInputChange(event: ChangeEvent<HTMLInputElement>) {
+    if (event.target.files && event.target.files.length > 0) {
+      onAddImageFiles?.(event.target.files);
+    }
+    event.target.value = '';
+  }
+
+  function handleDocInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (file) {
+      onUploadDocumentFile?.(file);
+    }
+    event.target.value = '';
   }
 
   const voiceModeLabel =
@@ -171,6 +221,38 @@ export function PromptInput({
               </button>
             </Badge>
           ))}
+        </div>
+      )}
+
+      {attachedImages.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/70 px-3 py-2">
+          {attachedImages.map((img) => (
+            <div
+              key={img.id}
+              className="group relative flex items-center gap-2 rounded-lg border border-border/80 bg-muted/40 p-1 pr-2"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={img.dataUrl}
+                alt={img.filename}
+                className="size-9 rounded object-cover"
+              />
+              <span className="max-w-32 truncate font-mono text-[11px] text-foreground">
+                {img.filename}
+              </span>
+              <button
+                type="button"
+                onClick={() => onRemoveImage?.(img.id)}
+                className="rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                aria-label={`Remove ${img.filename}`}
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+          ))}
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {visionCapability.helperLabel}
+          </span>
         </div>
       )}
 
@@ -262,8 +344,80 @@ export function PromptInput({
         className="font-jb min-h-12 max-h-44 resize-none border-0 bg-transparent px-4 pt-3.5 pb-2 text-base shadow-none focus-visible:ring-0 sm:min-h-[60px] sm:text-sm dark:bg-transparent"
       />
 
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept={ALLOWED_CHAT_IMAGE_TYPES.join(',')}
+        multiple
+        onChange={handleImageInputChange}
+        className="hidden"
+        aria-hidden="true"
+      />
+      <input
+        ref={docInputRef}
+        type="file"
+        accept={UPLOAD_ACCEPT}
+        onChange={handleDocInputChange}
+        className="hidden"
+        aria-hidden="true"
+      />
+
       <div className="flex items-center justify-between gap-1 px-2 pb-2 sm:gap-2 sm:px-3 sm:pb-3">
         <div className="flex min-w-0 items-center gap-0.5 sm:gap-1.5">
+          {(onAddImageFiles || onUploadDocumentFile) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={isStreaming || isUploadingDocument}
+                    className="size-11 shrink-0 rounded-full sm:size-8"
+                    aria-label="Add image or document"
+                  />
+                }
+              >
+                {isUploadingDocument ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Plus className="size-4" />
+                )}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="top" className="w-56">
+                {onAddImageFiles && (
+                  <DropdownMenuItem
+                    disabled={!visionCapability.canAttach}
+                    onClick={() => imageInputRef.current?.click()}
+                  >
+                    <ImagePlus className="size-4" />
+                    <div className="flex flex-col">
+                      <span>Attach image</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {visionCapability.canAttach
+                          ? visionCapability.helperLabel
+                          : 'Disabled in Direct mode for this model'}
+                      </span>
+                    </div>
+                  </DropdownMenuItem>
+                )}
+                {onUploadDocumentFile && (
+                  <DropdownMenuItem
+                    onClick={() => docInputRef.current?.click()}
+                  >
+                    <FileUp className="size-4" />
+                    <div className="flex flex-col">
+                      <span>Upload document</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        PDF, DOCX, CSV, or Markdown
+                      </span>
+                    </div>
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
           <ModelSelector
             modelId={modelId}
             onModelChange={onModelChange}
@@ -345,7 +499,7 @@ export function PromptInput({
             <Button
               type="submit"
               size="icon"
-              disabled={value.trim().length === 0}
+              disabled={!canSubmit}
               className="ml-1 size-11 rounded-full sm:ml-0 sm:size-8"
               aria-label="Send message"
             >

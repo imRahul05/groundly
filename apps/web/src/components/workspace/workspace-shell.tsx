@@ -21,6 +21,7 @@ import {
   type ModelId,
   type ReasoningEffort,
   type ScopedVersionRef,
+  type VisionMode,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { useFollowStream } from '@/hooks/use-follow-stream';
@@ -41,7 +42,14 @@ import {
   type SettingsSection,
 } from '@/components/workspace/settings-dialog';
 import { DocumentViewer } from '@/components/documents/document-viewer';
+import { VisionSettingsPanel } from '@/components/workspace/vision-settings-panel';
+import { useChatAttachments } from '@/hooks/use-chat-attachments';
+import { useDocumentUpload } from '@/hooks/use-document-upload';
 import { useWorkspaceScope } from '@/hooks/use-workspace-scope';
+import {
+  readStoredVisionMode,
+  writeStoredVisionMode,
+} from '@/lib/vision-settings';
 import { ChatToolbar } from '@/components/workspace/chat-toolbar';
 import { OverviewCard } from '@/components/workspace/overview-card';
 import { summarizeChatOverview } from '@/components/workspace/chat-overview';
@@ -153,6 +161,7 @@ export function WorkspaceShell({
   const [selectedReasoning, setReasoningEffort] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT
   );
+  const [visionMode, setVisionMode] = useState<VisionMode>(readStoredVisionMode);
   const [activeConversationId, setActiveConversationId] = useState<
     string | null
   >(null);
@@ -191,6 +200,8 @@ export function WorkspaceShell({
   const vault = useKeys(true);
   const docs = useDocuments(true);
   const scope = useWorkspaceScope(docs.documents);
+  const attachments = useChatAttachments();
+  const chatUpload = useDocumentUpload();
   const convs = useConversations(true);
 
   const sessions = useChatSessions({
@@ -448,12 +459,24 @@ export function WorkspaceShell({
     scope.toggleScopeItem(docId);
   }
 
+  function handleVisionModeChange(next: VisionMode) {
+    setVisionMode(next);
+    writeStoredVisionMode(next);
+  }
+
   function handleSendPrompt(
     promptText?: string,
     overrideConversationId?: string | null,
     targetSession?: Chat<GroundlyUIMessage>
   ) {
-    const text = (promptText ?? input).trim();
+    const rawText = (promptText ?? input).trim();
+    const pendingImages = promptText === undefined ? attachments.images : [];
+    const text =
+      rawText.length > 0
+        ? rawText
+        : pendingImages.length > 0
+          ? 'Analyze the attached image(s).'
+          : '';
     const session = targetSession ?? sessions.activeChat;
     const isTargetStreaming =
       session.status === 'submitted' || session.status === 'streaming';
@@ -481,6 +504,9 @@ export function WorkspaceShell({
     lastSubmittedPromptRef.current = text;
     setLastFailedPrompt(null);
     updateInput('');
+    if (pendingImages.length > 0) {
+      attachments.clearImages();
+    }
     void session.sendMessage(
       { text },
       {
@@ -490,6 +516,8 @@ export function WorkspaceShell({
           reasoningEffort,
           documentIds: chatScope.documentIds,
           versionIds: chatScope.versionIds,
+          images: pendingImages.length > 0 ? pendingImages : undefined,
+          visionMode,
         },
       }
     );
@@ -960,6 +988,12 @@ export function WorkspaceShell({
                     contextUsage={latestUsage}
                     chatCostUsd={chatCostUsd}
                     chatFreeTokens={isUsingDemoModelKey ? chatFreeTokens : null}
+                    attachedImages={attachments.images}
+                    onAddImageFiles={(files) => void attachments.addImageFiles(files)}
+                    onRemoveImage={attachments.removeImage}
+                    onUploadDocumentFile={(file) => void chatUpload.uploadFiles([file])}
+                    isUploadingDocument={chatUpload.isUploading}
+                    visionMode={visionMode}
                   />
                 </div>
                 <p className="mt-2 text-center text-[12.5px] text-faint">
@@ -1070,6 +1104,12 @@ export function WorkspaceShell({
                 vault.saveKeyMutation.isPending ||
                 vault.deleteKeyMutation.isPending
               }
+            />
+          ),
+          [SETTINGS_SECTIONS.VISION]: (
+            <VisionSettingsPanel
+              mode={visionMode}
+              onChange={handleVisionModeChange}
             />
           ),
           [SETTINGS_SECTIONS.ACCESS]: <AccessKeysPanel documents={docs.documents} />,

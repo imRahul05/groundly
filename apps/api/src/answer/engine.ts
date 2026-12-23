@@ -1,18 +1,24 @@
 import {
   CONFIDENCE_LEVELS,
   LLM_PROVIDERS,
+  VISION_MODES,
   getModelById,
+  type ChatImageAttachment,
   type CitationItem,
   type CitationVerification,
   type ConfidenceLevel,
   type TokenUsageMetrics,
   type TraceStep,
+  type VisionMode,
 } from '@groundly/shared';
 import { withTenantDb } from '../db/client.js';
 import { messages } from '../db/schema.js';
 import { ANSWER_CONTEXT_MAX_TOKENS } from '../langgraph/config.js';
 import { UsageLedger } from '../langgraph/ledger.js';
+import { createAiSdkAnswerer } from '../langgraph/models.js';
 import { runLangGraphTurn } from '../langgraph/turn.js';
+import { resolveVisionPlan } from '../services/vision/vision-router.js';
+import { runVisionSubagent } from '../services/vision/vision-subagent.js';
 import { toStoredCitations } from '../services/citations.js';
 import {
   assertDemoChatAllowedFor,
@@ -44,6 +50,8 @@ export interface AnswerRequest {
   reasoningEffort: Parameters<typeof resolveLanguageModel>[2];
   documentIds: string[] | undefined;
   versionIds?: string[] | undefined;
+  images?: ChatImageAttachment[] | undefined;
+  visionMode?: VisionMode | undefined;
   userQuery: string;
   turn: StartedTurn;
   assistantMessageId: string;
@@ -205,22 +213,117 @@ async function runAnswer(
     }
     booking = new DemoBooking(userId, isDemoKey, ledger);
 
-    const garbageReply = detectObviousGarbagePrompt(userQuery);
-    const instantReply = garbageReply ?? detectSimpleGreeting(userQuery);
-    if (instantReply) {
-      pushTrace({
-        id: 'route',
-        label: garbageReply ? 'Checked request' : 'Quick chat',
-        detail: garbageReply
-          ? 'This does not read as a question — answered directly (0 tokens spent).'
-          : 'No document search needed — answered directly (0 tokens spent).',
-        status: garbageReply ? 'abstained' : 'done',
-        durationMs: 0,
+    const images = request.images ?? [];
+    const hasImages = images.length > 0;
+    const visionPlan = resolveVisionPlan({
+      modelId: answerModel.modelOption.id,
+      visionMode: request.visionMode ?? VISION_MODES.AUTO,
+      hasImages,
+    });
+    if (visionPlan.strategy === 'unsupported') {
+      throw new UserFacingError(visionPlan.reason, 400);
+    }
+
+    if (!hasImages) {
+      const garbageReply = detectObviousGarbagePrompt(userQuery);
+      const instantReply = garbageReply ?? detectSimpleGreeting(userQuery);
+      if (instantReply) {
+        pushTrace({
+          id: 'route',
+          label: garbageReply ? 'Checked request' : 'Quick chat',
+          detail: garbageReply
+            ? 'This does not read as a question — answered directly (0 tokens spent).'
+            : 'No document search needed — answered directly (0 tokens spent).',
+          status: garbageReply ? 'abstained' : 'done',
+          durationMs: 0,
+        });
+        return await replyDirectly({
+          text: instantReply,
+          confidence: garbageReply ? CONFIDENCE_LEVELS.ABSTAINED : null,
+          modelId: requestedSettings.requestedModelId,
+        });
+      }
+    }
+
+    let visionEvidenceBlock: string | null = null;
+    let directImages: readonly ChatImageAttachment[] | undefined = undefined;
+    let visionSubagentTokens = 0;
+
+    if (visionPlan.strategy === 'subagent') {
+      const visionResult = await runVisionSubagent({
+        userId,
+        images,
+        userQuery,
+        fallbackModelIds: visionPlan.fallbackModelIds,
+        sessionKeys: request.sessionKeys,
+        signal,
+        onTrace: pushTrace,
       });
-      return await replyDirectly({
-        text: instantReply,
-        confidence: garbageReply ? CONFIDENCE_LEVELS.ABSTAINED : null,
-        modelId: requestedSettings.requestedModelId,
+      visionEvidenceBlock = visionResult.evidenceBlock;
+      visionSubagentTokens = visionResult.tokensUsed;
+    } else if (visionPlan.strategy === 'direct') {
+      directImages = images;
+    }
+
+    const effectiveQuestion = visionEvidenceBlock
+      ? `${userQuery}\n\n${visionEvidenceBlock}`
+      : userQuery;
+
+    // Pure image Q&A when the workspace has no indexed documents yet: answer
+    // directly from the image(s) instead of tripping the empty-index abstention gate.
+    if (hasImages && turn.tenantMeta.activeDocumentCount === 0) {
+      await booking.reserve(estimateDemoReservation(ANSWER_CONTEXT_MAX_TOKENS));
+      const answerer = createAiSdkAnswerer(answerModel, directImages);
+      const startedAt = Date.now();
+      pushTrace({
+        id: 'answer',
+        label: 'Writing answer',
+        detail: `Answering from ${images.length} attached image${images.length === 1 ? '' : 's'} with ${answerModel.modelOption.label}`,
+        status: 'running',
+      });
+      const imageReply = await answerer.generate({
+        system:
+          'You are Groundly. Answer the user question accurately based strictly on the attached image(s) or extracted image evidence. Quote visible figures and text accurately, and clearly state if any detail is blurry or not visible.',
+        messages: [{ role: 'user', content: effectiveQuestion }],
+        cacheScope: turn.id,
+        signal,
+        onReasoning: (delta) => sink.reasoningDelta(delta),
+        onText: (delta) => {
+          partialText += delta;
+          sink.answerDelta(delta);
+        },
+      });
+      sink.liveOutputDone();
+      pushTrace({
+        id: 'answer',
+        label: 'Answer complete',
+        detail: `Answered from ${images.length} attached image${images.length === 1 ? '' : 's'}`,
+        status: 'done',
+        durationMs: Date.now() - startedAt,
+      });
+      const replyTotalTokens =
+        imageReply.usage.totalTokens ??
+        imageReply.usage.inputTokens + imageReply.usage.outputTokens;
+      const totalTokens = replyTotalTokens + visionSubagentTokens;
+      const usage: TokenUsageMetrics = {
+        inputTokens: imageReply.usage.inputTokens,
+        outputTokens: imageReply.usage.outputTokens,
+        reasoningTokens: imageReply.usage.reasoningTokens,
+        contextChunkTokens: 0,
+        totalTokens,
+        ...(visionSubagentTokens > 0 ? { overheadTokens: visionSubagentTokens } : {}),
+        contextWindow: answerModel.modelOption.contextWindow,
+        wasAbstained: false,
+        modelId: answerModel.modelOption.id,
+        ...requestedSettings,
+      };
+      return await finishWith({
+        text: imageReply.text,
+        reasoning: imageReply.reasoning,
+        citations: [],
+        confidence: CONFIDENCE_LEVELS.HIGH,
+        usage,
+        settleTokens: totalTokens,
       });
     }
 
@@ -235,10 +338,11 @@ async function runAnswer(
 
     const result = await runLangGraphTurn({
       userId,
-      question: userQuery,
+      question: effectiveQuestion,
       history: turn.history,
       documentIds: request.documentIds,
       versionIds: request.versionIds,
+      attachedImages: directImages,
       sessionKeys: request.sessionKeys,
       abortSignal: signal,
       answerModel,

@@ -37,6 +37,7 @@ import {
   StepTimeline,
   TONE_CLASSES,
 } from './activity-parts';
+import { SubagentRuns } from './subagent';
 
 /** Thought titles kept in view while the model is still thinking. */
 const MAX_LIVE_THOUGHTS = 5;
@@ -72,20 +73,27 @@ export function Activity({
     [steps, reasoning, citations, isLive, hasAnswer]
   );
 
-  if (!isWorking && activity.rows.length === 0) {
+  const hasSubagents = steps.some((step) => Boolean(step.subagent));
+  if (!isWorking && activity.rows.length === 0 && !hasSubagents) {
     return null;
   }
   if (isLive) {
     return (
-      <LiveActivity
-        activity={activity}
-        isWorking={isWorking}
-        onSelectCitation={onSelectCitation}
-      />
+      <>
+        <LiveActivity
+          activity={activity}
+          isWorking={isWorking}
+          onSelectCitation={onSelectCitation}
+        />
+        {hasSubagents && <SubagentRuns steps={steps} />}
+      </>
     );
   }
   return (
-    <ActivitySummary activity={activity} onSelectCitation={onSelectCitation} />
+    <>
+      <ActivitySummary activity={activity} onSelectCitation={onSelectCitation} />
+      {hasSubagents && <SubagentRuns steps={steps} />}
+    </>
   );
 }
 
