@@ -11,7 +11,11 @@ import {
   Pencil,
   Plus,
 } from 'lucide-react';
-import type { DocumentVersionItem, VersionDiffLineKind } from '@groundly/shared';
+import type {
+  DocumentVersionItem,
+  ScopedVersionRef,
+  VersionDiffLineKind,
+} from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -26,20 +30,13 @@ import { cn } from '@/lib/utils';
 
 type DiffFilter = 'all' | 'added' | 'removed' | 'modified';
 
-export interface ScopedVersionTarget {
-  versionId: string;
-  documentId: string;
-  documentTitle: string;
-  versionNumber: number;
-}
-
 interface VersionDiffDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   documentId: string;
   documentTitle: string;
   readyVersions: DocumentVersionItem[];
-  onAskAiInChat?: (versions: ScopedVersionTarget[], suggestedPrompt: string) => void;
+  onAskAiInChat?: (versions: ScopedVersionRef[], suggestedPrompt: string) => void;
 }
 
 export function VersionDiffDialog({

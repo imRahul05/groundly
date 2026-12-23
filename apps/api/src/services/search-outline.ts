@@ -2,6 +2,11 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { withTenantDb } from '../db/client.js';
 import { fitsWholeContext } from './tenant-meta.js';
+import {
+  buildScopedDocumentFilterSql,
+  buildVersionFilterSql,
+  hasExplicitVersionScope,
+} from './version-scope.js';
 
 export interface SearchOutline {
   text: string;
@@ -22,6 +27,7 @@ const SEPARATOR = '; ';
 
 const outlineRowSchema = z.object({
   title: z.string(),
+  version_number: z.coerce.number().optional(),
   sections: z.array(z.string()),
   chunk_count: z.coerce.number(),
   token_count: z.coerce.number(),
@@ -137,36 +143,25 @@ export function formatSearchOutline(
     .join('\n');
 }
 
-function buildDocumentFilter(documentIds: string[] | undefined) {
-  return documentIds && documentIds.length > 0
-    ? sql`AND c.document_id = ANY(ARRAY[${sql.join(
-        documentIds.map((id) => sql`${id}::uuid`),
-        sql`, `
-      )}])`
-    : sql``;
-}
-
 export async function loadSearchOutline(params: {
   userId: string;
   documentIds?: string[];
   versionIds?: string[];
 }): Promise<SearchOutline> {
   const { userId, documentIds, versionIds } = params;
-  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
-  const versionClause = hasExplicitVersions
-    ? sql`dv.id = ANY(ARRAY[${sql.join(
-        (versionIds ?? []).map((id) => sql`${id}::uuid`),
-        sql`, `
-      )}])`
-    : sql`dv.is_active = true`;
-  const docFilterClause = hasExplicitVersions
-    ? sql``
-    : buildDocumentFilter(documentIds);
+  const isVersionScoped = hasExplicitVersionScope(versionIds);
+  const versionClause = buildVersionFilterSql(versionIds);
+  const docFilterClause = buildScopedDocumentFilterSql(
+    documentIds,
+    versionIds,
+    'c.document_id'
+  );
 
   const rows = await withTenantDb(userId, async (tx) => {
     const result = await tx.execute(sql`
       SELECT
         d.title,
+        s.version_number,
         coalesce(
           jsonb_agg(s.section_path ORDER BY s.first_index)
             FILTER (WHERE s.section_path <> ''),
@@ -176,7 +171,9 @@ export async function loadSearchOutline(params: {
         coalesce(sum(s.token_count), 0)::int AS token_count
       FROM (
         SELECT
-          c.document_id, c.section_path,
+          c.document_id,
+          dv.version_number,
+          c.section_path,
           min(c.chunk_index) AS first_index,
           count(*) AS chunk_count,
           sum(c.token_count) AS token_count
@@ -187,12 +184,12 @@ export async function loadSearchOutline(params: {
           AND ${versionClause}
           AND dv.status = 'ready'
           ${docFilterClause}
-        GROUP BY c.document_id, c.section_path
+        GROUP BY c.document_id, dv.version_number, c.section_path
       ) s
       INNER JOIN documents d ON d.id = s.document_id
       WHERE d.user_id = ${userId}::uuid
-      GROUP BY d.id, d.title, d.created_at
-      ORDER BY d.created_at, d.id
+      GROUP BY d.id, d.title, d.created_at, s.version_number
+      ORDER BY d.created_at, d.id, s.version_number
     `);
     return z.array(outlineRowSchema).parse(result.rows);
   });
@@ -206,7 +203,13 @@ export async function loadSearchOutline(params: {
 
   return {
     text: formatSearchOutline(
-      rows.map((row) => ({ title: row.title, sections: row.sections }))
+      rows.map((row) => ({
+        title:
+          isVersionScoped && row.version_number !== undefined
+            ? `${row.title} (v${row.version_number})`
+            : row.title,
+        sections: row.sections,
+      }))
     ),
     isSmall: false,
   };

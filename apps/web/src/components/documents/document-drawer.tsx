@@ -17,6 +17,7 @@ import {
   type DocumentDetail,
   type DocumentItem,
   type DocumentVersionItem,
+  type ScopedVersionRef,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -25,10 +26,7 @@ import { formatLongDate } from '@/lib/file-kind';
 import { cn } from '@/lib/utils';
 import { FileIcon } from './file-icon';
 import { PipeBar } from './library-rows';
-import {
-  VersionDiffDialog,
-  type ScopedVersionTarget,
-} from './version-diff-dialog';
+import { VersionDiffDialog } from './version-diff-dialog';
 
 interface DocumentDrawerProps {
   /** The open document; null closes the drawer. */
@@ -37,7 +35,7 @@ interface DocumentDrawerProps {
   onClose: () => void;
   busyVersionId: string | null;
   onAsk: (question: string) => void;
-  onAskAboutVersions: (versions: ScopedVersionTarget[], suggestedPrompt?: string) => void;
+  onAskAboutVersions: (versions: ScopedVersionRef[], suggestedPrompt?: string) => void;
   onUploadVersion: (documentId: string) => void;
   onOpenVersion: (doc: DocumentItem, version: DocumentVersionItem) => void;
   onMakeLive: (documentId: string, versionId: string, versionNumber: number) => void;

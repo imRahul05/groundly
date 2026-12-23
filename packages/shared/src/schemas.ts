@@ -347,6 +347,15 @@ export const traceStepSchema = z.object({
     .optional(),
 });
 
+export const scopedVersionRefSchema = z.object({
+  versionId: z.string().uuid(),
+  documentId: z.string().uuid(),
+  documentTitle: z.string().min(1),
+  versionNumber: z.number().int().positive(),
+});
+
+export type ScopedVersionRef = z.infer<typeof scopedVersionRefSchema>;
+
 export const tokenUsageSchema = z.object({
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
@@ -372,6 +381,10 @@ export const tokenUsageSchema = z.object({
   requestedReasoning: reasoningEffortSchema.optional(),
   /** Documents the user limited the question to; empty means all. */
   scopeDocumentIds: z.array(z.string()).optional(),
+  /** Explicit document versions the user pinned the question to; empty means active versions. */
+  scopeVersionIds: z.array(z.string().uuid()).optional(),
+  /** Resolved labels for pinned versions so reopened chats restore exact `Title · vN` chips. */
+  scopeVersions: z.array(scopedVersionRefSchema).optional(),
 });
 
 export const citationVerificationSchema = z.object({

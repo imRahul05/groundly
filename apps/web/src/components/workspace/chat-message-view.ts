@@ -10,6 +10,7 @@ import {
   type ModelId,
   type PersistedMessage,
   type ReasoningEffort,
+  type ScopedVersionRef,
   type TokenUsageMetrics,
   type TraceStep,
 } from '@groundly/shared';
@@ -66,6 +67,7 @@ export interface ConversationSettings {
   modelId: ModelId;
   reasoning: ReasoningEffort;
   scopeDocumentIds: string[];
+  scopeVersions: ScopedVersionRef[];
 }
 
 /** What was selected when the chat was last used; null for older chats. */
@@ -82,6 +84,7 @@ export function extractConversationSettings(
         modelId: model.id,
         reasoning: usage.requestedReasoning ?? model.defaultReasoning,
         scopeDocumentIds: usage.scopeDocumentIds ?? [],
+        scopeVersions: usage.scopeVersions ?? [],
       };
     }
   }
