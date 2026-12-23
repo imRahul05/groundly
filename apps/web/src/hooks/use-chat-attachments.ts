@@ -6,6 +6,8 @@ import {
   ALLOWED_CHAT_IMAGE_TYPES,
   MAX_CHAT_IMAGE_ATTACHMENTS,
   MAX_CHAT_IMAGE_BYTES,
+  MAX_REFERENCE_URLS,
+  referenceUrlSchema,
   type ChatImageAttachment,
 } from '@groundly/shared';
 
@@ -32,13 +34,21 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 export interface ChatAttachmentsController {
   images: ChatImageAttachment[];
+  referenceUrls: string[];
+  isWebSearchEnabled: boolean;
   addImageFiles: (files: FileList | readonly File[]) => Promise<void>;
   removeImage: (id: string) => void;
   clearImages: () => void;
+  addReferenceUrl: (rawUrl: string) => boolean;
+  removeReferenceUrl: (url: string) => void;
+  clearReferenceUrls: () => void;
+  toggleWebSearch: () => void;
 }
 
 export function useChatAttachments(): ChatAttachmentsController {
   const [images, setImages] = useState<ChatImageAttachment[]>([]);
+  const [referenceUrls, setReferenceUrls] = useState<string[]>([]);
+  const [isWebSearchEnabled, setIsWebSearchEnabled] = useState(false);
 
   async function addImageFiles(fileList: FileList | readonly File[]) {
     const incoming = Array.from(fileList);
@@ -92,10 +102,51 @@ export function useChatAttachments(): ChatAttachmentsController {
     setImages([]);
   }
 
+  function addReferenceUrl(rawUrl: string): boolean {
+    const trimmed = rawUrl.trim();
+    const withScheme = /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+    const parsed = referenceUrlSchema.safeParse(withScheme);
+    if (!parsed.success) {
+      toast.error('Enter a valid http:// or https:// URL.');
+      return false;
+    }
+    if (referenceUrls.includes(parsed.data)) {
+      return true;
+    }
+    if (referenceUrls.length >= MAX_REFERENCE_URLS) {
+      toast.error(
+        `You can attach up to ${MAX_REFERENCE_URLS} reference links per message.`
+      );
+      return false;
+    }
+    setReferenceUrls((prev) => [...prev, parsed.data]);
+    return true;
+  }
+
+  function removeReferenceUrl(url: string) {
+    setReferenceUrls((prev) => prev.filter((item) => item !== url));
+  }
+
+  function clearReferenceUrls() {
+    setReferenceUrls([]);
+  }
+
+  function toggleWebSearch() {
+    setIsWebSearchEnabled((prev) => !prev);
+  }
+
   return {
     images,
+    referenceUrls,
+    isWebSearchEnabled,
     addImageFiles,
     removeImage,
     clearImages,
+    addReferenceUrl,
+    removeReferenceUrl,
+    clearReferenceUrls,
+    toggleWebSearch,
   };
 }

@@ -16,6 +16,7 @@ import {
 } from '@groundly/shared';
 import { Badge } from '@/components/ui/badge';
 import { Activity } from '@/components/ai-elements/activity';
+import { ExternalSourcesFooter } from '@/components/ai-elements/external-sources';
 import { CitedMarkdown } from '@/components/ai-elements/inline-citation';
 import { CheckpointDivider } from '@/components/ai-elements/checkpoint';
 import {
@@ -164,6 +165,9 @@ export function ChatMessageItem({
               isStreaming={isLive}
               onSelectCitation={onSelectCitation}
             />
+            {view.externalSources.length > 0 && (
+              <ExternalSourcesFooter sources={view.externalSources} />
+            )}
 
             {isAbstained && (
               <div className="flex gap-3 rounded-xl bg-warn-soft px-3.5 py-3">
