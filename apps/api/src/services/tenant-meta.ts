@@ -37,15 +37,26 @@ const tenantMetaRowSchema = z.object({
 export async function loadTenantMeta(
   tx: TenantDb,
   userId: string,
-  documentIds: string[] | undefined
+  documentIds: string[] | undefined,
+  versionIds?: string[] | undefined
 ): Promise<TenantMeta> {
-  const inScope =
-    documentIds && documentIds.length > 0
+  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
+  const versionMatch = hasExplicitVersions
+    ? sql`dv.id = ANY(ARRAY[${sql.join(
+        (versionIds ?? []).map((id) => sql`${id}::uuid`),
+        sql`, `
+      )}])`
+    : sql`dv.is_active = true`;
+
+  const inScope = hasExplicitVersions
+    ? sql`true`
+    : documentIds && documentIds.length > 0
       ? sql`dv.document_id = ANY(ARRAY[${sql.join(
           documentIds.map((id) => sql`${id}::uuid`),
           sql`, `
         )}])`
       : sql`true`;
+
   const result = await tx.execute(sql`
     SELECT
       count(DISTINCT dv.document_id)::int AS active_docs,
@@ -55,7 +66,7 @@ export async function loadTenantMeta(
       max(dv.embedding_model) AS emb_model
     FROM document_versions dv
     WHERE dv.user_id = ${userId}::uuid
-      AND dv.is_active = true
+      AND ${versionMatch}
       AND dv.status = 'ready'
   `);
   const row = tenantMetaRowSchema.parse(result.rows[0]);

@@ -25,7 +25,10 @@ import { formatLongDate } from '@/lib/file-kind';
 import { cn } from '@/lib/utils';
 import { FileIcon } from './file-icon';
 import { PipeBar } from './library-rows';
-import { VersionDiffDialog } from './version-diff-dialog';
+import {
+  VersionDiffDialog,
+  type ScopedVersionTarget,
+} from './version-diff-dialog';
 
 interface DocumentDrawerProps {
   /** The open document; null closes the drawer. */
@@ -34,6 +37,7 @@ interface DocumentDrawerProps {
   onClose: () => void;
   busyVersionId: string | null;
   onAsk: (question: string) => void;
+  onAskAboutVersions: (versions: ScopedVersionTarget[], suggestedPrompt?: string) => void;
   onUploadVersion: (documentId: string) => void;
   onOpenVersion: (doc: DocumentItem, version: DocumentVersionItem) => void;
   onMakeLive: (documentId: string, versionId: string, versionNumber: number) => void;
@@ -52,6 +56,7 @@ export function DocumentDrawer({
   onClose,
   busyVersionId,
   onAsk,
+  onAskAboutVersions,
   onUploadVersion,
   onOpenVersion,
   onMakeLive,
@@ -230,14 +235,36 @@ export function DocumentDrawer({
                       </div>
                       <div className="flex items-center gap-1">
                         {isReady && (
-                          <button
-                            type="button"
-                            aria-label={`Open version ${version.versionNumber}`}
-                            onClick={() => onOpenVersion(detail, version)}
-                            className={ICON_BUTTON}
-                          >
-                            <Book aria-hidden="true" className="size-4" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Ask AI about version ${version.versionNumber}`}
+                              title={`Ask AI about v${version.versionNumber}`}
+                              onClick={() => {
+                                onClose();
+                                onAskAboutVersions([
+                                  {
+                                    versionId: version.id,
+                                    documentId: detail.id,
+                                    documentTitle: detail.title,
+                                    versionNumber: version.versionNumber,
+                                  },
+                                ]);
+                              }}
+                              className={ICON_BUTTON}
+                            >
+                              <MessageSquare aria-hidden="true" className="size-4" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Open version ${version.versionNumber}`}
+                              title={`Read v${version.versionNumber}`}
+                              onClick={() => onOpenVersion(detail, version)}
+                              className={ICON_BUTTON}
+                            >
+                              <Book aria-hidden="true" className="size-4" />
+                            </button>
+                          </>
                         )}
                         {!version.isActive && isReady && (
                           <Button
@@ -298,6 +325,11 @@ export function DocumentDrawer({
         documentId={detail.id}
         documentTitle={detail.title}
         readyVersions={readyVersions}
+        onAskAiInChat={(versions, suggestedPrompt) => {
+          setIsCompareOpen(false);
+          onClose();
+          onAskAboutVersions(versions, suggestedPrompt);
+        }}
       />
     )}
     </>

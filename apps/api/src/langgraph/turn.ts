@@ -19,6 +19,7 @@ export interface LangGraphTurnParams {
   question: string;
   history: ConversationHistory;
   documentIds: string[] | undefined;
+  versionIds?: string[] | undefined;
   sessionKeys: SessionKeyOverrides | undefined;
   abortSignal: AbortSignal;
   /** Already resolved by the route, which enforced the free-tier rule. */
@@ -80,6 +81,7 @@ export async function runLangGraphTurn(
       : await loadSearchOutline({
           userId,
           documentIds: params.documentIds,
+          versionIds: params.versionIds,
         }).catch(() => {
           console.warn('[langgraph] could not load section names for planning');
           return { text: '', isSmall: true };
@@ -108,6 +110,7 @@ export async function runLangGraphTurn(
         userId,
         query: request.query,
         documentIds: params.documentIds,
+        versionIds: params.versionIds,
         sessionOverrides: params.sessionKeys,
         abortSignal: signal,
         plan: request.plan,

@@ -43,6 +43,7 @@ export interface AnswerRequest {
   modelId: string;
   reasoningEffort: Parameters<typeof resolveLanguageModel>[2];
   documentIds: string[] | undefined;
+  versionIds?: string[] | undefined;
   userQuery: string;
   turn: StartedTurn;
   assistantMessageId: string;
@@ -228,6 +229,7 @@ async function runAnswer(
       question: userQuery,
       history: turn.history,
       documentIds: request.documentIds,
+      versionIds: request.versionIds,
       sessionKeys: request.sessionKeys,
       abortSignal: signal,
       answerModel,

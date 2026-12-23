@@ -23,6 +23,7 @@ import { filterByQuery } from '@/lib/mention';
 import { cn } from '@/lib/utils';
 import { DocumentDrawer } from './document-drawer';
 import { DocumentRow, getLibraryGroup, type LibraryFilter } from './library-rows';
+import type { ScopedVersionTarget } from './version-diff-dialog';
 
 const LIBRARY_TABS: ReadonlyArray<{ id: LibraryFilter; label: string }> = [
   { id: 'all', label: 'All' },
@@ -33,6 +34,7 @@ const LIBRARY_TABS: ReadonlyArray<{ id: LibraryFilter; label: string }> = [
 
 interface DocumentLibraryProps {
   onAskAboutDocument: (doc: DocumentItem) => void;
+  onAskAboutVersions: (versions: ScopedVersionTarget[], suggestedPrompt?: string) => void;
   onAskSuggestion: (question: string) => void;
   onOpenDocument: (
     doc: Pick<DocumentItem, 'id' | 'title'>,
@@ -62,6 +64,7 @@ type PendingDeleteTarget =
 /** The Library page: upload, find and manage documents and their versions. */
 export function DocumentLibrary({
   onAskAboutDocument,
+  onAskAboutVersions,
   onAskSuggestion,
   onOpenDocument,
   onDocumentDeleted,
@@ -420,6 +423,10 @@ export function DocumentLibrary({
         onAsk={(question) => {
           onAskSuggestion(question);
           setInspectDocId(null);
+        }}
+        onAskAboutVersions={(versions, suggestedPrompt) => {
+          setInspectDocId(null);
+          onAskAboutVersions(versions, suggestedPrompt);
         }}
         onUploadVersion={openVersionPicker}
         onOpenVersion={(doc, version: DocumentVersionItem) => {

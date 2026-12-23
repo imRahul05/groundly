@@ -39,8 +39,9 @@ export async function startTurn(params: {
   conversationId: string | undefined;
   userQuery: string;
   documentIds: string[] | undefined;
+  versionIds?: string[] | undefined;
 }): Promise<StartedTurn> {
-  const { userId, conversationId, userQuery, documentIds } = params;
+  const { userId, conversationId, userQuery, documentIds, versionIds } = params;
 
   return withTenantDb(userId, async (tx) => {
     const usage = await loadChatUsage(tx, userId);
@@ -90,36 +91,60 @@ export async function startTurn(params: {
       throw new Error('Failed to persist user message');
     }
 
-    const activeDocs = await tx
-      .select({ title: documents.title })
-      .from(documents)
-      .innerJoin(
-        documentVersions,
-        eq(documentVersions.id, documents.activeVersionId)
-      )
-      .where(
-        and(
-          eq(documents.userId, userId),
-          eq(documentVersions.userId, userId),
-          eq(documentVersions.isActive, true),
-          eq(documentVersions.status, 'ready'),
-          ...(documentIds && documentIds.length > 0
-            ? [inArray(documents.id, documentIds)]
-            : [])
-        )
-      )
-      .orderBy(desc(documents.updatedAt))
-      .limit(MAX_ROUTER_DOC_TITLES);
+    const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
+    const activeDocs = hasExplicitVersions
+      ? await tx
+          .select({
+            title: documents.title,
+            versionNumber: documentVersions.versionNumber,
+          })
+          .from(documentVersions)
+          .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+          .where(
+            and(
+              eq(documents.userId, userId),
+              eq(documentVersions.userId, userId),
+              eq(documentVersions.status, 'ready'),
+              inArray(documentVersions.id, versionIds ?? [])
+            )
+          )
+          .orderBy(desc(documentVersions.versionNumber))
+          .limit(MAX_ROUTER_DOC_TITLES)
+      : await tx
+          .select({
+            title: documents.title,
+            versionNumber: documentVersions.versionNumber,
+          })
+          .from(documents)
+          .innerJoin(
+            documentVersions,
+            eq(documentVersions.id, documents.activeVersionId)
+          )
+          .where(
+            and(
+              eq(documents.userId, userId),
+              eq(documentVersions.userId, userId),
+              eq(documentVersions.isActive, true),
+              eq(documentVersions.status, 'ready'),
+              ...(documentIds && documentIds.length > 0
+                ? [inArray(documents.id, documentIds)]
+                : [])
+            )
+          )
+          .orderBy(desc(documents.updatedAt))
+          .limit(MAX_ROUTER_DOC_TITLES);
 
     const vault = await loadVaultSnapshot(tx, userId);
-    const tenantMeta = await loadTenantMeta(tx, userId, documentIds);
+    const tenantMeta = await loadTenantMeta(tx, userId, documentIds, versionIds);
 
     return {
       id: conversation.id,
       title: conversation.title,
       userMessageId: insertedUserMsg.id,
       history,
-      activeDocTitles: activeDocs.map((doc) => doc.title),
+      activeDocTitles: activeDocs.map((doc) =>
+        hasExplicitVersions ? `${doc.title} (v${doc.versionNumber})` : doc.title
+      ),
       vault,
       usage: { ...usage, questionsLastDay: usage.questionsLastDay + 1 },
       tenantMeta,
