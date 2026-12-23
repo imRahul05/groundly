@@ -65,29 +65,30 @@ interface ReasoningSelectorProps {
   onReasoningChange: (effort: ReasoningEffort) => void;
 }
 
-export function ModelSelector({
+export interface ModelPickerPanelProps {
+  modelId: ModelId;
+  onModelChange: (modelId: ModelId) => void;
+  isProviderReady: (provider: KeyProvider) => boolean;
+  isModelLocked: (modelId: ModelId) => boolean;
+  onOpenVault: () => void;
+  /** Optional override for the scrollable list height (e.g. inside a mobile sheet). */
+  listMaxHeightClass?: string;
+}
+
+export function ModelPickerPanel({
   modelId,
   onModelChange,
   isProviderReady,
   isModelLocked,
   onOpenVault,
-}: ModelSelectorProps) {
-  const [isOpen, setIsOpen] = useState(false);
+  listMaxHeightClass = 'max-h-[60vh]',
+}: ModelPickerPanelProps) {
   const [expandedProvider, setExpandedProvider] = useState<KeyProvider | null>(
     null
   );
   const [query, setQuery] = useState('');
   const activeModel = getModelById(modelId);
-  const isActiveProviderReady = isProviderReady(activeModel.provider);
   const search = query.trim().toLowerCase();
-
-  function handleOpenChange(nextOpen: boolean) {
-    setIsOpen(nextOpen);
-    if (!nextOpen) {
-      setExpandedProvider(null);
-      setQuery('');
-    }
-  }
 
   function handleToggleProvider(provider: KeyProvider) {
     setExpandedProvider((prev) => (prev === provider ? null : provider));
@@ -95,13 +96,11 @@ export function ModelSelector({
 
   function handleSelectModel(nextId: ModelId) {
     onModelChange(nextId);
-    setIsOpen(false);
     setExpandedProvider(null);
     setQuery('');
   }
 
   function handleAddKeyClick() {
-    setIsOpen(false);
     setExpandedProvider(null);
     setQuery('');
     onOpenVault();
@@ -121,7 +120,191 @@ export function ModelSelector({
   })).filter((section) => section.groups.length > 0);
 
   return (
-    <Popover.Root open={isOpen} onOpenChange={handleOpenChange}>
+    <div className="font-jb">
+      <div className="flex items-center justify-between px-2.5 pt-1 pb-1.5">
+        <span className="font-jb text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+          Select Provider & Model
+        </span>
+        <button
+          type="button"
+          onClick={handleAddKeyClick}
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <KeyRound className="h-3 w-3" />
+          <span>API Keys</span>
+        </button>
+      </div>
+
+      <label className="mx-0.5 mb-1.5 flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 px-2 focus-within:ring-2 focus-within:ring-ring/50">
+        <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search models, e.g. nemotron, kimi, qwen"
+          aria-label="Search models"
+          className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+        />
+      </label>
+
+      <div className={`${listMaxHeightClass} space-y-1.5 overflow-y-auto px-0.5 pb-0.5`}>
+        {sections.map((section) => (
+          <section key={section.id} className="space-y-1.5">
+            <h3 className="px-2 pt-1 font-jb text-[9.5px] font-medium uppercase tracking-wider text-muted-foreground">
+              {section.label}
+            </h3>
+            {section.groups.map((group) => {
+              const isReady = isProviderReady(group.provider);
+              const matchesGroup =
+                search.length > 0 &&
+                `${group.label} ${group.tagline}`.toLowerCase().includes(search);
+              const shownModels =
+                search.length === 0 || matchesGroup
+                  ? group.models
+                  : group.models.filter((m) => modelMatches(m, search));
+              const hasLiveList = isExtraProvider(group.provider) && isReady;
+              if (
+                search.length > 0 &&
+                !matchesGroup &&
+                shownModels.length === 0 &&
+                !hasLiveList
+              ) {
+                return null;
+              }
+              const isExpanded =
+                expandedProvider === group.provider ||
+                (search.length > 0 && shownModels.length > 0);
+              const isActiveGroup = activeModel.provider === group.provider;
+
+              return (
+                <div
+                  key={group.provider}
+                  className={`rounded-lg border transition-colors ${
+                    isExpanded || isActiveGroup
+                      ? 'border-border/90 bg-background/80'
+                      : 'border-border/60 bg-background/50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 px-2 py-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleProvider(group.provider)}
+                      aria-expanded={isExpanded}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <ProviderLogo
+                        provider={group.provider}
+                        className="h-3.5 w-3.5 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold text-foreground">
+                            {group.label}
+                          </span>
+                          {group.models.length > 0 && (
+                            <span className="rounded-full bg-muted px-1.5 py-px font-jb text-[9.5px] text-muted-foreground">
+                              {group.models.length}
+                            </span>
+                          )}
+                        </div>
+                        <p className="truncate font-jb text-[10px] text-muted-foreground">
+                          {isActiveGroup && !isExpanded
+                            ? `Active: ${activeModel.shortLabel}`
+                            : group.tagline}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {isReady ? (
+                        <span className="inline-flex items-center gap-1 font-jb text-[10px] text-muted-foreground">
+                          <span className="h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                          Ready
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleAddKeyClick}
+                          className="font-jb text-[10px] text-amber-700 underline-offset-2 hover:underline dark:text-amber-400"
+                        >
+                          Add key
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProvider(group.provider)}
+                        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${group.label} models`}
+                        className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                            isExpanded ? 'rotate-180' : 'rotate-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="space-y-0.5 border-t border-border/60 p-1">
+                      {shownModels.map((model) => (
+                        <ModelRow
+                          key={model.id}
+                          model={model}
+                          isSelected={model.id === activeModel.id}
+                          isLocked={isModelLocked(model.id)}
+                          onSelect={() => handleSelectModel(model.id)}
+                          onLocked={handleAddKeyClick}
+                        />
+                      ))}
+                      {isExtraProvider(group.provider) && (
+                        <ProviderModelBrowser
+                          provider={group.provider}
+                          isReady={isReady}
+                          search={search}
+                          featuredIds={group.models.map((m) => m.id)}
+                          activeModelId={activeModel.id}
+                          isModelLocked={isModelLocked}
+                          onSelect={handleSelectModel}
+                          onAddKey={handleAddKeyClick}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ModelSelector({
+  modelId,
+  onModelChange,
+  isProviderReady,
+  isModelLocked,
+  onOpenVault,
+}: ModelSelectorProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const activeModel = getModelById(modelId);
+  const isActiveProviderReady = isProviderReady(activeModel.provider);
+
+  function handleSelectModel(nextId: ModelId) {
+    onModelChange(nextId);
+    setIsOpen(false);
+  }
+
+  function handleAddKeyClick() {
+    setIsOpen(false);
+    onOpenVault();
+  }
+
+  return (
+    <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
       <Popover.Trigger
         type="button"
         className="inline-flex h-11 min-w-0 items-center gap-1.5 rounded-full border border-transparent px-2 text-xs font-medium sm:h-8 sm:gap-2 sm:border-border/80 sm:bg-muted/45 sm:px-3 text-foreground transition-colors hover:border-foreground/30 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -160,164 +343,13 @@ export function ModelSelector({
           className="z-50"
         >
           <Popover.Popup className="font-jb w-[360px] max-w-[calc(100vw-2rem)] rounded-xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
-            <div className="flex items-center justify-between px-2.5 pt-1 pb-1.5">
-              <span className="font-jb text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                Select Provider & Model
-              </span>
-              <button
-                type="button"
-                onClick={handleAddKeyClick}
-                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <KeyRound className="h-3 w-3" />
-                <span>API Keys</span>
-              </button>
-            </div>
-
-            <label className="mx-0.5 mb-1.5 flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 px-2 focus-within:ring-2 focus-within:ring-ring/50">
-              <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search models, e.g. nemotron, kimi, qwen"
-                aria-label="Search models"
-                className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
-              />
-            </label>
-
-            <div className="max-h-[60vh] space-y-1.5 overflow-y-auto px-0.5 pb-0.5">
-              {sections.map((section) => (
-                <section key={section.id} className="space-y-1.5">
-                  <h3 className="px-2 pt-1 font-jb text-[9.5px] font-medium uppercase tracking-wider text-muted-foreground">
-                    {section.label}
-                  </h3>
-                  {section.groups.map((group) => {
-                    const isReady = isProviderReady(group.provider);
-                    const matchesGroup =
-                      search.length > 0 &&
-                      `${group.label} ${group.tagline}`.toLowerCase().includes(search);
-                    const shownModels =
-                      search.length === 0 || matchesGroup
-                        ? group.models
-                        : group.models.filter((m) => modelMatches(m, search));
-                    const hasLiveList =
-                      isExtraProvider(group.provider) && isReady;
-                    if (
-                      search.length > 0 &&
-                      !matchesGroup &&
-                      shownModels.length === 0 &&
-                      !hasLiveList
-                    ) {
-                      return null;
-                    }
-                    const isExpanded =
-                      expandedProvider === group.provider ||
-                      (search.length > 0 && shownModels.length > 0);
-                    const isActiveGroup = activeModel.provider === group.provider;
-
-                    return (
-                      <div
-                        key={group.provider}
-                        className={`rounded-lg border transition-colors ${
-                          isExpanded || isActiveGroup
-                            ? 'border-border/90 bg-background/80'
-                            : 'border-border/60 bg-background/50'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 px-2 py-2">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleProvider(group.provider)}
-                            aria-expanded={isExpanded}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                          >
-                            <ProviderLogo
-                              provider={group.provider}
-                              className="h-3.5 w-3.5 shrink-0"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate text-xs font-semibold text-foreground">
-                                  {group.label}
-                                </span>
-                                {group.models.length > 0 && (
-                                  <span className="rounded-full bg-muted px-1.5 py-px font-jb text-[9.5px] text-muted-foreground">
-                                    {group.models.length}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="truncate font-jb text-[10px] text-muted-foreground">
-                                {isActiveGroup && !isExpanded
-                                  ? `Active: ${activeModel.shortLabel}`
-                                  : group.tagline}
-                              </p>
-                            </div>
-                          </button>
-
-                          <div className="flex shrink-0 items-center gap-2">
-                            {isReady ? (
-                              <span className="inline-flex items-center gap-1 font-jb text-[10px] text-muted-foreground">
-                                <span className="h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                                Ready
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={handleAddKeyClick}
-                                className="font-jb text-[10px] text-amber-700 underline-offset-2 hover:underline dark:text-amber-400"
-                              >
-                                Add key
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleToggleProvider(group.provider)}
-                              aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${group.label} models`}
-                              className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                            >
-                              <ChevronDown
-                                className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                                  isExpanded ? 'rotate-180' : 'rotate-0'
-                                }`}
-                              />
-                            </button>
-                          </div>
-                        </div>
-
-                        {isExpanded && (
-                          <div className="space-y-0.5 border-t border-border/60 p-1">
-                            {shownModels.map((model) => (
-                              <ModelRow
-                                key={model.id}
-                                model={model}
-                                isSelected={model.id === activeModel.id}
-                                isLocked={isModelLocked(model.id)}
-                                onSelect={() => handleSelectModel(model.id)}
-                                onLocked={handleAddKeyClick}
-                              />
-                            ))}
-                            {isExtraProvider(group.provider) && (
-                              <ProviderModelBrowser
-                                provider={group.provider}
-                                isReady={isReady}
-                                search={search}
-                                featuredIds={group.models.map((m) => m.id)}
-                                activeModelId={activeModel.id}
-                                isModelLocked={isModelLocked}
-                                onSelect={handleSelectModel}
-                                onAddKey={handleAddKeyClick}
-                              />
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </section>
-              ))}
-            </div>
+            <ModelPickerPanel
+              modelId={modelId}
+              onModelChange={handleSelectModel}
+              isProviderReady={isProviderReady}
+              isModelLocked={isModelLocked}
+              onOpenVault={handleAddKeyClick}
+            />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
