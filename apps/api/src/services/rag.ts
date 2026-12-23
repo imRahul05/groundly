@@ -25,6 +25,14 @@ import {
   type TenantMeta,
 } from './tenant-meta.js';
 import type { SessionKeyOverrides } from './vault.js';
+import {
+  buildScopedDocumentFilterSql,
+  buildVersionFilterSql,
+  isVersionComparisonQuery,
+  loadVersionDiffOverview,
+  normalizeVersionIds,
+  resolveScopeBucketKey,
+} from './version-scope.js';
 
 export interface HybridCandidate {
   chunkId: string;
@@ -368,13 +376,23 @@ export function capFusedCandidates(
   return candidates.filter((c, index) => index < limit || pinned.has(c.chunkId));
 }
 
+export interface SelectDiverseOptions {
+  /** Group diversity buckets and content dedup by `versionId` for multi-version queries. */
+  groupByVersion?: boolean;
+}
+
 export function selectDiverseCandidates(
   candidates: HybridCandidate[],
   maxChunks: number = MAX_CHUNKS,
   maxTokens: number = MAX_CONTEXT_TOKENS,
-  pinnedIds: ReadonlySet<string> = new Set()
+  pinnedIds: ReadonlySet<string> = new Set(),
+  options: SelectDiverseOptions = {}
 ): { selected: HybridCandidate[]; totalTokens: number } {
-  // First deduplicate by chunkId, then by body content fingerprint
+  const groupByVersion = Boolean(options.groupByVersion);
+
+  // First deduplicate by chunkId, then by body content fingerprint.
+  // When comparing multiple versions, scope fingerprint dedup per version so
+  // unchanged clauses in v1 aren't dropped because v3 has the same text.
   const uniqueCandidates: HybridCandidate[] = [];
   const seenChunkIds = new Set<string>();
   const seenFingerprints = new Set<string>();
@@ -383,7 +401,10 @@ export function selectDiverseCandidates(
     if (seenChunkIds.has(candidate.chunkId)) {
       continue;
     }
-    const fingerprint = computeContentFingerprint(candidate.content);
+    const baseFingerprint = computeContentFingerprint(candidate.content);
+    const fingerprint = groupByVersion
+      ? `${candidate.versionId ?? candidate.documentId}:${baseFingerprint}`
+      : baseFingerprint;
     if (seenFingerprints.has(fingerprint)) {
       continue;
     }
@@ -392,13 +413,14 @@ export function selectDiverseCandidates(
     uniqueCandidates.push(candidate);
   }
 
-  const byDoc = new Map<string, HybridCandidate[]>();
+  const byBucket = new Map<string, HybridCandidate[]>();
   for (const candidate of uniqueCandidates) {
-    const list = byDoc.get(candidate.documentId);
+    const bucketKey = resolveScopeBucketKey(candidate, groupByVersion);
+    const list = byBucket.get(bucketKey);
     if (list) {
       list.push(candidate);
     } else {
-      byDoc.set(candidate.documentId, [candidate]);
+      byBucket.set(bucketKey, [candidate]);
     }
   }
 
@@ -426,11 +448,14 @@ export function selectDiverseCandidates(
     }
   }
 
-  if (byDoc.size > 1) {
-    const docBuckets = Array.from(byDoc.values());
-    // Reserve up to 2 top-ranked chunks per distinct document (round-robin)
-    for (let round = 0; round < 2; round++) {
-      for (const bucket of docBuckets) {
+  if (byBucket.size > 1) {
+    const buckets = Array.from(byBucket.values());
+    const reservedRounds = groupByVersion
+      ? Math.max(2, Math.min(4, Math.floor(maxChunks / (buckets.length * 2))))
+      : 2;
+    // Reserve top-ranked chunks per distinct document or pinned version (round-robin)
+    for (let round = 0; round < reservedRounds; round++) {
+      for (const bucket of buckets) {
         if (selected.length >= maxChunks) {
           break;
         }
@@ -450,7 +475,7 @@ export function selectDiverseCandidates(
     tryAdd(candidate);
   }
 
-  if (byDoc.size > 1) {
+  if (byBucket.size > 1) {
     selected.sort(
       (a, b) => b.rrfScore - a.rrfScore || b.semanticScore - a.semanticScore
     );
@@ -1337,15 +1362,6 @@ function supportsIterativeScan(): Promise<boolean> {
   return iterativeScanSupport;
 }
 
-function buildVersionClause(versionIds: string[] | undefined): SQL {
-  return versionIds && versionIds.length > 0
-    ? sql`dv.id = ANY(ARRAY[${sql.join(
-        versionIds.map((id) => sql`${id}::uuid`),
-        sql`, `
-      )}])`
-    : sql`dv.is_active = true`;
-}
-
 /** Loads every active (or explicitly pinned) passage in reading order, for small document sets. */
 async function loadFullContext(
   userId: string,
@@ -1353,7 +1369,12 @@ async function loadFullContext(
   scored: HybridCandidate[],
   versionIds?: string[] | undefined
 ): Promise<HybridCandidate[]> {
-  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
+  const versionClause = buildVersionFilterSql(versionIds);
+  const docFilterClause = buildScopedDocumentFilterSql(
+    documentIds,
+    versionIds,
+    'c.document_id'
+  );
   const rows = await withTenantDb(userId, async (tx) => {
     const result = await tx.execute(sql`
       SELECT
@@ -1366,9 +1387,9 @@ async function loadFullContext(
       WHERE c.user_id = ${userId}::uuid
         AND dv.user_id = ${userId}::uuid
         AND d.user_id = ${userId}::uuid
-        AND ${buildVersionClause(versionIds)}
+        AND ${versionClause}
         AND dv.status = 'ready'
-        ${hasExplicitVersions ? sql`` : buildDocumentFilter(documentIds)}
+        ${docFilterClause}
       ORDER BY d.created_at, d.id, dv.version_number, c.chunk_index
       LIMIT ${FULL_CONTEXT_MAX_CHUNKS}
     `);
@@ -1384,15 +1405,6 @@ async function loadFullContext(
       rrf: hit?.rrfScore ?? 0,
     });
   });
-}
-
-function buildDocumentFilter(documentIds: string[] | undefined) {
-  return documentIds && documentIds.length > 0
-    ? sql`AND c.document_id = ANY(ARRAY[${sql.join(
-        documentIds.map((id) => sql`${id}::uuid`),
-        sql`, `
-      )}])`
-    : sql``;
 }
 
 interface HybridSearchParams {
@@ -1939,11 +1951,14 @@ export async function retrieveGroundedContext(params: {
 }): Promise<RetrievalOutput> {
   const { userId, query, documentIds, versionIds, sessionOverrides, abortSignal } =
     params;
-  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
-  const versionClause = buildVersionClause(versionIds);
-  const docFilterClause = hasExplicitVersions
-    ? sql``
-    : buildDocumentFilter(documentIds);
+  const normalizedVersionIds = normalizeVersionIds(versionIds);
+  const groupByVersion = normalizedVersionIds.length > 1;
+  const versionClause = buildVersionFilterSql(normalizedVersionIds);
+  const docFilterClause = buildScopedDocumentFilterSql(
+    documentIds,
+    normalizedVersionIds,
+    'c.document_id'
+  );
   const extraQueriesPromise = params.plan?.then(
     (plan) => plan.searches,
     (): string[] => []
@@ -2158,12 +2173,14 @@ export async function retrieveGroundedContext(params: {
         ]),
       ].sort((a, b) => b.rrfScore - a.rrfScore);
 
-  const distinctDocCount = new Set(pruned.map((c) => c.documentId)).size;
+  const distinctScopeCount = new Set(
+    pruned.map((c) => resolveScopeBucketKey(c, groupByVersion))
+  ).size;
   const broadMaxChunks =
-    distinctDocCount > 1 ? MULTI_DOC_MAX_CHUNKS : SINGLE_DOC_MAX_CHUNKS;
+    distinctScopeCount > 1 ? MULTI_DOC_MAX_CHUNKS : SINGLE_DOC_MAX_CHUNKS;
   const maxChunks = isBroadQuestion(query) ? broadMaxChunks : FOCUSED_MAX_CHUNKS;
   const maxContextTokens =
-    distinctDocCount > 1
+    distinctScopeCount > 1
       ? MULTI_DOC_MAX_CONTEXT_TOKENS
       : SINGLE_DOC_MAX_CONTEXT_TOKENS;
 
@@ -2171,7 +2188,8 @@ export async function retrieveGroundedContext(params: {
     pruned,
     maxChunks,
     maxContextTokens,
-    pinnedIds
+    pinnedIds,
+    { groupByVersion }
   );
   // Reserved passages are added after the normal selection, so nothing the
   // question alone would select is lost unless the grown limits still do not fit.
@@ -2236,16 +2254,27 @@ export async function retrieveGroundedContext(params: {
     neighborQuery
       ? z.array(neighborRowSchema).parse((await tx.execute(neighborQuery)).rows)
       : [];
+  const wantsVersionDiffOverview =
+    normalizedVersionIds.length === 2 && isVersionComparisonQuery(query);
   let neighborRows: PassageRow[] = [];
   let sectionRows: SectionRow[] | null = null;
-  if (neighborQuery || completion) {
+  let versionDiffOverview: string | null = null;
+  if (neighborQuery || completion || wantsVersionDiffOverview) {
     try {
-      [neighborRows, sectionRows] = await withTenantDb(userId, async (tx) => [
-        await readNeighbors(tx),
-        completion ? await readSectionRows(tx, completion) : null,
-      ]);
+      [neighborRows, sectionRows, versionDiffOverview] = await withTenantDb(
+        userId,
+        async (tx) => [
+          await readNeighbors(tx),
+          completion ? await readSectionRows(tx, completion) : null,
+          wantsVersionDiffOverview
+            ? await loadVersionDiffOverview(tx, userId, normalizedVersionIds).catch(
+                () => null
+              )
+            : null,
+        ]
+      );
     } catch (error) {
-      if (!completion) {
+      if (!completion && !wantsVersionDiffOverview) {
         throw error;
       }
       // Usually the completion read; if it was the neighbours, the retry throws.
@@ -2259,7 +2288,12 @@ export async function retrieveGroundedContext(params: {
   if (wantsNeighbors) {
     const selectedChunkIds = new Set(selected.map((item) => item.chunkId));
     const selectedFingerprints = new Set(
-      selected.map((item) => computeContentFingerprint(item.content))
+      selected.map((item) => {
+        const base = computeContentFingerprint(item.content);
+        return groupByVersion
+          ? `${item.versionId ?? item.documentId}:${base}`
+          : base;
+      })
     );
 
     for (const row of neighborRows) {
@@ -2270,7 +2304,10 @@ export async function retrieveGroundedContext(params: {
       if (selectedChunkIds.has(row.chunk_id)) {
         continue;
       }
-      const fingerprint = computeContentFingerprint(row.content);
+      const baseFingerprint = computeContentFingerprint(row.content);
+      const fingerprint = groupByVersion
+        ? `${row.version_id}:${baseFingerprint}`
+        : baseFingerprint;
       if (selectedFingerprints.has(fingerprint)) {
         continue;
       }
@@ -2303,11 +2340,18 @@ export async function retrieveGroundedContext(params: {
   }
 
   const citations = toCitations(selected);
+  const sandboxedPassages = buildSandboxedContext(citations);
+  const contextBlock = versionDiffOverview
+    ? `${versionDiffOverview}\n\n${sandboxedPassages}`
+    : sandboxedPassages;
+  const diffOverviewTokens = versionDiffOverview
+    ? estimateTokenCount(versionDiffOverview)
+    : 0;
 
   return {
     citations,
-    contextBlock: buildSandboxedContext(citations),
-    contextChunkTokens: totalTokens,
+    contextBlock,
+    contextChunkTokens: totalTokens + diffOverviewTokens,
     shouldAbstain: false,
     confidence: abstention.confidence,
     activeDocumentCount: tenantMeta.activeDocumentCount,
@@ -2347,11 +2391,13 @@ export async function searchHybridQueries(params: {
   const { userId, documentIds, versionIds, sessionOverrides, abortSignal } = params;
   const topPerQuery = params.topPerQuery ?? FOCUSED_MAX_CHUNKS;
   const queries = params.queries.filter((q) => q.trim().length > 0);
-  const hasExplicitVersions = Boolean(versionIds && versionIds.length > 0);
-  const versionClause = buildVersionClause(versionIds);
-  const docFilterClause = hasExplicitVersions
-    ? sql``
-    : buildDocumentFilter(documentIds);
+  const normalizedVersionIds = normalizeVersionIds(versionIds);
+  const versionClause = buildVersionFilterSql(normalizedVersionIds);
+  const docFilterClause = buildScopedDocumentFilterSql(
+    documentIds,
+    normalizedVersionIds,
+    'c.document_id'
+  );
   const tenantMeta = await withTenantDb(userId, (tx) =>
     loadTenantMeta(tx, userId, documentIds, versionIds)
   );

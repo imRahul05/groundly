@@ -20,6 +20,7 @@ import {
   type DocumentVersionItem,
   type ModelId,
   type ReasoningEffort,
+  type ScopedVersionRef,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import { useFollowStream } from '@/hooks/use-follow-stream';
@@ -40,7 +41,7 @@ import {
   type SettingsSection,
 } from '@/components/workspace/settings-dialog';
 import { DocumentViewer } from '@/components/documents/document-viewer';
-import { type ScopedVersionTarget } from '@/components/documents/version-diff-dialog';
+import { useWorkspaceScope } from '@/hooks/use-workspace-scope';
 import { ChatToolbar } from '@/components/workspace/chat-toolbar';
 import { OverviewCard } from '@/components/workspace/overview-card';
 import { summarizeChatOverview } from '@/components/workspace/chat-overview';
@@ -161,10 +162,6 @@ export function WorkspaceShell({
   const [failedConversationId, setFailedConversationId] = useState<
     string | null
   >(null);
-  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
-  const [selectedVersions, setSelectedVersions] = useState<
-    ScopedVersionTarget[]
-  >([]);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection | null>(null);
   const [hasDismissedWelcome, setHasDismissedWelcome] = useState<boolean>(() =>
@@ -193,6 +190,7 @@ export function WorkspaceShell({
   const panel = useViewerPanel(isLibraryOpen ? 'library' : 'chat');
   const vault = useKeys(true);
   const docs = useDocuments(true);
+  const scope = useWorkspaceScope(docs.documents);
   const convs = useConversations(true);
 
   const sessions = useChatSessions({
@@ -340,17 +338,6 @@ export function WorkspaceShell({
     [docs.documents]
   );
 
-  const scopedDocumentTitles = useMemo(() => {
-    const docItems = docs.documents
-      .filter((d) => selectedDocIds.includes(d.id))
-      .map((d) => ({ id: d.id, title: d.title }));
-    const versionItems = selectedVersions.map((v) => ({
-      id: `ver:${v.versionId}`,
-      title: `${v.documentTitle} · v${v.versionNumber}`,
-    }));
-    return [...docItems, ...versionItems];
-  }, [docs.documents, selectedDocIds, selectedVersions]);
-
   function handleModelChange(nextModelId: ModelId) {
     const nextModel = getModelById(nextModelId);
     if (nextModelId !== modelId && chat.messages.length > 0) {
@@ -406,31 +393,29 @@ export function WorkspaceShell({
         id: d.id,
         title: d.title,
         detail: `v${d.activeVersion?.versionNumber ?? 1} · ${d.activeVersion?.pageCount ?? 0} pages`,
-        isSelected: selectedDocIds.includes(d.id),
+        isSelected: scope.selectedDocIds.includes(d.id),
       })),
-    [readyDocuments, selectedDocIds]
+    [readyDocuments, scope.selectedDocIds]
   );
 
   function handleMentionDocument(docId: string) {
-    setSelectedDocIds((prev) => (prev.includes(docId) ? prev : [...prev, docId]));
+    scope.mentionDocument(docId);
   }
 
   /** Library: start a new chat limited to one document. */
   function handleAskAboutDocument(doc: Pick<DocumentItem, 'id'>) {
     resetToNewChat('push');
-    setSelectedVersions([]);
-    setSelectedDocIds([doc.id]);
+    scope.selectDocumentOnly(doc.id);
     window.setTimeout(focusComposer, 80);
   }
 
   /** Library / Diff: start a new chat pinned to one or more specific document versions. */
   function handleAskAboutVersions(
-    versions: ScopedVersionTarget[],
+    versions: ScopedVersionRef[],
     suggestedPrompt?: string
   ) {
     resetToNewChat('push');
-    setSelectedDocIds([]);
-    setSelectedVersions(versions);
+    scope.pinVersions(versions);
     if (suggestedPrompt) {
       updateInput(suggestedPrompt);
     }
@@ -440,7 +425,6 @@ export function WorkspaceShell({
   /** Library: start a new chat with the documents already ticked. */
   function handleAskSelectedDocuments() {
     resetToNewChat('push');
-    setSelectedVersions([]);
     window.setTimeout(focusComposer, 80);
   }
 
@@ -461,16 +445,7 @@ export function WorkspaceShell({
   }
 
   function handleToggleSelectDocument(docId: string) {
-    if (docId.startsWith('ver:')) {
-      const versionId = docId.slice(4);
-      setSelectedVersions((prev) =>
-        prev.filter((v) => v.versionId !== versionId)
-      );
-      return;
-    }
-    setSelectedDocIds((prev) =>
-      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
-    );
+    scope.toggleScopeItem(docId);
   }
 
   function handleSendPrompt(
@@ -501,13 +476,7 @@ export function WorkspaceShell({
         ? overrideConversationId
         : activeConversationId;
 
-    // A selected document may have been deleted since this chat was used.
-    const existingIds = new Set(docs.documents.map((d) => d.id));
-    const scopeIds = docs.isLoading
-      ? selectedDocIds
-      : selectedDocIds.filter((id) => existingIds.has(id));
-
-    const scopeVersionIds = selectedVersions.map((v) => v.versionId);
+    const chatScope = scope.getChatPayload(docs.isLoading);
 
     lastSubmittedPromptRef.current = text;
     setLastFailedPrompt(null);
@@ -519,11 +488,8 @@ export function WorkspaceShell({
           conversationId: effectiveConversationId ?? undefined,
           modelId,
           reasoningEffort,
-          documentIds:
-            scopeVersionIds.length === 0 && scopeIds.length > 0
-              ? scopeIds
-              : undefined,
-          versionIds: scopeVersionIds.length > 0 ? scopeVersionIds : undefined,
+          documentIds: chatScope.documentIds,
+          versionIds: chatScope.versionIds,
         },
       }
     );
@@ -664,10 +630,11 @@ export function WorkspaceShell({
           )
         );
       }
-      setSelectedVersions([]);
-      setSelectedDocIds(
-        settings?.scopeDocumentIds ?? extractConversationDocumentIds(persisted)
-      );
+      scope.restoreFromConversation({
+        documentIds:
+          settings?.scopeDocumentIds ?? extractConversationDocumentIds(persisted),
+        versions: settings?.scopeVersions ?? [],
+      });
     } catch (err) {
       if (requestId !== activeLoadRequestRef.current) {
         return;
@@ -897,16 +864,10 @@ export function WorkspaceShell({
               onTogglePanel={panel.toggle}
               toggleRef={panel.toggleRef}
               readyDocuments={readyDocuments}
-              selectedDocumentIds={selectedDocIds}
+              selectedDocumentIds={scope.selectedDocIds}
               onToggleDocument={handleToggleSelectDocument}
-              onSelectAllDocuments={(ids) => {
-                setSelectedVersions([]);
-                setSelectedDocIds(ids);
-              }}
-              onClearDocuments={() => {
-                setSelectedDocIds([]);
-                setSelectedVersions([]);
-              }}
+              onSelectAllDocuments={scope.selectAllDocuments}
+              onClearDocuments={scope.clearAll}
               isSidebarOpen={isSidebarOpen}
               onToggleSidebar={handleToggleSidebar}
               isOverviewOpen={isOverviewShown}
@@ -932,7 +893,7 @@ export function WorkspaceShell({
                     userName={user.name}
                     documents={docs.documents}
                     readyDocuments={readyDocuments}
-                    selectedDocumentIds={selectedDocIds}
+                    selectedDocumentIds={scope.selectedDocIds}
                     onToggleDocument={handleToggleSelectDocument}
                     onAsk={(q) => handleSendPrompt(q)}
                     isFreeKeyReady={isUsingDemoModelKey && !isDemoTokenExhausted}
@@ -985,7 +946,7 @@ export function WorkspaceShell({
                     isProviderReady={vault.isProviderReady}
                     isModelLocked={vault.isModelLocked}
                     onOpenVault={() => setSettingsSection(SETTINGS_SECTIONS.KEYS)}
-                    scopedDocumentTitles={scopedDocumentTitles}
+                    scopedDocumentTitles={scope.scopedChips}
                     onRemoveScopedDoc={handleToggleSelectDocument}
                     mentionOptions={mentionOptions}
                     onMentionDocument={handleMentionDocument}
@@ -1011,7 +972,7 @@ export function WorkspaceShell({
                 width={OVERVIEW_WIDTH}
                 overview={overview}
                 documents={docs.documents}
-                selectedDocumentIds={selectedDocIds}
+                selectedDocumentIds={scope.selectedDocIds}
                 latest={latestAnswer}
                 chatCostUsd={chatCostUsd}
                 onShowSources={panel.toggle}
@@ -1032,24 +993,16 @@ export function WorkspaceShell({
               onAskSuggestion={handleAskSuggestion}
               onOpenDocument={handleOpenDocument}
               onDocumentDeleted={(id) => {
-                setSelectedDocIds((prev) => prev.filter((docId) => docId !== id));
-                setSelectedVersions((prev) =>
-                  prev.filter((v) => v.documentId !== id)
-                );
+                scope.pruneDeletedDocument(id);
                 handleSourceRemoved(id);
               }}
               onVersionDeleted={(id) => {
-                setSelectedVersions((prev) =>
-                  prev.filter((v) => v.documentId !== id)
-                );
+                scope.pruneDeletedVersion(id);
                 handleSourceRemoved(id);
               }}
-              selectedDocumentIds={selectedDocIds}
+              selectedDocumentIds={scope.selectedDocIds}
               onToggleDocument={handleToggleSelectDocument}
-              onClearDocuments={() => {
-                setSelectedDocIds([]);
-                setSelectedVersions([]);
-              }}
+              onClearDocuments={scope.clearAll}
               onAskSelected={handleAskSelectedDocuments}
             />
           )}

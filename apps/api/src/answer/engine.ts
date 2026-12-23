@@ -75,10 +75,19 @@ async function runAnswer(
   const { userId, turn, assistantMessageId, signal, userQuery } = request;
   const recordedTrace: TraceStep[] = [];
   const ledger = new UsageLedger();
+  const scopedVersions = turn.scopedVersions ?? [];
   const requestedSettings = {
     requestedModelId: getModelById(request.modelId).id,
     requestedReasoning: request.reasoningEffort,
     scopeDocumentIds: request.documentIds ?? [],
+    ...(scopedVersions.length > 0
+      ? {
+          scopeVersionIds: scopedVersions.map((v) => v.versionId),
+          scopeVersions: scopedVersions,
+        }
+      : request.versionIds && request.versionIds.length > 0
+        ? { scopeVersionIds: request.versionIds }
+        : {}),
   };
   let booking = new DemoBooking(userId, false, ledger);
   // What the user has seen so far, kept so a stopped answer can be saved.

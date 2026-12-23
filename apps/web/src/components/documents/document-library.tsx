@@ -7,6 +7,7 @@ import {
   DOCUMENT_STATUSES,
   type DocumentItem,
   type DocumentVersionItem,
+  type ScopedVersionRef,
 } from '@groundly/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,7 +24,6 @@ import { filterByQuery } from '@/lib/mention';
 import { cn } from '@/lib/utils';
 import { DocumentDrawer } from './document-drawer';
 import { DocumentRow, getLibraryGroup, type LibraryFilter } from './library-rows';
-import type { ScopedVersionTarget } from './version-diff-dialog';
 
 const LIBRARY_TABS: ReadonlyArray<{ id: LibraryFilter; label: string }> = [
   { id: 'all', label: 'All' },
@@ -34,7 +34,7 @@ const LIBRARY_TABS: ReadonlyArray<{ id: LibraryFilter; label: string }> = [
 
 interface DocumentLibraryProps {
   onAskAboutDocument: (doc: DocumentItem) => void;
-  onAskAboutVersions: (versions: ScopedVersionTarget[], suggestedPrompt?: string) => void;
+  onAskAboutVersions: (versions: ScopedVersionRef[], suggestedPrompt?: string) => void;
   onAskSuggestion: (question: string) => void;
   onOpenDocument: (
     doc: Pick<DocumentItem, 'id' | 'title'>,
