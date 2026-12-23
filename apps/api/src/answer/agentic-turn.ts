@@ -25,7 +25,7 @@ import type { SessionKeyOverrides } from '../services/vault.js';
 import type { AnswerSink } from './sink.js';
 
 const MAX_AGENT_STEPS = 5;
-const MAX_URL_CONTENT_CHARS = 8_000;
+const MAX_URL_CONTENT_CHARS = 12_000;
 const MAX_WEB_ITEM_CHARS = 2_400;
 
 export interface AgenticToolTurnParams {

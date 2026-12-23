@@ -50,11 +50,29 @@ function decodeHtmlEntities(input: string): string {
     );
 }
 
+function resolveSafeHref(rawHref: string, baseUrl?: string): string | null {
+  const decoded = decodeHtmlEntities(rawHref).trim();
+  if (!decoded || decoded.startsWith('#')) return null;
+  try {
+    const parsed = baseUrl ? new URL(decoded, baseUrl) : new URL(decoded);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Lightweight, zero-dependency HTML-to-Markdown extractor focused on readable
- * documentation and article text (strips scripts, styles, navs, and footers).
+ * documentation and article text (strips scripts, styles, navs, and footers,
+ * while preserving clickable http(s) links as Markdown `[label](url)`).
  */
-export function extractReadableFromHtml(html: string): {
+export function extractReadableFromHtml(
+  html: string,
+  baseUrl?: string
+): {
   title: string;
   markdown: string;
 } {
@@ -85,6 +103,25 @@ export function extractReadableFromHtml(html: string): {
       const stripped = code.replace(/<[^>]+>/g, '');
       return `\`${decodeHtmlEntities(stripped).trim()}\``;
     })
+    .replace(
+      /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi,
+      (
+        _,
+        dqHref: string | undefined,
+        sqHref: string | undefined,
+        bareHref: string | undefined,
+        inner: string
+      ) => {
+        const rawHref = dqHref ?? sqHref ?? bareHref ?? '';
+        const label = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ' '))
+          .replace(/\s+/g, ' ')
+          .trim();
+        const resolved = resolveSafeHref(rawHref, baseUrl);
+        if (!resolved || !label) return label ? ` ${label} ` : ' ';
+        if (label === resolved) return ` ${resolved} `;
+        return ` [${label}](${resolved}) `;
+      }
+    )
     .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level: string, inner: string) => {
       const hashes = '#'.repeat(Number(level));
       const clean = decodeHtmlEntities(inner.replace(/<[^>]+>/g, '')).trim();

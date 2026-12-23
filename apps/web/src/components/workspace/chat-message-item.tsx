@@ -162,6 +162,7 @@ export function ChatMessageItem({
             <CitedMarkdown
               content={view.text}
               citations={view.citations}
+              externalSources={view.externalSources}
               isStreaming={isLive}
               onSelectCitation={onSelectCitation}
             />
