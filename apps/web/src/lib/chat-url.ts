@@ -5,6 +5,9 @@ export const LIBRARY_PATH = '/library';
 export const LOGIN_PATH = '/login';
 /** Mobile OAuth handoff back to the native Android app. */
 export const MOBILE_AUTH_CALLBACK_PATH = '/auth/mobile-callback';
+/** The same page carrying the Android app's PKCE challenge (base64url SHA-256). */
+const MOBILE_CALLBACK_WITH_CHALLENGE_RE =
+  /^\/auth\/mobile-callback\?challenge=[A-Za-z0-9_-]{43}$/;
 
 const CHAT_PATH_RE =
   /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i;
@@ -56,7 +59,8 @@ export function safeReturnPath(value: string | null | undefined): string | null 
   if (
     value === NEW_CHAT_PATH ||
     value === LIBRARY_PATH ||
-    value === MOBILE_AUTH_CALLBACK_PATH
+    value === MOBILE_AUTH_CALLBACK_PATH ||
+    MOBILE_CALLBACK_WITH_CHALLENGE_RE.test(value)
   ) {
     return value;
   }

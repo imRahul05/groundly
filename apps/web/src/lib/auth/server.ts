@@ -8,12 +8,8 @@ export function isNeonAuthConfigured(): boolean {
   return Boolean(process.env.NEON_AUTH_BASE_URL?.trim());
 }
 
-export function getNeonAuthServer() {
-  const baseUrl = process.env.NEON_AUTH_BASE_URL?.trim();
-  if (!baseUrl) {
-    return null;
-  }
-
+/** The secret that signs session cookies (and seals the Android handoff). */
+export function resolveCookieSecret(): string {
   const configuredSecret = process.env.NEON_AUTH_COOKIE_SECRET?.trim();
   if (!configuredSecret && process.env.NODE_ENV === 'production') {
     // The fallback is public in the repository; signing session cookies with
@@ -22,7 +18,16 @@ export function getNeonAuthServer() {
       'NEON_AUTH_COOKIE_SECRET must be set in production (openssl rand -base64 32).'
     );
   }
-  const secret = configuredSecret || FALLBACK_DEV_SECRET;
+  return configuredSecret || FALLBACK_DEV_SECRET;
+}
+
+export function getNeonAuthServer() {
+  const baseUrl = process.env.NEON_AUTH_BASE_URL?.trim();
+  if (!baseUrl) {
+    return null;
+  }
+
+  const secret = resolveCookieSecret();
 
   return createNeonAuth({
     baseUrl,
