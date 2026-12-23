@@ -17,6 +17,7 @@ Groundly is a privacy-first, multi-tenant, citation-grounded RAG workspace built
 8. **SDK & UI Conventions:**
    - `@llamaindex/llama-cloud` `PollingOptions` (`pollingInterval`, `maxInterval`, `timeout`) uses **seconds**, not milliseconds; `parsing.create()` may return cached `status: 'COMPLETED'` immediately without firing a webhook.
    - `shadcn/ui` in `apps/web` uses `@base-ui/react` (`render={...}` and `delay`), not Radix `asChild` / `openDelay`.
+   - **shadcn / AI Elements First (Never Reinvent UI Primitives):** Before writing any new UI primitive or AI chat pattern (sub-agent traces, chain of thought, plan, inline citations, sources, prompt input/attachments, model selector, dialogs, hover cards, alerts, radio groups, etc.), check `shadcn/ui` (`https://ui.shadcn.com/docs/components`) and `shadcn/ui` AI Elements (`https://ui.shadcn.com/docs/ai-elements`) first. Install and compose official registry items (`npx shadcn@latest add ...`) instead of hand-building and maintaining custom equivalents.
 
 9. **One Engine, One Model Layer:** LangGraph (`apps/api/src/langgraph/`) runs every chat turn and long job. Nodes call models only through the ports in `langgraph/ports.ts`, which `langgraph/models.ts` implements with the AI SDK. Do not add LangChain model packages, and keep LangSmith tracing off (`langgraph/config.ts`).
 

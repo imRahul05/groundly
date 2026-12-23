@@ -5,9 +5,10 @@ import {
   streamText,
   type FinishReason,
   type LanguageModelUsage,
+  type ModelMessage,
 } from 'ai';
 import type { z } from 'zod';
-import { getMaxOutputTokens } from '@groundly/shared';
+import { getMaxOutputTokens, type ChatImageAttachment } from '@groundly/shared';
 import { getHelperReasoning, type HelperReasoning, type ResolvedLanguageModel } from '../services/providers.js';
 import { withPromptCacheKey } from '../services/prompt-builder.js';
 import { HELPER_MAX_OUTPUT_TOKENS } from './config.js';
@@ -115,7 +116,48 @@ export function createAiSdkHelper(
  * OpenAI cache key, reasoning level, temperature and timeouts are the native
  * path's; this only turns the stream into callbacks and a result.
  */
-export function createAiSdkAnswerer(resolved: ResolvedLanguageModel): AnswerModel {
+function attachImagesToLastUserMessage(
+  messages: ModelMessage[],
+  images: readonly ChatImageAttachment[] | undefined
+): ModelMessage[] {
+  if (!images || images.length === 0) {
+    return messages;
+  }
+  const lastUserIdx = [...messages]
+    .map((m, i) => ({ role: m.role, index: i }))
+    .reverse()
+    .find((item) => item.role === 'user')?.index;
+
+  if (lastUserIdx === undefined) {
+    return messages;
+  }
+
+  const target = messages[lastUserIdx];
+  if (!target || target.role !== 'user') {
+    return messages;
+  }
+
+  const baseParts =
+    typeof target.content === 'string'
+      ? [{ type: 'text' as const, text: target.content }]
+      : target.content;
+  const imageParts = images.map((img) => ({
+    type: 'image' as const,
+    image: img.dataUrl,
+    mediaType: img.mediaType,
+  }));
+
+  return messages.map((msg, idx) =>
+    idx === lastUserIdx
+      ? { role: 'user' as const, content: [...baseParts, ...imageParts] }
+      : msg
+  );
+}
+
+export function createAiSdkAnswerer(
+  resolved: ResolvedLanguageModel,
+  attachedImages?: readonly ChatImageAttachment[]
+): AnswerModel {
   return {
     modelId: resolved.modelOption.id,
     async generate(call): Promise<AnswerResult> {
@@ -124,10 +166,14 @@ export function createAiSdkAnswerer(resolved: ResolvedLanguageModel): AnswerMode
         resolved.providerOptions,
         call.cacheScope
       );
+      const messagesWithImages = attachImagesToLastUserMessage(
+        call.messages,
+        attachedImages
+      );
       const result = streamText({
         model: resolved.model,
         system: call.system,
-        messages: call.messages,
+        messages: messagesWithImages,
         maxOutputTokens: Math.min(
           getMaxOutputTokens(resolved.reasoning),
           resolved.maxOutputTokens ?? Number.POSITIVE_INFINITY

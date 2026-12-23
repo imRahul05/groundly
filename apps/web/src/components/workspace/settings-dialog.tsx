@@ -5,6 +5,7 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Eye,
   HelpCircle,
   KeyRound,
   LogOut,
@@ -31,6 +32,7 @@ import { cn } from '@/lib/utils';
 export const SETTINGS_SECTIONS = {
   HOME: 'home',
   KEYS: 'keys',
+  VISION: 'vision',
   ACCESS: 'access',
   USAGE: 'usage',
   APPEARANCE: 'appearance',
@@ -58,6 +60,13 @@ const SECTIONS: ReadonlyArray<{
     description:
       'Use the free starter keys, or add your own for more models. Keys are write-only: nobody can read them back, including you.',
     icon: KeyRound,
+  },
+  {
+    id: SETTINGS_SECTIONS.VISION,
+    label: 'Vision & images',
+    description:
+      'Control how Groundly reads attached images — directly on vision models or via the Vision Sub-Agent.',
+    icon: Eye,
   },
   {
     id: SETTINGS_SECTIONS.ACCESS,

@@ -1,6 +1,7 @@
 import { LLM_PROVIDERS, type LlmProvider } from './constants.js';
 import {
   EXTRA_PROVIDER_IDS,
+  MODEL_MODALITIES,
   PROVIDER_PRESETS,
   humanizeProviderModel,
   parseProviderModelId,
@@ -187,6 +188,15 @@ export const OPENROUTER_FREE_NEMOTRON_MODEL_ID: ModelId = toProviderModelId(
 );
 
 export const DEFAULT_CHAT_MODEL_ID: ModelId = NEMOTRON_SUPER_MODEL_ID;
+
+/**
+ * Vision Sub-Agent model order when a user attaches images on a text-only
+ * model or enables sub-agent vision extraction.
+ */
+export const VISION_SUBAGENT_MODEL_IDS = {
+  PRIMARY: NEMOTRON_SUPER_MODEL_ID,
+  FALLBACK: MODEL_IDS.GOOGLE_GEMINI_3_5_LITE,
+} as const;
 
 /**
  * Models people can use on the server's shared key. Every other model needs
@@ -558,6 +568,26 @@ export function isKnownModelId(modelId: string): modelId is ModelId {
     MODEL_CATALOG.some((item) => item.id === modelId) ||
     parseProviderModelId(modelId) !== null
   );
+}
+
+/**
+ * True when the model natively accepts image inputs.
+ * Built-in catalog models (Gemini 4 / 3.5 Lite, Claude 5.5, GPT-6) all support
+ * images unless `inputModalities` explicitly omits `image`; extra provider
+ * models must declare `MODEL_MODALITIES.IMAGE` in `inputModalities`.
+ */
+export function modelSupportsVision(modelId: string): boolean {
+  const catalogMatch = MODEL_CATALOG.find((item) => item.id === modelId);
+  if (catalogMatch) {
+    return catalogMatch.inputModalities
+      ? catalogMatch.inputModalities.includes(MODEL_MODALITIES.IMAGE)
+      : true;
+  }
+  const providerMatch = getProviderModelOption(modelId);
+  if (!providerMatch) {
+    return false;
+  }
+  return Boolean(providerMatch.inputModalities?.includes(MODEL_MODALITIES.IMAGE));
 }
 
 export function getModelById(modelId: string): ModelOption {

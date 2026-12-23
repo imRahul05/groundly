@@ -114,8 +114,28 @@ export function ChatMessageItem({
               className="h-7 w-7 px-0"
             />
           </div>
-          <div className="max-w-[85%] rounded-2xl bg-sunk px-4 py-2.5 text-[15px] leading-relaxed text-foreground">
-            {view.text}
+          <div className="max-w-[85%] space-y-2 rounded-2xl bg-sunk px-4 py-2.5 text-[15px] leading-relaxed text-foreground">
+            {view.attachedImages.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {view.attachedImages.map((img, imgIdx) => (
+                  <div
+                    key={`${msg.id}-img-${imgIdx}`}
+                    className="overflow-hidden rounded-lg border border-border/70 bg-background/60"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={img.url}
+                      alt={img.filename}
+                      className="max-h-40 max-w-52 object-cover"
+                    />
+                    <div className="max-w-52 truncate border-t border-border/60 px-2 py-1 font-mono text-[10.5px] text-muted-foreground">
+                      {img.filename}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {view.text && <p className="whitespace-pre-wrap">{view.text}</p>}
           </div>
         </div>
       ) : (

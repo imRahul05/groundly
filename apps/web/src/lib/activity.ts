@@ -236,18 +236,23 @@ export function buildActivity({
   });
 
   const flaggedClaims = allSteps.flatMap((step) => step.flaggedClaims ?? []);
+  const runningVision = allSteps.find(
+    (step) => step.id === 'vision' && step.status === 'running'
+  );
   const activeRow = rows.findLast((row) => row.isActive);
   // Not the "document 5 of 14" label: screen readers hear one message for the
   // whole read, not one per document.
   const stage =
+    (runningVision ? 'Reading your image' : null) ??
     (activeRow?.progress ? 'Reading your documents' : activeRow?.label) ??
     (rows.length > 0 ? 'Preparing the answer' : 'Reading your question');
 
   if (isLive && !hasAnswer) {
     const currentThought = thoughts.findLast((thought) => thought.title)?.title;
     return {
-      headline:
-        activeRow?.kind === 'think' && currentThought
+      headline: runningVision
+        ? 'Reading your image'
+        : activeRow?.kind === 'think' && currentThought
           ? stripMarkdownInline(currentThought)
           : (activeRow?.label ?? stage),
       stage,

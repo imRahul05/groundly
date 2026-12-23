@@ -330,6 +330,54 @@ export const citationItemSchema = z.object({
   rrfScore: z.number(),
 });
 
+export const VISION_MODES = {
+  AUTO: 'auto',
+  SUBAGENT: 'subagent',
+  DIRECT: 'direct',
+} as const;
+
+export type VisionMode = (typeof VISION_MODES)[keyof typeof VISION_MODES];
+
+export const visionModeSchema = z.enum([
+  VISION_MODES.AUTO,
+  VISION_MODES.SUBAGENT,
+  VISION_MODES.DIRECT,
+]);
+
+export const MAX_CHAT_IMAGE_ATTACHMENTS = 4;
+export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_CHAT_IMAGE_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+] as const;
+
+export const chatImageAttachmentSchema = z.object({
+  id: z.string().min(1).max(120),
+  filename: z.string().trim().min(1).max(260),
+  mediaType: z.enum(ALLOWED_CHAT_IMAGE_TYPES),
+  /** Base64 data URL (`data:image/...;base64,...`) validated at the API boundary. */
+  dataUrl: z
+    .string()
+    .min(32)
+    .max(7_500_000)
+    .refine((value) => /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value), {
+      message: 'Image must be a valid base64 data URL (PNG, JPEG, WebP, or GIF)',
+    }),
+});
+
+export type ChatImageAttachment = z.infer<typeof chatImageAttachmentSchema>;
+
+export const traceSubagentSchema = z.object({
+  name: z.string(),
+  modelLabel: z.string(),
+  tools: z.array(z.string()).optional(),
+  summary: z.string().optional(),
+});
+
+export type TraceSubagent = z.infer<typeof traceSubagentSchema>;
+
 export const traceStepSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -345,6 +393,8 @@ export const traceStepSchema = z.object({
       total: z.number().int().positive(),
     })
     .optional(),
+  /** Delegated sub-agent run metadata rendered via shadcn Trace/Subagent. */
+  subagent: traceSubagentSchema.optional(),
 });
 
 export const scopedVersionRefSchema = z.object({
@@ -510,6 +560,10 @@ export const chatRequestSchema = z.object({
   documentIds: z.array(z.string().uuid()).optional(),
   /** Optional explicit ready version IDs to query instead of only active versions. */
   versionIds: z.array(z.string().uuid()).optional(),
+  /** Optional image attachments for vision analysis or multimodal Q&A. */
+  images: z.array(chatImageAttachmentSchema).max(MAX_CHAT_IMAGE_ATTACHMENTS).optional(),
+  /** How attached images are processed: auto, always sub-agent, or direct model only. */
+  visionMode: visionModeSchema.default(VISION_MODES.AUTO),
 });
 
 export const checkpointRequestSchema = z.object({

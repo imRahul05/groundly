@@ -4,6 +4,7 @@ import { createUIMessageStream, pipeUIMessageStreamToResponse } from 'ai';
 import { chatRequestSchema } from '@groundly/shared';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { extractTextFromIncomingMessage } from '../services/chat-history.js';
+import { resolveVisionPlan } from '../services/vision/vision-router.js';
 import { runChatTurn } from '../chat/run-turn.js';
 import { startTurn, type StartedTurn } from '../chat/start-turn.js';
 import type { GroundlyStreamMessage } from '../chat/types.js';
@@ -30,16 +31,36 @@ chatRouter.post('/', async (req: Request, res: Response) => {
     return;
   }
 
-  const { conversationId, modelId, reasoningEffort, documentIds, versionIds } =
-    parsed.data;
+  const {
+    conversationId,
+    modelId,
+    reasoningEffort,
+    documentIds,
+    versionIds,
+    images,
+    visionMode,
+  } = parsed.data;
+  const hasImages = Boolean(images && images.length > 0);
+  const visionPlan = resolveVisionPlan({ modelId, visionMode, hasImages });
+  if (visionPlan.strategy === 'unsupported') {
+    res.status(400).json({ error: visionPlan.reason });
+    return;
+  }
+
   // Only the newest user message is taken from the request body; earlier
   // turns are loaded from the database below.
   const latestUserMsg = [...parsed.data.messages]
     .reverse()
     .find((m) => m.role === 'user');
-  const userQuery = latestUserMsg
+  const rawUserQuery = latestUserMsg
     ? extractTextFromIncomingMessage(latestUserMsg)
     : '';
+  const userQuery =
+    rawUserQuery.length > 0
+      ? rawUserQuery
+      : hasImages
+        ? 'Analyze the attached image(s).'
+        : '';
 
   if (userQuery.length === 0) {
     res.status(400).json({ error: 'A non-empty user message is required' });
@@ -88,6 +109,8 @@ chatRouter.post('/', async (req: Request, res: Response) => {
         reasoningEffort,
         documentIds,
         versionIds,
+        images,
+        visionMode,
         userQuery,
         turn: convRecord,
         assistantMessageId,

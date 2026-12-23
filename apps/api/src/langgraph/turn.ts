@@ -1,5 +1,9 @@
 import './config.js';
-import { REASONING_EFFORTS, type TraceStep } from '@groundly/shared';
+import {
+  REASONING_EFFORTS,
+  type ChatImageAttachment,
+  type TraceStep,
+} from '@groundly/shared';
 import { retrieveGroundedContext } from '../services/rag.js';
 import type { AnswerModel, HelperModel } from './ports.js';
 import type { ResolvedLanguageModel } from '../services/providers.js';
@@ -20,6 +24,8 @@ export interface LangGraphTurnParams {
   history: ConversationHistory;
   documentIds: string[] | undefined;
   versionIds?: string[] | undefined;
+  /** Images passed directly to a vision-capable selected model (zero extra hop). */
+  attachedImages?: readonly ChatImageAttachment[] | undefined;
   sessionKeys: SessionKeyOverrides | undefined;
   abortSignal: AbortSignal;
   /** Already resolved by the route, which enforced the free-tier rule. */
@@ -52,10 +58,11 @@ export interface GraphModels {
 export function createGraphModels(params: {
   answerModel: ResolvedLanguageModel;
   helperModel: ResolvedLanguageModel;
+  attachedImages?: readonly ChatImageAttachment[] | undefined;
 }): GraphModels {
-  const { answerModel, helperModel } = params;
+  const { answerModel, helperModel, attachedImages } = params;
   return {
-    answerer: createAiSdkAnswerer(answerModel),
+    answerer: createAiSdkAnswerer(answerModel, attachedImages),
     helper: createAiSdkHelper(helperModel),
     // The same model and key as the answer (so the same free-tier rule),
     // asked for structured output at low reasoning when it can reason.
