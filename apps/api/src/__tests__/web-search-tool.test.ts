@@ -6,11 +6,6 @@ import {
   readUrlTool,
   webSearchTool,
 } from '../services/external/tools.js';
-import {
-  decideWebSearchToolCall,
-  isClearlyDocumentOnlyPrompt,
-  isConversationalNoSearchPrompt,
-} from '../services/external/web-intent.js';
 import { runExternalSubagent } from '../services/external/external-subagent.js';
 
 const FORBIDDEN_VENDOR_NAMES =
@@ -42,68 +37,7 @@ describe('universal external tools', () => {
     );
   });
 
-  it('short-circuits greetings, acknowledgements, and formatting follow-ups at 0ms', () => {
-    expect(isConversationalNoSearchPrompt('hi')).toBe(true);
-    expect(isConversationalNoSearchPrompt('Hello!')).toBe(true);
-    expect(isConversationalNoSearchPrompt('thanks')).toBe(true);
-    expect(isConversationalNoSearchPrompt('okay got it')).toBe(true);
-    expect(isConversationalNoSearchPrompt('make it shorter')).toBe(true);
-
-    expect(
-      isConversationalNoSearchPrompt('What is the latest IRDAI waiting period?')
-    ).toBe(false);
-    expect(
-      isConversationalNoSearchPrompt('Next.js 16 proxy middleware docs')
-    ).toBe(false);
-  });
-
-  it('never calls web_search for greetings even when helperModel is omitted', async () => {
-    const decision = await decideWebSearchToolCall({
-      query: 'hello',
-      recentHistory: [],
-      activeDocumentCount: 1,
-      hasExplicitDocScope: false,
-      helperModel: null,
-      signal: new AbortController().signal,
-    });
-    expect(decision.shouldCallWebSearch).toBe(false);
-    expect(decision.searchQuery).toBeNull();
-  });
-
-  it('keeps document and chart questions on document RAG instead of searching the web', async () => {
-    const titles = ['PolicyWordings_myOptimaSecure.pdf'];
-    expect(
-      isClearlyDocumentOnlyPrompt(
-        'Show me a chart of the coverages in the policy',
-        titles
-      )
-    ).toBe(true);
-    expect(
-      isClearlyDocumentOnlyPrompt(
-        'Is my OptimaSecure policy covering pre-existing diseases?',
-        titles
-      )
-    ).toBe(true);
-    expect(
-      isClearlyDocumentOnlyPrompt(
-        'Compare my policy with the latest 2026 IRDAI rules',
-        titles
-      )
-    ).toBe(false);
-
-    const decision = await decideWebSearchToolCall({
-      query: 'Show me a chart of the coverages in the policy',
-      recentHistory: [],
-      activeDocumentCount: 1,
-      activeDocTitles: titles,
-      hasExplicitDocScope: false,
-      helperModel: null,
-      signal: new AbortController().signal,
-    });
-    expect(decision.shouldCallWebSearch).toBe(false);
-  });
-
-  it('emits customer-friendly, vendor-free trace messages when searching the web', async () => {
+  it('emits customer-friendly, vendor-free trace messages with structured sources for web search', async () => {
     vi.spyOn(webSearchTool, 'execute').mockResolvedValue({
       sourceKind: 'web',
       items: [
@@ -143,22 +77,22 @@ describe('universal external tools', () => {
 
   it('emits customer-friendly, vendor-free trace messages when going through a link', async () => {
     vi.spyOn(readUrlTool, 'execute').mockResolvedValue({
-      domain: 'example.com',
+      domain: 'imrahul.me',
       item: {
         sourceType: 'url',
-        title: 'Example Policy Page',
-        url: 'https://example.com/policy',
-        domain: 'example.com',
-        snippet: 'Coverage details from example.com.',
-        content: 'Coverage details from example.com.',
+        title: 'Rahul Kumar — Portfolio',
+        url: 'https://imrahul.me',
+        domain: 'imrahul.me',
+        snippet: 'Full-stack AI engineer portfolio.',
+        content: 'Full-stack AI engineer portfolio.',
         provider: 'Firecrawl',
       },
     });
 
     const traces: TraceStep[] = [];
     const result = await runExternalSubagent({
-      query: 'Summarize this link',
-      urls: ['https://example.com/policy'],
+      query: 'Check Rahul portfolio',
+      urls: ['https://imrahul.me'],
       enableWebSearch: false,
       signal: new AbortController().signal,
       onTrace: (step) => traces.push(step),

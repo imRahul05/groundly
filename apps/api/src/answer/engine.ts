@@ -20,9 +20,8 @@ import { createAiSdkAnswerer } from '../langgraph/models.js';
 import { runLangGraphTurn } from '../langgraph/turn.js';
 import { resolveVisionPlan } from '../services/vision/vision-router.js';
 import { runVisionSubagent } from '../services/vision/vision-subagent.js';
-import { runExternalSubagent } from '../services/external/external-subagent.js';
 import { extractUrlsFromText } from '../services/external/url-extract.js';
-import { decideWebSearchToolCall } from '../services/external/web-intent.js';
+import { runAgenticToolTurn } from './agentic-turn.js';
 import { toStoredCitations } from '../services/citations.js';
 import {
   assertDemoChatAllowedFor,
@@ -259,45 +258,13 @@ async function runAnswer(
       }
     }
 
-    const hasExplicitDocScope =
-      Boolean(request.documentIds && request.documentIds.length > 0) ||
-      Boolean(request.versionIds && request.versionIds.length > 0);
-
-    // Universal tool decision: works across every model provider (even those
-    // without native function calling) by letting the fast router decide
-    // whether to invoke `web_search` and rewrite follow-ups into clean queries.
-    const webIntent = enableWebSearch
-      ? await decideWebSearchToolCall({
-          query: userQuery,
-          recentHistory: turn.history.turns,
-          activeDocumentCount: turn.tenantMeta.activeDocumentCount,
-          activeDocTitles: turn.activeDocTitles,
-          hasExplicitDocScope,
-          helperModel: await resolveFastRouterModel(
-            userId,
-            answerModel.modelOption.provider,
-            request.sessionKeys,
-            answerModel.modelOption.id
-          ).catch(() => null),
-          signal,
-        })
-      : {
-          shouldCallWebSearch: false,
-          searchQuery: null,
-          scope: 'web' as const,
-        };
-
-    const shouldRunExternalTools =
-      allExternalUrls.length > 0 || webIntent.shouldCallWebSearch;
-
     let visionEvidenceBlock: string | null = null;
     let directImages: readonly ChatImageAttachment[] | undefined = undefined;
     let visionSubagentTokens = 0;
 
-    // Run Vision Sub-Agent and External Tools (`read_url` / `web_search`) in parallel when both apply.
-    const visionPromise =
+    const visionResult =
       visionPlan.strategy === 'subagent'
-        ? runVisionSubagent({
+        ? await runVisionSubagent({
             userId,
             images,
             userQuery,
@@ -306,23 +273,7 @@ async function runAnswer(
             signal,
             onTrace: pushTrace,
           })
-        : Promise.resolve(null);
-
-    const externalPromise = shouldRunExternalTools
-      ? runExternalSubagent({
-          query: webIntent.searchQuery ?? userQuery,
-          urls: allExternalUrls,
-          enableWebSearch: webIntent.shouldCallWebSearch,
-          webSearchScope: webIntent.scope,
-          signal,
-          onTrace: pushTrace,
-        })
-      : Promise.resolve(null);
-
-    const [visionResult, externalResult] = await Promise.all([
-      visionPromise,
-      externalPromise,
-    ]);
+        : null;
 
     if (visionResult) {
       visionEvidenceBlock = visionResult.evidenceBlock;
@@ -331,38 +282,73 @@ async function runAnswer(
       directImages = images;
     }
 
-    const externalEvidenceBlock = externalResult?.evidenceBlock || null;
-    const externalSourcesCount = externalResult?.sources.length ?? 0;
-    const questionParts = [
-      userQuery,
-      visionEvidenceBlock,
-      externalEvidenceBlock,
-    ].filter((part): part is string => Boolean(part && part.length > 0));
+    // Model-driven multi-step tool loop whenever Web Search is enabled or URLs
+    // are attached: the model itself decides whether to call `search_documents`,
+    // `read_url` (including links discovered inside documents), and/or
+    // `web_search` — sequentially or in parallel.
+    if (enableWebSearch || allExternalUrls.length > 0) {
+      await booking.reserve(estimateDemoReservation(ANSWER_CONTEXT_MAX_TOKENS));
+      const agentResult = await runAgenticToolTurn({
+        userId,
+        userQuery,
+        history: turn.history.turns,
+        activeDocTitles: turn.activeDocTitles,
+        activeDocumentCount: turn.tenantMeta.activeDocumentCount,
+        documentIds: request.documentIds,
+        versionIds: request.versionIds,
+        attachedUrls: allExternalUrls,
+        enableWebSearch,
+        directImages,
+        visionEvidenceBlock,
+        answerModel,
+        sessionOverrides: request.sessionKeys,
+        signal,
+        sink,
+        onTrace: pushTrace,
+      });
+
+      const totalTokens = agentResult.totalTokens + visionSubagentTokens;
+      const usage: TokenUsageMetrics = {
+        inputTokens: agentResult.inputTokens,
+        outputTokens: agentResult.outputTokens,
+        reasoningTokens: agentResult.reasoningTokens,
+        contextChunkTokens: 0,
+        totalTokens,
+        ...(visionSubagentTokens > 0
+          ? { overheadTokens: visionSubagentTokens }
+          : {}),
+        contextWindow: answerModel.modelOption.contextWindow,
+        wasAbstained: false,
+        modelId: answerModel.modelOption.id,
+        ...requestedSettings,
+      };
+      const hasGroundedSources =
+        agentResult.docCitations.length > 0 ||
+        agentResult.externalSources.length > 0;
+      return await finishWith({
+        text: agentResult.text,
+        citations: toStoredCitations(agentResult.docCitations),
+        confidence: hasGroundedSources ? CONFIDENCE_LEVELS.HIGH : null,
+        usage,
+        settleTokens: totalTokens,
+      });
+    }
+
+    const questionParts = [userQuery, visionEvidenceBlock].filter(
+      (part): part is string => Boolean(part && part.length > 0)
+    );
     const effectiveQuestion = questionParts.join('\n\n');
 
-    // Only bypass the document RAG + chart/table pipeline when the workspace
-    // has NO active documents. When documents exist, always run LangGraph so
-    // uploaded documents remain the primary source alongside any web evidence.
+    // Pure image Q&A in an empty workspace (no uploaded documents):
+    // answer directly from the image instead of tripping document abstention.
     const shouldAnswerDirectlyFromAttachmentsOrWeb =
-      turn.tenantMeta.activeDocumentCount === 0 &&
-      (hasImages || externalSourcesCount > 0);
+      turn.tenantMeta.activeDocumentCount === 0 && hasImages;
 
-    // Pure image Q&A (empty workspace) OR external URL/web/docs Q&A (no explicit doc scope):
-    // answer directly from the grounded evidence instead of tripping document abstention.
     if (shouldAnswerDirectlyFromAttachmentsOrWeb) {
       await booking.reserve(estimateDemoReservation(ANSWER_CONTEXT_MAX_TOKENS));
       const answerer = createAiSdkAnswerer(answerModel, directImages);
       const startedAt = Date.now();
-      const sourceSummary = [
-        hasImages
-          ? `${images.length} image${images.length === 1 ? '' : 's'}`
-          : null,
-        externalSourcesCount > 0
-          ? `${externalSourcesCount} external source${externalSourcesCount === 1 ? '' : 's'}`
-          : null,
-      ]
-        .filter((s): s is string => s !== null)
-        .join(' & ');
+      const sourceSummary = `${images.length} image${images.length === 1 ? '' : 's'}`;
       pushTrace({
         id: 'generate',
         label: 'Writing answer',
