@@ -507,8 +507,18 @@ export function WorkspaceShell({
     if (pendingImages.length > 0) {
       attachments.clearImages();
     }
+    const fileParts =
+      pendingImages.length > 0
+        ? pendingImages.map((img) => ({
+            type: 'file' as const,
+            mediaType: img.mediaType,
+            filename: img.filename,
+            url: img.dataUrl,
+          }))
+        : undefined;
+
     void session.sendMessage(
-      { text },
+      fileParts ? { text, files: fileParts } : { text },
       {
         body: {
           conversationId: effectiveConversationId ?? undefined,
@@ -774,6 +784,19 @@ export function WorkspaceShell({
     toast.success('Conversation permanently deleted.');
   }
 
+  const attachedImageNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const msg of chat.messages) {
+      for (const img of extractMessageView(msg).attachedImages) {
+        names.add(img.filename);
+      }
+    }
+    for (const img of attachments.images) {
+      names.add(img.filename);
+    }
+    return Array.from(names);
+  }, [chat.messages, attachments.images]);
+
   const latestAnswer = getLatestAnswerContext(chat.messages);
   const isOverviewShown =
     isOverviewOpen && panel.isDocked && !panel.isPanelOpen && !isLibraryOpen;
@@ -1007,6 +1030,7 @@ export function WorkspaceShell({
                 overview={overview}
                 documents={docs.documents}
                 selectedDocumentIds={scope.selectedDocIds}
+                attachedImageNames={attachedImageNames}
                 latest={latestAnswer}
                 chatCostUsd={chatCostUsd}
                 onShowSources={panel.toggle}

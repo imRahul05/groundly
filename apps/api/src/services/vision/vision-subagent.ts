@@ -69,17 +69,18 @@ export async function runVisionSubagent(params: {
 
   const startedAt = Date.now();
   const toolsRun: string[] = [];
+  const fileNames = images.map((img) => img.filename).join(', ');
   let lastError: unknown = null;
 
   onTrace({
     id: 'vision',
-    label: 'Vision Sub-Agent',
-    detail: `Reading ${images.length} attached image${images.length === 1 ? '' : 's'}…`,
+    label: 'Reading your image',
+    detail: `Reading ${fileNames}…`,
     status: 'running',
     subagent: {
-      name: 'Vision Sub-Agent',
+      name: images.length === 1 ? 'Reading image' : `Reading ${images.length} images`,
       modelLabel: 'Selecting vision model',
-      tools: ['inspect_attached_images'],
+      tools: [`Inspecting ${fileNames}`],
     },
   });
 
@@ -98,14 +99,14 @@ export async function runVisionSubagent(params: {
     }
 
     const modelLabel = resolved.modelOption.label;
-    toolsRun.push(`vision_extract(${modelLabel})`);
+    toolsRun.push(`Reading ${fileNames} with ${modelLabel}`);
     onTrace({
       id: 'vision',
-      label: 'Vision Sub-Agent',
-      detail: `Extracting visual details with ${modelLabel}…`,
+      label: 'Reading your image',
+      detail: `Reading ${fileNames} with ${modelLabel}…`,
       status: 'running',
       subagent: {
-        name: 'Vision Sub-Agent',
+        name: images.length === 1 ? 'Reading image' : `Reading ${images.length} images`,
         modelLabel,
         tools: [...toolsRun],
       },
@@ -190,12 +191,12 @@ export async function runVisionSubagent(params: {
 
       onTrace({
         id: 'vision',
-        label: 'Vision Sub-Agent',
-        detail: `Extracted visual details via ${modelLabel}`,
+        label: 'Read image',
+        detail: `Read ${fileNames} with ${modelLabel}`,
         status: 'done',
         durationMs,
         subagent: {
-          name: 'Vision Sub-Agent',
+          name: images.length === 1 ? 'Read image' : `Read ${images.length} images`,
           modelLabel,
           tools: [...toolsRun],
           summary: evidence.summary,

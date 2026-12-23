@@ -32,9 +32,16 @@ export type GroundlyUIMessage = UIMessage<
   }
 >;
 
+export interface AttachedImageView {
+  url: string;
+  filename: string;
+  mediaType: string;
+}
+
 export interface ExtractedMessageView {
   text: string;
   reasoning: string;
+  attachedImages: AttachedImageView[];
   trace: TraceStep[];
   citations: CitationItem[];
   confidence: ConfidenceLevel | null;
@@ -139,6 +146,7 @@ export function getVerificationNotice(
 export function extractMessageView(msg: GroundlyUIMessage): ExtractedMessageView {
   let text = '';
   let reasoning = '';
+  const attachedImages: AttachedImageView[] = [];
   const traceMap = new Map<string, TraceStep>();
   let citations: CitationItem[] = [];
   let confidence: ConfidenceLevel | null = null;
@@ -149,6 +157,12 @@ export function extractMessageView(msg: GroundlyUIMessage): ExtractedMessageView
   for (const part of msg.parts) {
     if (part.type === 'text') {
       text += part.text;
+    } else if (part.type === 'file' && part.mediaType.startsWith('image/')) {
+      attachedImages.push({
+        url: part.url,
+        filename: part.filename ?? 'Image',
+        mediaType: part.mediaType,
+      });
     } else if (part.type === 'reasoning') {
       reasoning += part.text;
     } else if (part.type === 'data-trace') {
@@ -168,6 +182,7 @@ export function extractMessageView(msg: GroundlyUIMessage): ExtractedMessageView
   return {
     text,
     reasoning,
+    attachedImages,
     trace: Array.from(traceMap.values()),
     citations,
     confidence,

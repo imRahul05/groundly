@@ -5,6 +5,7 @@ import {
   ChevronRight,
   FileText,
   Gauge,
+  Image as ImageIcon,
   Keyboard,
   Book,
   Loader2,
@@ -32,6 +33,7 @@ interface OverviewCardProps {
   overview: ChatOverview;
   documents: DocumentItem[];
   selectedDocumentIds: string[];
+  attachedImageNames?: readonly string[];
   latest: AnswerContext | null;
   chatCostUsd: number | null;
   onShowSources: () => void;
@@ -55,6 +57,7 @@ export function OverviewCard({
   overview,
   documents,
   selectedDocumentIds,
+  attachedImageNames = [],
   latest,
   chatCostUsd,
   onShowSources,
@@ -141,6 +144,23 @@ export function OverviewCard({
                 label={doc.title}
                 detail={`step ${progress.step} of ${progress.total}`}
                 onClick={onOpenLibrary}
+              />
+            )}
+          />
+        )}
+
+        {attachedImageNames.length > 0 && (
+          <ListSection
+            title="Images in this chat"
+            items={[...attachedImageNames]}
+            getKey={(name) => name}
+            renderRow={(name) => (
+              <Row
+                icon={ImageIcon}
+                label={name}
+                detail="attached"
+                disabled
+                onClick={() => {}}
               />
             )}
           />
