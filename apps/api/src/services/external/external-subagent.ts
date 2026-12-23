@@ -1,147 +1,173 @@
 import type { ExternalCitation, TraceStep } from '@groundly/shared';
-import { lookupContext7Docs } from './docs/context7.js';
 import type { ExternalEvidenceItem } from './types.js';
 import {
   extractDomain,
   formatExternalEvidenceBlock,
 } from './url-extract.js';
-import { fetchReferenceUrlWithFallback } from './url-fetch/index.js';
-import { searchWebWithFallback } from './web-search/index.js';
+import {
+  WEB_SEARCH_SCOPES,
+  readUrlTool,
+  webSearchTool,
+  type WebSearchScope,
+} from './tools.js';
 
 export interface ExternalSubagentResult {
   evidenceBlock: string;
   sources: ExternalCitation[];
-  providersUsed: string[];
 }
 
 /**
- * Orchestrates external URL fetching, Context7 live library docs, and live web
- * search in parallel, emitting live `TraceStep` updates rendered via shadcn's
- * `Subagent` (`Trace` + `TraceCollapsible`) component.
+ * Executes Groundly's `read_url` and `web_search` tools in parallel, emitting
+ * customer-friendly, vendor-free progress traces (never exposing internal
+ * search/scraping providers to end users).
  */
 export async function runExternalSubagent(params: {
   query: string;
   urls: readonly string[];
   enableWebSearch: boolean;
+  webSearchScope?: WebSearchScope;
   signal: AbortSignal;
   onTrace: (step: TraceStep) => void;
 }): Promise<ExternalSubagentResult> {
-  const { query, urls, enableWebSearch, signal, onTrace } = params;
+  const {
+    query,
+    urls,
+    enableWebSearch,
+    webSearchScope = WEB_SEARCH_SCOPES.WEB,
+    signal,
+    onTrace,
+  } = params;
+
+  if (urls.length === 0 && !enableWebSearch) {
+    return { evidenceBlock: '', sources: [] };
+  }
+
   const startedAt = Date.now();
   const isUrlOnly = urls.length > 0 && !enableWebSearch;
-  const subagentName = isUrlOnly
-    ? urls.length === 1
-      ? 'Reading link'
-      : `Reading ${urls.length} links`
-    : 'Web & Docs Search';
+  const isDocsSearch =
+    enableWebSearch && webSearchScope === WEB_SEARCH_SCOPES.DOCS;
 
-  const initialTools = [
+  const runningLabel = isUrlOnly
+    ? urls.length === 1
+      ? 'Going through the link'
+      : `Going through ${urls.length} links`
+    : urls.length > 0
+      ? 'Reading the web & links'
+      : isDocsSearch
+        ? 'Checking documentation'
+        : 'Reading the web';
+
+  const initialSteps = [
     ...urls.map((u) => `Reading ${extractDomain(u)}`),
-    ...(enableWebSearch ? ['Searching live web & docs'] : []),
+    ...(enableWebSearch
+      ? [
+          isDocsSearch
+            ? `Looking up documentation for "${query.slice(0, 80)}"`
+            : `Searching for "${query.slice(0, 80)}"`,
+        ]
+      : []),
   ];
 
   onTrace({
     id: 'external-search',
-    label: subagentName,
-    detail: initialTools.join(' · '),
+    label: runningLabel,
+    detail: initialSteps.join(' · '),
     status: 'running',
     subagent: {
-      name: subagentName,
-      modelLabel: 'Adapter Chain',
-      tools: initialTools,
+      name: runningLabel,
+      modelLabel: isUrlOnly ? 'Link' : 'Web',
+      tools: initialSteps,
     },
   });
 
-  const urlPromises = urls.map((url) =>
-    fetchReferenceUrlWithFallback(url, signal)
-  );
+  const urlPromises = urls.map((url) => readUrlTool.execute({ url }, signal));
+  const webPromise = enableWebSearch
+    ? webSearchTool.execute({ query, scope: webSearchScope }, signal)
+    : Promise.resolve(null);
 
-  // Context7 is free (1,000/mo + 20/day bonus): try Context7 FIRST for
-  // library/framework queries and only spend Exa/Tavily credits if Context7
-  // returns empty or the query is not a library docs question.
-  const webAndDocsPromise = (async () => {
-    if (!enableWebSearch) {
-      return { docsResult: null, webResult: null };
-    }
-    const docsResult = await lookupContext7Docs(query, signal);
-    if (docsResult.value && docsResult.value.length > 0) {
-      return { docsResult, webResult: null };
-    }
-    const webResult = await searchWebWithFallback(query, signal);
-    return { docsResult, webResult };
-  })();
-
-  const [urlResults, { docsResult, webResult }] = await Promise.all([
+  const [urlResults, webResult] = await Promise.all([
     Promise.all(urlPromises),
-    webAndDocsPromise,
+    webPromise,
   ]);
 
   const items: ExternalEvidenceItem[] = [];
-  const providersUsed = new Set<string>();
-  const completedTools: string[] = [];
+  const completedSteps: string[] = [];
 
-  for (const [idx, result] of urlResults.entries()) {
-    const targetUrl = urls[idx] ?? '';
-    const domain = extractDomain(targetUrl);
-    if (result.value && result.providerLabel) {
-      items.push(result.value);
-      providersUsed.add(result.providerLabel);
-      completedTools.push(`Read ${domain} via ${result.providerLabel}`);
+  for (const result of urlResults) {
+    if (result.item) {
+      items.push(result.item);
+      completedSteps.push(`Read ${result.domain}`);
     } else {
-      completedTools.push(`Could not read ${domain}`);
+      completedSteps.push(`Could not open ${result.domain}`);
     }
   }
 
-  if (docsResult?.value && docsResult.value.length > 0 && docsResult.providerLabel) {
-    items.push(...docsResult.value);
-    providersUsed.add(docsResult.providerLabel);
-    completedTools.push(
-      `Found ${docsResult.value.length} doc snippet${docsResult.value.length === 1 ? '' : 's'} via ${docsResult.providerLabel}`
-    );
+  if (webResult && webResult.items.length > 0) {
+    items.push(...webResult.items);
+    const count = webResult.items.length;
+    if (webResult.sourceKind === 'docs') {
+      completedSteps.push(
+        `Reviewed ${count} documentation section${count === 1 ? '' : 's'}`
+      );
+    } else {
+      completedSteps.push(
+        `Checked ${count} web page${count === 1 ? '' : 's'}`
+      );
+    }
   }
 
-  if (webResult?.value && webResult.value.length > 0 && webResult.providerLabel) {
-    items.push(...webResult.value);
-    providersUsed.add(webResult.providerLabel);
-    completedTools.push(
-      `Found ${webResult.value.length} web result${webResult.value.length === 1 ? '' : 's'} via ${webResult.providerLabel}`
-    );
-  }
-
-  const { evidenceBlock, citations } = formatExternalEvidenceBlock({ items });
-  const providerList = Array.from(providersUsed);
+  const { evidenceBlock, citations: rawCitations } = formatExternalEvidenceBlock({
+    items,
+  });
+  const citations: ExternalCitation[] = rawCitations.map((c) => {
+    const publicProvider =
+      c.sourceType === 'docs'
+        ? 'Docs'
+        : c.sourceType === 'url'
+          ? 'Link'
+          : 'Web';
+    return {
+      ...c,
+      id: `${c.sourceType}-${c.label}`,
+      provider: publicProvider,
+    };
+  });
   const durationMs = Date.now() - startedAt;
 
-  const doneName = isUrlOnly
+  const doneLabel = isUrlOnly
     ? citations.length === 1
       ? 'Read link'
       : `Read ${citations.length} links`
-    : 'Web & Docs Search';
+    : urls.length > 0
+      ? 'Read the web & links'
+      : webResult?.sourceKind === 'docs'
+        ? 'Checked documentation'
+        : 'Searched the web';
 
   onTrace({
     id: 'external-search',
-    label: doneName,
+    label: doneLabel,
     detail:
       citations.length > 0
-        ? `Gathered ${citations.length} source${citations.length === 1 ? '' : 's'} (${providerList.join(', ')})`
-        : 'No external sources could be retrieved.',
+        ? `Reviewed ${citations.length} source${citations.length === 1 ? '' : 's'}`
+        : 'No relevant external pages found.',
     status: citations.length > 0 ? 'done' : 'error',
     durationMs,
     subagent: {
-      name: doneName,
-      modelLabel: providerList.length > 0 ? providerList.join(' + ') : 'Fallback exhausted',
-      tools: completedTools,
+      name: doneLabel,
+      modelLabel: isUrlOnly ? 'Link' : 'Web',
+      tools: completedSteps,
       summary:
         citations.length > 0
-          ? citations.map((c) => `[${c.label}] ${c.title} (${c.domain})`).join(' · ')
-          : 'All configured external adapters failed or returned empty results.',
+          ? citations
+              .map((c) => `[${c.label}] ${c.title} (${c.domain})`)
+              .join(' · ')
+          : undefined,
     },
-    externalSources: citations,
   });
 
   return {
     evidenceBlock,
     sources: citations,
-    providersUsed: providerList,
   };
 }

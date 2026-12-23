@@ -651,8 +651,8 @@ export function PromptInput({
               </TooltipTrigger>
               <TooltipContent>
                 {isWebSearchEnabled
-                  ? 'Web & Context7 Docs search ON (Exa → Tavily → Firecrawl)'
-                  : 'Enable live Web & Context7 Docs search'}
+                  ? 'Web search is ON — searches the live web when needed'
+                  : 'Enable live web search'}
               </TooltipContent>
             </Tooltip>
           )}
