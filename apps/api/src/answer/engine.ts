@@ -271,6 +271,7 @@ async function runAnswer(
           query: userQuery,
           recentHistory: turn.history.turns,
           activeDocumentCount: turn.tenantMeta.activeDocumentCount,
+          activeDocTitles: turn.activeDocTitles,
           hasExplicitDocScope,
           helperModel: await resolveFastRouterModel(
             userId,
@@ -339,9 +340,12 @@ async function runAnswer(
     ].filter((part): part is string => Boolean(part && part.length > 0));
     const effectiveQuestion = questionParts.join('\n\n');
 
+    // Only bypass the document RAG + chart/table pipeline when the workspace
+    // has NO active documents. When documents exist, always run LangGraph so
+    // uploaded documents remain the primary source alongside any web evidence.
     const shouldAnswerDirectlyFromAttachmentsOrWeb =
-      (hasImages && turn.tenantMeta.activeDocumentCount === 0) ||
-      (externalSourcesCount > 0 && !hasExplicitDocScope);
+      turn.tenantMeta.activeDocumentCount === 0 &&
+      (hasImages || externalSourcesCount > 0);
 
     // Pure image Q&A (empty workspace) OR external URL/web/docs Q&A (no explicit doc scope):
     // answer directly from the grounded evidence instead of tripping document abstention.

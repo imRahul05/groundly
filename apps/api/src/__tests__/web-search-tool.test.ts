@@ -8,6 +8,7 @@ import {
 } from '../services/external/tools.js';
 import {
   decideWebSearchToolCall,
+  isClearlyDocumentOnlyPrompt,
   isConversationalNoSearchPrompt,
 } from '../services/external/web-intent.js';
 import { runExternalSubagent } from '../services/external/external-subagent.js';
@@ -69,6 +70,39 @@ describe('universal external tools', () => {
     expect(decision.searchQuery).toBeNull();
   });
 
+  it('keeps document and chart questions on document RAG instead of searching the web', async () => {
+    const titles = ['PolicyWordings_myOptimaSecure.pdf'];
+    expect(
+      isClearlyDocumentOnlyPrompt(
+        'Show me a chart of the coverages in the policy',
+        titles
+      )
+    ).toBe(true);
+    expect(
+      isClearlyDocumentOnlyPrompt(
+        'Is my OptimaSecure policy covering pre-existing diseases?',
+        titles
+      )
+    ).toBe(true);
+    expect(
+      isClearlyDocumentOnlyPrompt(
+        'Compare my policy with the latest 2026 IRDAI rules',
+        titles
+      )
+    ).toBe(false);
+
+    const decision = await decideWebSearchToolCall({
+      query: 'Show me a chart of the coverages in the policy',
+      recentHistory: [],
+      activeDocumentCount: 1,
+      activeDocTitles: titles,
+      hasExplicitDocScope: false,
+      helperModel: null,
+      signal: new AbortController().signal,
+    });
+    expect(decision.shouldCallWebSearch).toBe(false);
+  });
+
   it('emits customer-friendly, vendor-free trace messages when searching the web', async () => {
     vi.spyOn(webSearchTool, 'execute').mockResolvedValue({
       sourceKind: 'web',
@@ -100,6 +134,8 @@ describe('universal external tools', () => {
     expect(traces).toHaveLength(2);
     expect(traces[0]?.label).toBe('Reading the web');
     expect(traces[1]?.label).toBe('Searched the web');
+    expect(traces[1]?.externalSources).toHaveLength(1);
+    expect(traces[1]?.subagent?.summary).toBeUndefined();
 
     const serialized = JSON.stringify({ traces, sources: result.sources });
     expect(serialized).not.toMatch(FORBIDDEN_VENDOR_NAMES);

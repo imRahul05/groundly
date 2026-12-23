@@ -157,13 +157,8 @@ export async function runExternalSubagent(params: {
       name: doneLabel,
       modelLabel: isUrlOnly ? 'Link' : 'Web',
       tools: completedSteps,
-      summary:
-        citations.length > 0
-          ? citations
-              .map((c) => `[${c.label}] ${c.title} (${c.domain})`)
-              .join(' · ')
-          : undefined,
     },
+    ...(citations.length > 0 ? { externalSources: citations } : {}),
   });
 
   return {
