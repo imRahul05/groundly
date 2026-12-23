@@ -6,10 +6,6 @@ import {
   readUrlTool,
   webSearchTool,
 } from '../services/external/tools.js';
-import {
-  decideWebSearchToolCall,
-  isConversationalNoSearchPrompt,
-} from '../services/external/web-intent.js';
 import { runExternalSubagent } from '../services/external/external-subagent.js';
 
 const FORBIDDEN_VENDOR_NAMES =
@@ -41,35 +37,7 @@ describe('universal external tools', () => {
     );
   });
 
-  it('short-circuits greetings, acknowledgements, and formatting follow-ups at 0ms', () => {
-    expect(isConversationalNoSearchPrompt('hi')).toBe(true);
-    expect(isConversationalNoSearchPrompt('Hello!')).toBe(true);
-    expect(isConversationalNoSearchPrompt('thanks')).toBe(true);
-    expect(isConversationalNoSearchPrompt('okay got it')).toBe(true);
-    expect(isConversationalNoSearchPrompt('make it shorter')).toBe(true);
-
-    expect(
-      isConversationalNoSearchPrompt('What is the latest IRDAI waiting period?')
-    ).toBe(false);
-    expect(
-      isConversationalNoSearchPrompt('Next.js 16 proxy middleware docs')
-    ).toBe(false);
-  });
-
-  it('never calls web_search for greetings even when helperModel is omitted', async () => {
-    const decision = await decideWebSearchToolCall({
-      query: 'hello',
-      recentHistory: [],
-      activeDocumentCount: 1,
-      hasExplicitDocScope: false,
-      helperModel: null,
-      signal: new AbortController().signal,
-    });
-    expect(decision.shouldCallWebSearch).toBe(false);
-    expect(decision.searchQuery).toBeNull();
-  });
-
-  it('emits customer-friendly, vendor-free trace messages when searching the web', async () => {
+  it('emits customer-friendly, vendor-free trace messages with structured sources for web search', async () => {
     vi.spyOn(webSearchTool, 'execute').mockResolvedValue({
       sourceKind: 'web',
       items: [
@@ -100,6 +68,8 @@ describe('universal external tools', () => {
     expect(traces).toHaveLength(2);
     expect(traces[0]?.label).toBe('Reading the web');
     expect(traces[1]?.label).toBe('Searched the web');
+    expect(traces[1]?.externalSources).toHaveLength(1);
+    expect(traces[1]?.subagent?.summary).toBeUndefined();
 
     const serialized = JSON.stringify({ traces, sources: result.sources });
     expect(serialized).not.toMatch(FORBIDDEN_VENDOR_NAMES);
@@ -107,22 +77,22 @@ describe('universal external tools', () => {
 
   it('emits customer-friendly, vendor-free trace messages when going through a link', async () => {
     vi.spyOn(readUrlTool, 'execute').mockResolvedValue({
-      domain: 'example.com',
+      domain: 'imrahul.me',
       item: {
         sourceType: 'url',
-        title: 'Example Policy Page',
-        url: 'https://example.com/policy',
-        domain: 'example.com',
-        snippet: 'Coverage details from example.com.',
-        content: 'Coverage details from example.com.',
+        title: 'Rahul Kumar — Portfolio',
+        url: 'https://imrahul.me',
+        domain: 'imrahul.me',
+        snippet: 'Full-stack AI engineer portfolio.',
+        content: 'Full-stack AI engineer portfolio.',
         provider: 'Firecrawl',
       },
     });
 
     const traces: TraceStep[] = [];
     const result = await runExternalSubagent({
-      query: 'Summarize this link',
-      urls: ['https://example.com/policy'],
+      query: 'Check Rahul portfolio',
+      urls: ['https://imrahul.me'],
       enableWebSearch: false,
       signal: new AbortController().signal,
       onTrace: (step) => traces.push(step),

@@ -11,8 +11,12 @@ import {
 } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ExternalLink, FileText, Table2 } from 'lucide-react';
-import { CHUNK_TYPES, type CitationItem } from '@groundly/shared';
+import { ExternalLink, FileText, Globe, Table2 } from 'lucide-react';
+import {
+  CHUNK_TYPES,
+  type CitationItem,
+  type ExternalCitation,
+} from '@groundly/shared';
 import {
   HoverCard,
   HoverCardContent,
@@ -27,6 +31,7 @@ import { remarkChartHints } from '@/lib/remark-chart-hints';
 interface CitedMarkdownProps {
   content: string;
   citations: CitationItem[];
+  externalSources?: ExternalCitation[];
   isStreaming: boolean;
   onSelectCitation: (citation: CitationItem) => void;
 }
@@ -47,12 +52,14 @@ function isSafeHttpUrl(href: string | undefined): href is string {
 
 interface CitationContextValue {
   citationMap: Map<number, CitationItem>;
+  externalCitationMap: Map<string, ExternalCitation>;
   onSelectCitation: (citation: CitationItem) => void;
   isStreaming: boolean;
 }
 
 const CitationContext = createContext<CitationContextValue>({
   citationMap: new Map(),
+  externalCitationMap: new Map(),
   onSelectCitation: () => undefined,
   isStreaming: false,
 });
@@ -61,9 +68,9 @@ const MAX_GLUED_WORD_LENGTH = 24;
 
 function renderTextWithCitations(
   text: string,
-  { citationMap, onSelectCitation }: CitationContextValue
+  { citationMap, externalCitationMap, onSelectCitation }: CitationContextValue
 ): ReactNode {
-  const parts = text.split(/(\[\d+(?:\s*,\s*\d+)*\])/g);
+  const parts = text.split(/(\[(?:[WD]?\d+)(?:\s*,\s*(?:[WD]?\d+))*\])/g);
   const nodes: ReactNode[] = [];
   // The last word and the chips after it stay together, so a chip never
   // wraps onto a line of its own.
@@ -80,14 +87,14 @@ function renderTextWithCitations(
   };
 
   parts.forEach((segment, idx) => {
-    const match = /^\[(\d+(?:\s*,\s*\d+)*)\]$/.exec(segment);
+    const match = /^\[((?:[WD]?\d+)(?:\s*,\s*(?:[WD]?\d+))*)\]$/.exec(segment);
     const group = match?.[1];
-    const nums = (group ?? '')
+    const tokens = (group ?? '')
       .split(',')
-      .map((raw) => Number(raw.trim()))
-      .filter((n) => Number.isInteger(n) && n > 0);
+      .map((raw) => raw.trim())
+      .filter((t) => /^(?:[WD]\d+|\d+)$/.test(t));
 
-    if (nums.length === 0) {
+    if (tokens.length === 0) {
       // Plain text; when a marker follows, carry its last word into the cluster.
       const isBeforeMarker = idx + 1 < parts.length;
       if (cluster && segment === '' && isBeforeMarker) return;
@@ -103,16 +110,37 @@ function renderTextWithCitations(
       return;
     }
 
-    const badges = nums.map((num, nIdx) => {
+    const badges = tokens.map((token, tIdx) => {
+      if (/^[WD]\d+$/.test(token)) {
+        const external = externalCitationMap.get(token);
+        if (external) {
+          return (
+            <InlineExternalCitationBadge
+              key={`${idx}-${tIdx}-${token}`}
+              source={external}
+            />
+          );
+        }
+        return (
+          <span
+            key={`${idx}-${tIdx}-${token}`}
+            className="mx-0.5 inline-flex items-center rounded-full border border-border/70 bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+          >
+            {token}
+          </span>
+        );
+      }
+
+      const num = Number(token);
       const citation = citationMap.get(num);
       return citation ? (
         <InlineCitationBadge
-          key={`${idx}-${nIdx}-${num}`}
+          key={`${idx}-${tIdx}-${num}`}
           citation={citation}
           onSelect={onSelectCitation}
         />
       ) : (
-        <UnresolvedCitationBadge key={`${idx}-${nIdx}-${num}`} index={num} />
+        <UnresolvedCitationBadge key={`${idx}-${tIdx}-${num}`} index={num} />
       );
     });
     if (cluster) {
@@ -140,6 +168,7 @@ function enhanceChildren(
   if (isValidElement<ElementWithChildrenProps>(children)) {
     if (
       children.type === InlineCitationBadge ||
+      children.type === InlineExternalCitationBadge ||
       children.type === UnresolvedCitationBadge ||
       children.type === 'code'
     ) {
@@ -306,16 +335,20 @@ const REMARK_PLUGINS = [remarkGfm, remarkChartHints];
 export function CitedMarkdown({
   content,
   citations,
+  externalSources,
   isStreaming,
   onSelectCitation,
 }: CitedMarkdownProps) {
   const context = useMemo(
     () => ({
       citationMap: new Map(citations.map((c) => [c.index, c])),
+      externalCitationMap: new Map(
+        (externalSources ?? []).map((s) => [s.label, s])
+      ),
       onSelectCitation,
       isStreaming,
     }),
-    [citations, onSelectCitation, isStreaming]
+    [citations, externalSources, onSelectCitation, isStreaming]
   );
 
   return (
@@ -343,6 +376,72 @@ function UnresolvedCitationBadge({ index }: UnresolvedCitationBadgeProps) {
     <span className="mx-0.5 inline-flex items-center rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
       [{index}]
     </span>
+  );
+}
+
+interface InlineExternalCitationBadgeProps {
+  source: ExternalCitation;
+}
+
+function InlineExternalCitationBadge({
+  source,
+}: InlineExternalCitationBadgeProps) {
+  const safeHref = isSafeHttpUrl(source.url) ? source.url : undefined;
+  const chipClasses =
+    'mx-0.5 inline-flex h-[19px] max-w-[140px] -translate-y-0.5 cursor-pointer items-center gap-1 rounded-full border border-border/80 bg-muted/70 px-2 align-baseline font-sans text-[11px] font-medium leading-tight text-foreground/80 shadow-[0_1px_0_rgb(0_0_0/.04)] outline-none transition-all hover:-translate-y-[3px] hover:border-foreground/30 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60';
+
+  const triggerElement = safeHref ? (
+    <a
+      href={safeHref}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Open web source: ${source.title} (${source.domain})`}
+      className={chipClasses}
+    />
+  ) : (
+    <span className={chipClasses} />
+  );
+
+  return (
+    <HoverCard>
+      <HoverCardTrigger delay={150} closeDelay={100} render={triggerElement}>
+        <Globe aria-hidden="true" className="size-2.5 shrink-0 opacity-70" />
+        <span className="truncate">{source.domain}</span>
+      </HoverCardTrigger>
+      <HoverCardContent
+        side="top"
+        align="start"
+        className="w-80 space-y-2 p-3.5 text-xs"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+            <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{source.title}</span>
+          </div>
+          <Badge variant="secondary" className="shrink-0 font-mono text-[10px]">
+            {source.domain}
+          </Badge>
+        </div>
+
+        {source.snippet && (
+          <p className="line-clamp-4 rounded-lg bg-muted/60 p-2.5 font-prose text-[12px] leading-relaxed text-foreground/85">
+            {source.snippet}
+          </p>
+        )}
+
+        {safeHref && (
+          <a
+            href={safeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+          >
+            Open page
+            <ExternalLink aria-hidden="true" className="size-3" />
+          </a>
+        )}
+      </HoverCardContent>
+    </HoverCard>
   );
 }
 

@@ -4,7 +4,11 @@ import {
   AlertCircleIcon,
   BotIcon,
   CheckCircle2Icon,
+  ExternalLinkIcon,
+  GlobeIcon,
+  Link2Icon,
   Loader2Icon,
+  SearchIcon,
   WrenchIcon,
 } from 'lucide-react';
 import type { TraceStep } from '@groundly/shared';
@@ -25,10 +29,18 @@ interface SubagentRunsProps {
   steps: readonly TraceStep[];
 }
 
+function isSafeHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Renders delegated sub-agent runs (e.g., Vision Sub-Agent) using shadcn/ui's
- * official Base UI `Trace` + `TraceCollapsible` Subagent composition
- * (https://ui.shadcn.com/docs/ai-elements/subagent).
+ * Renders delegated sub-agent & tool runs (Vision, Web Search, Link Reader)
+ * using shadcn/ui's Base UI `Trace` + AI Elements search-result pill layout.
  */
 export function SubagentRuns({ steps }: SubagentRunsProps) {
   const subagentSteps = steps.filter(
@@ -49,6 +61,9 @@ export function SubagentRuns({ steps }: SubagentRunsProps) {
             : step.status === 'error'
               ? 'error'
               : undefined;
+        const isWebStep = step.subagent.modelLabel === 'Web';
+        const isLinkStep = step.subagent.modelLabel === 'Link';
+        const sources = step.externalSources ?? [];
 
         return (
           <Trace key={step.id}>
@@ -69,7 +84,13 @@ export function SubagentRuns({ steps }: SubagentRunsProps) {
                     variant="secondary"
                     className="h-5 gap-1 px-1.5 font-mono text-[10px] font-normal"
                   >
-                    <BotIcon className="size-3" />
+                    {isWebStep ? (
+                      <GlobeIcon className="size-3" />
+                    ) : isLinkStep ? (
+                      <Link2Icon className="size-3" />
+                    ) : (
+                      <BotIcon className="size-3" />
+                    )}
                     {step.subagent.modelLabel}
                   </Badge>
                   {step.durationMs !== undefined && (
@@ -79,13 +100,19 @@ export function SubagentRuns({ steps }: SubagentRunsProps) {
                   )}
                 </TraceLine>
               </TraceCollapsibleTrigger>
-              <TraceCollapsibleContent keepMounted className="flex flex-col gap-2">
+              <TraceCollapsibleContent keepMounted className="flex flex-col gap-2.5">
                 {step.subagent.tools && step.subagent.tools.length > 0 && (
                   <Trace>
                     {step.subagent.tools.map((toolName, idx) => (
                       <TraceLine key={`${step.id}-tool-${idx}`}>
                         <TraceIcon>
-                          <WrenchIcon />
+                          {isWebStep ? (
+                            <SearchIcon />
+                          ) : isLinkStep ? (
+                            <Link2Icon />
+                          ) : (
+                            <WrenchIcon />
+                          )}
                         </TraceIcon>
                         <TraceTitle className="font-mono text-xs">
                           {toolName}
@@ -94,9 +121,56 @@ export function SubagentRuns({ steps }: SubagentRunsProps) {
                     ))}
                   </Trace>
                 )}
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {step.subagent.summary ?? step.detail}
-                </p>
+
+                {sources.length > 0 ? (
+                  <div
+                    className="flex flex-wrap gap-1.5 pt-0.5"
+                    aria-label="Searched web sources"
+                  >
+                    {sources.map((src) => {
+                      const safeUrl = isSafeHttpUrl(src.url);
+                      const pillClass =
+                        'group inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/80 bg-muted/45 px-2.5 py-1 text-[11px] text-foreground/90 transition-colors hover:border-foreground/30 hover:bg-muted';
+                      const pillInner = (
+                        <>
+                          <GlobeIcon className="size-3 shrink-0 text-muted-foreground" />
+                          <span className="max-w-44 truncate font-medium">
+                            {src.domain}
+                          </span>
+                          <span className="max-w-36 truncate text-muted-foreground">
+                            · {src.title}
+                          </span>
+                          {safeUrl && (
+                            <ExternalLinkIcon className="size-2.5 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-foreground" />
+                          )}
+                        </>
+                      );
+
+                      return safeUrl ? (
+                        <a
+                          key={src.id}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={src.title}
+                          className={pillClass}
+                        >
+                          {pillInner}
+                        </a>
+                      ) : (
+                        <span key={src.id} title={src.title} className={pillClass}>
+                          {pillInner}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  (step.subagent.summary ?? step.detail) && (
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {step.subagent.summary ?? step.detail}
+                    </p>
+                  )
+                )}
               </TraceCollapsibleContent>
             </TraceCollapsible>
           </Trace>

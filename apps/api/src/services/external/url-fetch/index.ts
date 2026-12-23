@@ -7,7 +7,7 @@ import type { ExternalAdapter, ExternalEvidenceItem, FallbackChainResult } from 
 import { extractDomain, extractReadableFromHtml } from '../url-extract.js';
 
 const MIN_USEFUL_MARKDOWN_CHARS = 120;
-const MAX_URL_CONTENT_CHARS = 6_000;
+const MAX_URL_CONTENT_CHARS = 12_000;
 
 const exaContentsResponseSchema = z.object({
   results: z
@@ -33,7 +33,7 @@ const localReadabilityAdapter: ExternalAdapter<string, ExternalEvidenceItem> = {
     const { finalUrl, contentType, text } = await fetchPublicText(rawUrl, signal);
     const isHtml = contentType.toLowerCase().includes('html');
     const extracted = isHtml
-      ? extractReadableFromHtml(text)
+      ? extractReadableFromHtml(text, finalUrl)
       : { title: '', markdown: text.trim() };
 
     if (extracted.markdown.length < MIN_USEFUL_MARKDOWN_CHARS) {
