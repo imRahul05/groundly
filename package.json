@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "chalk": "^6.0.1",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "pnpm": {
     "overrides": {
