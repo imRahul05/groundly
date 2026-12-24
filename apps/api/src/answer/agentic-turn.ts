@@ -498,14 +498,8 @@ export async function runAgenticToolTurn(
 
   const stream = streamText({
     model: answerModel.model,
-    messages: [
-      {
-        role: 'system',
-        content: systemPrompt,
-        providerOptions: CACHE_BREAKPOINT,
-      },
-      ...messages,
-    ],
+    system: systemPrompt,
+    messages,
     tools,
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
     ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
