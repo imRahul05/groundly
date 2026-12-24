@@ -2402,7 +2402,13 @@ function buildHybridSearchCacheKey(params: {
   const docs = [...(params.documentIds ?? [])].sort().join(',');
   const vers = [...(params.versionIds ?? [])].sort().join(',');
   const normalizedQueries = params.queries
-    .map((q) => q.toLowerCase().replace(/\s+/g, ' ').trim())
+    .map((q) =>
+      q
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s./:-]+/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    )
     .join('\0');
   return `${params.userId}:${params.topPerQuery}:${docs}:${vers}:${normalizedQueries}`;
 }

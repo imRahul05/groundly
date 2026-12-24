@@ -21,7 +21,12 @@ const urlReadCache = createTtlCache<ReadUrlToolOutput>({
 });
 
 function buildWebSearchCacheKey(query: string, scope: WebSearchScope): string {
-  return `${scope}:${query.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+  const normalized = query
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s./:-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${scope}:${normalized}`;
 }
 
 function normalizeUrlCacheKey(rawUrl: string): string {

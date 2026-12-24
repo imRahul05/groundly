@@ -332,6 +332,15 @@ const MARKDOWN_COMPONENTS: Components = {
 
 const REMARK_PLUGINS = [remarkGfm, remarkChartHints];
 
+// Prevent GFM autolink from absorbing an immediately-adjacent citation tag
+// like `https://imrahul.me[W1]` into the link href and text.
+const URL_ADJACENT_CITATION_RE =
+  /(https?:\/\/[^\s<>()[\]"'`]+?)(\[(?:[WD]?\d+)(?:\s*,\s*(?:[WD]?\d+))*\])/g;
+
+function separateUrlAdjacentCitations(markdown: string): string {
+  return markdown.replace(URL_ADJACENT_CITATION_RE, '$1 $2');
+}
+
 export function CitedMarkdown({
   content,
   citations,
@@ -339,6 +348,10 @@ export function CitedMarkdown({
   isStreaming,
   onSelectCitation,
 }: CitedMarkdownProps) {
+  const normalizedContent = useMemo(
+    () => separateUrlAdjacentCitations(content),
+    [content]
+  );
   const context = useMemo(
     () => ({
       citationMap: new Map(citations.map((c) => [c.index, c])),
@@ -360,7 +373,7 @@ export function CitedMarkdown({
           unwrapDisallowed
           components={MARKDOWN_COMPONENTS}
         >
-          {content}
+          {normalizedContent}
         </ReactMarkdown>
       </div>
     </CitationContext>

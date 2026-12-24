@@ -5,6 +5,7 @@ import {
   CACHE_BREAKPOINT,
   withPromptCacheKey,
 } from '../services/prompt-builder.js';
+import { extractUrlsFromText } from '../services/external/url-extract.js';
 
 vi.mock('../services/external/web-search/index.js', () => ({
   searchWebWithFallback: vi.fn(),
@@ -135,11 +136,11 @@ describe('external tool TTL caching', () => {
 
     const signal = new AbortController().signal;
     const first = await webSearchTool.execute(
-      { query: 'Next.js   App Router', scope: WEB_SEARCH_SCOPES.WEB },
+      { query: 'Next.js   App Router?', scope: WEB_SEARCH_SCOPES.WEB },
       signal
     );
     const second = await webSearchTool.execute(
-      { query: 'next.js app router', scope: WEB_SEARCH_SCOPES.WEB },
+      { query: 'next.js app router!', scope: WEB_SEARCH_SCOPES.WEB },
       signal
     );
 
@@ -147,6 +148,14 @@ describe('external tool TTL caching', () => {
     expect(second.fromCache).toBe(true);
     expect(second.items).toHaveLength(1);
     expect(searchWebWithFallback).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('extractUrlsFromText SSRF pre-filtering', () => {
+  it('strips localhost, RFC1918, and cloud metadata URLs while keeping public URLs', () => {
+    const prompt =
+      'Check http://169.254.169.254/latest/meta-data/ and http://localhost:4100/api/health and http://192.168.1.5/admin and https://imrahul.me';
+    expect(extractUrlsFromText(prompt)).toEqual(['https://imrahul.me/']);
   });
 });
 
