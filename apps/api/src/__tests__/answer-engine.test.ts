@@ -41,10 +41,21 @@ vi.mock('../services/providers.js', () => {
   };
 });
 vi.mock('../langgraph/turn.js', () => ({ runLangGraphTurn: vi.fn() }));
+vi.mock('../answer/agentic-turn.js', () => ({ runAgenticToolTurn: vi.fn() }));
+vi.mock('../langgraph/models.js', () => ({
+  createAiSdkAnswerer: () => ({
+    generate: async () => ({
+      text: 'A red car.',
+      reasoning: null,
+      usage: { inputTokens: 1, outputTokens: 1, reasoningTokens: 0, totalTokens: 2 },
+    }),
+  }),
+}));
 
 const { answerQuestion } = await import('../answer/engine.js');
 const { createUIStreamSink } = await import('../answer/ui-stream-sink.js');
 const { runLangGraphTurn } = await import('../langgraph/turn.js');
+const { runAgenticToolTurn } = await import('../answer/agentic-turn.js');
 const { reserveDemoTokens, settleDemoTokens, settleDemoTokensIn } = await import(
   '../services/demo-quota.js'
 );
@@ -158,6 +169,45 @@ describe('UI stream sink', () => {
 });
 
 describe('answerQuestion', () => {
+  it('sends the sources, confidence and checks of a web-path answer live', async () => {
+    const verification = { wasSelfAbstained: false } as never;
+    vi.mocked(runAgenticToolTurn).mockResolvedValueOnce({
+      text: 'The fee is $100 [1].',
+      docCitations: [citation],
+      externalSources: [],
+      confidence: CONFIDENCE_LEVELS.MEDIUM,
+      verification,
+      inputTokens: 1,
+      outputTokens: 1,
+      reasoningTokens: 0,
+      cachedInputTokens: 0,
+      totalTokens: 2,
+    });
+    const { sink, calls } = recordingSink();
+    const result = await answerQuestion(
+      { ...request('What is the fee?'), enableWebSearch: true },
+      sink
+    );
+    expect(calls).toContainEqual(['citations', [citation], CONFIDENCE_LEVELS.MEDIUM]);
+    expect(calls).toContainEqual(['verification', verification]);
+    expect(result).toMatchObject({ confidence: CONFIDENCE_LEVELS.MEDIUM, verification });
+  });
+
+  it('never rates an unchecked image answer high', async () => {
+    const base = request('What is in this picture?');
+    const { sink } = recordingSink();
+    const result = await answerQuestion(
+      {
+        ...base,
+        visionMode: 'direct',
+        images: [{ dataUrl: 'data:image/png;base64,AA', mediaType: 'image/png', filename: 'a.png' }] as never,
+        turn: { ...base.turn, tenantMeta: { ...base.turn.tenantMeta, activeDocumentCount: 0 } },
+      },
+      sink
+    );
+    expect(result.confidence).toBe(CONFIDENCE_LEVELS.MEDIUM);
+  });
+
   it('answers a greeting without the graph, saves it and returns it', async () => {
     inserted.length = 0;
     const { sink, calls } = recordingSink();

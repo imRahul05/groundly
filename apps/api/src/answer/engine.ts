@@ -320,17 +320,19 @@ async function runAnswer(
           ? { overheadTokens: visionSubagentTokens }
           : {}),
         contextWindow: answerModel.modelOption.contextWindow,
-        wasAbstained: false,
+        wasAbstained: agentResult.confidence === CONFIDENCE_LEVELS.ABSTAINED,
         modelId: answerModel.modelOption.id,
         ...requestedSettings,
       };
-      const hasGroundedSources =
-        agentResult.docCitations.length > 0 ||
-        agentResult.externalSources.length > 0;
+      if (agentResult.confidence) {
+        sink.citations(agentResult.docCitations, agentResult.confidence);
+        sink.verification(agentResult.verification);
+      }
       return await finishWith({
         text: agentResult.text,
-        citations: toStoredCitations(agentResult.docCitations),
-        confidence: hasGroundedSources ? CONFIDENCE_LEVELS.HIGH : null,
+        citations: agentResult.docCitations,
+        confidence: agentResult.confidence,
+        verification: agentResult.confidence ? agentResult.verification : null,
         usage,
         settleTokens: booking.billableAnswerTokens(
           totalTokens,
@@ -400,7 +402,8 @@ async function runAnswer(
         text: directReply.text,
         reasoning: directReply.reasoning,
         citations: [],
-        confidence: CONFIDENCE_LEVELS.HIGH,
+        // Nothing checks an answer read from an image.
+        confidence: CONFIDENCE_LEVELS.MEDIUM,
         usage,
         settleTokens: totalTokens,
       });

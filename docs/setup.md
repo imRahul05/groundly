@@ -39,6 +39,8 @@ Then open **[http://localhost:3000](http://localhost:3000)**.
 - **`groundly-api`** (Express 5) on port `4000`, storing uploaded raw files in a local Docker volume (`/app/uploads`).
 - **`groundly-web`** (Next.js 16) on port `3000`, proxying `/api/*` directly to the API container.
 
+All three ports are open on this machine only (`127.0.0.1`), because the sandbox has no login.
+
 ### Direct access & adding your API key
 - Docker runs in **`LOCAL_DOCKER_SANDBOX=true`** mode (strictly disabled and refused in `NODE_ENV=production` or on Vercel).
 - It skips the Google sign-in screen: the landing page at `/` sends you straight into the workspace at `/home` as `Local Evaluator` (with full Postgres RLS still enforced).

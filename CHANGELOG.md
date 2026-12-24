@@ -3,6 +3,14 @@
 All notable updates to **Groundly** are documented here, grouped by date.
 New commits and pull requests merged to `main` also appear automatically on `/updates`.
 
+## 2026-12-24
+
+### [Security] Safer links and web answers
+Groundly now opens only links you paste or that web search returns. A link found inside a document or page is shown to you instead, so hidden text in a file cannot send your data to another site. The link reader also checks the address it actually connects to, closing gaps with IPv6 addresses and changing DNS answers.
+
+### [Fixed] Honest confidence and live citations on web answers
+Answers given with web search or a link are now checked against their sources like every other answer. They are rated high only when your own documents clearly support them, and their document citations appear right away instead of after a reload.
+
 ## 2026-12-23
 
 ### [New] Reference links, live web search, and Context7 docs (#31)
