@@ -432,6 +432,7 @@ export async function runAgenticToolTurn(
               : 'No relevant web pages found.',
           status: stepCitations.length > 0 ? 'done' : 'error',
           durationMs: Date.now() - startedAt,
+          ...(result.fromCache ? { cached: true } : {}),
           subagent: {
             name: doneLabel,
             modelLabel: 'Web',
@@ -533,6 +534,7 @@ export async function runAgenticToolTurn(
           detail: `Reviewed ${result.item.title}`,
           status: 'done',
           durationMs: Date.now() - startedAt,
+          ...(result.fromCache ? { cached: true } : {}),
           subagent: {
             name: `Read ${domain}`,
             modelLabel: 'Link',

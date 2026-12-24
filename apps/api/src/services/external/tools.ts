@@ -1,10 +1,36 @@
 import { z } from 'zod';
+import { EXTERNAL_SOURCE_TYPES } from '@groundly/shared';
+import { getL2CacheEntry, setL2CacheEntry } from '../l2-cache.js';
 import { createTtlCache } from '../ttl-cache.js';
 import { lookupContext7Docs } from './docs/context7.js';
 import type { ExternalEvidenceItem } from './types.js';
 import { extractDomain } from './url-extract.js';
 import { fetchReferenceUrlWithFallback } from './url-fetch/index.js';
 import { searchWebWithFallback } from './web-search/index.js';
+
+const externalEvidenceItemSchema = z.object({
+  sourceType: z.enum([
+    EXTERNAL_SOURCE_TYPES.WEB,
+    EXTERNAL_SOURCE_TYPES.URL,
+    EXTERNAL_SOURCE_TYPES.DOCS,
+  ]),
+  title: z.string(),
+  url: z.string(),
+  domain: z.string(),
+  content: z.string(),
+  snippet: z.string(),
+  provider: z.string(),
+});
+
+const webSearchOutputSchema = z.object({
+  items: z.array(externalEvidenceItemSchema),
+  sourceKind: z.enum(['docs', 'web']).nullable(),
+});
+
+const readUrlOutputSchema = z.object({
+  item: externalEvidenceItemSchema.nullable(),
+  domain: z.string(),
+});
 
 const WEB_SEARCH_CACHE_TTL_MS = 4 * 60 * 1000;
 const URL_READ_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -158,6 +184,13 @@ export const webSearchTool = {
       return { ...cached, fromCache: true };
     }
 
+    const l2Key = `web:${cacheKey}`;
+    const l2Hit = await getL2CacheEntry(l2Key, webSearchOutputSchema);
+    if (l2Hit && l2Hit.items.length > 0) {
+      webSearchCache.set(cacheKey, l2Hit);
+      return { ...l2Hit, fromCache: true };
+    }
+
     if (input.scope === WEB_SEARCH_SCOPES.DOCS) {
       const docsResult = await lookupContext7Docs(input.query, signal);
       if (docsResult.value && docsResult.value.length > 0) {
@@ -166,6 +199,7 @@ export const webSearchTool = {
           sourceKind: 'docs',
         };
         webSearchCache.set(cacheKey, output);
+        setL2CacheEntry(l2Key, output, WEB_SEARCH_CACHE_TTL_MS);
         return output;
       }
     }
@@ -177,6 +211,7 @@ export const webSearchTool = {
         sourceKind: 'web',
       };
       webSearchCache.set(cacheKey, output);
+      setL2CacheEntry(l2Key, output, WEB_SEARCH_CACHE_TTL_MS);
       return output;
     }
 
@@ -204,6 +239,13 @@ export const readUrlTool = {
       return { ...cached, fromCache: true };
     }
 
+    const l2Key = `url:${cacheKey}`;
+    const l2Hit = await getL2CacheEntry(l2Key, readUrlOutputSchema);
+    if (l2Hit?.item) {
+      urlReadCache.set(cacheKey, l2Hit);
+      return { ...l2Hit, fromCache: true };
+    }
+
     const domain = extractDomain(input.url);
     const result = await fetchReferenceUrlWithFallback(input.url, signal);
     const output: ReadUrlToolOutput = {
@@ -212,6 +254,7 @@ export const readUrlTool = {
     };
     if (output.item) {
       urlReadCache.set(cacheKey, output);
+      setL2CacheEntry(l2Key, output, URL_READ_CACHE_TTL_MS);
     }
     return output;
   },

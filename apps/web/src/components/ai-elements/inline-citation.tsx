@@ -388,7 +388,7 @@ export function CitedMarkdown({
 
   return (
     <CitationContext value={context}>
-      <div className="font-prose max-w-none break-words text-[15px] leading-[1.75] text-foreground/95">
+      <div className="font-prose max-w-none break-words text-[15px] leading-[1.75] text-foreground">
         <ReactMarkdown
           remarkPlugins={REMARK_PLUGINS}
           disallowedElements={['img']}
