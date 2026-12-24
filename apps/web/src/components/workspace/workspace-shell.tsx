@@ -903,7 +903,7 @@ export function WorkspaceShell({
 
         {/* Chat Canvas */}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {!hasAnyLlmKey && (
+          {!vault.isLoading && !hasAnyLlmKey && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-xs">
               <div className="flex min-w-0 items-center gap-2 font-prose text-warn">
                 <ShieldAlert aria-hidden="true" className="size-4 shrink-0" />

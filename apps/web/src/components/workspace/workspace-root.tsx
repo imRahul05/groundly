@@ -24,7 +24,17 @@ export function WorkspaceRoot() {
   }, [signedOut, pathname, router]);
 
   if (!user) {
-    return <WorkspaceLoading />;
+    return signedOut ? (
+      <WorkspaceLoading
+        label="Redirecting to sign in…"
+        detail="Sign in to access your Groundly workspace"
+      />
+    ) : (
+      <WorkspaceLoading
+        label="Opening your workspace…"
+        detail="Restoring your session and chats"
+      />
+    );
   }
 
   return (
