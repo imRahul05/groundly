@@ -15,22 +15,74 @@ import {
 import type { NormalizedChatMessage } from '../services/chat-history.js';
 import {
   WEB_SEARCH_SCOPES,
+  checkExternalToolRateLimit,
+  isUrlCached,
+  isWebSearchCached,
   readUrlTool,
   webSearchTool,
 } from '../services/external/tools.js';
 import { extractDomain } from '../services/external/url-extract.js';
+import { redactSecrets } from '../lib/errors.js';
 import type { ResolvedLanguageModel } from '../services/providers.js';
 import {
   CACHE_BREAKPOINT,
   withPromptCacheKey,
 } from '../services/prompt-builder.js';
 import { searchHybridQueries, toCitations } from '../services/rag.js';
+import { createTtlCache } from '../services/ttl-cache.js';
 import type { SessionKeyOverrides } from '../services/vault.js';
 import type { AnswerSink } from './sink.js';
 
 const MAX_AGENT_STEPS = 5;
 const MAX_URL_CONTENT_CHARS = 12_000;
 const MAX_WEB_ITEM_CHARS = 2_400;
+const CONVERSATION_URL_TTL_MS = 10 * 60 * 1000;
+const MAX_CONVERSATION_URL_ENTRIES = 100;
+const MAX_URLS_PER_CONVERSATION = 3;
+const MAX_FOLLOWUP_URL_CHARS = 4_000;
+
+export interface CachedConversationUrl {
+  url: string;
+  title: string;
+  domain: string;
+  snippet: string;
+  content: string;
+}
+
+const conversationUrlCache = createTtlCache<CachedConversationUrl[]>({
+  maxEntries: MAX_CONVERSATION_URL_ENTRIES,
+  ttlMs: CONVERSATION_URL_TTL_MS,
+});
+
+function buildConversationUrlKey(userId: string, cacheScope: string): string {
+  return `${userId}:${cacheScope}`;
+}
+
+export function rememberConversationUrl(
+  userId: string,
+  cacheScope: string,
+  entry: CachedConversationUrl
+): void {
+  const key = buildConversationUrlKey(userId, cacheScope);
+  const existing = conversationUrlCache.get(key) ?? [];
+  const filtered = existing.filter((item) => item.url !== entry.url);
+  const updated = [
+    ...filtered,
+    { ...entry, content: entry.content.slice(0, MAX_FOLLOWUP_URL_CHARS) },
+  ].slice(-MAX_URLS_PER_CONVERSATION);
+  conversationUrlCache.set(key, updated);
+}
+
+export function getRecentConversationUrls(
+  userId: string,
+  cacheScope: string
+): CachedConversationUrl[] {
+  return conversationUrlCache.get(buildConversationUrlKey(userId, cacheScope)) ?? [];
+}
+
+export function clearConversationUrlCache(): void {
+  conversationUrlCache.clear();
+}
 
 export interface AgenticToolTurnParams {
   userId: string;
@@ -317,6 +369,20 @@ export async function runAgenticToolTurn(
           },
         });
 
+        if (!isWebSearchCached(query, scope)) {
+          const limit = checkExternalToolRateLimit(userId);
+          if (!limit.allowed) {
+            onTrace({
+              id: traceId,
+              label: 'Web search rate limited',
+              detail: 'Too many live web searches in the last minute.',
+              status: 'error',
+              durationMs: Date.now() - startedAt,
+            });
+            return 'Live web search rate limit reached. Answer using already-gathered evidence or ask the user to retry shortly.';
+          }
+        }
+
         const result = await webSearchTool.execute({ query, scope }, signal);
         const stepCitations: ExternalCitation[] = [];
         const formatted: string[] = [];
@@ -413,6 +479,20 @@ export async function runAgenticToolTurn(
           },
         });
 
+        if (!isUrlCached(url)) {
+          const limit = checkExternalToolRateLimit(userId);
+          if (!limit.allowed) {
+            onTrace({
+              id: traceId,
+              label: 'Link fetch rate limited',
+              detail: 'Too many live link fetches in the last minute.',
+              status: 'error',
+              durationMs: Date.now() - startedAt,
+            });
+            return 'Live link fetch rate limit reached. Answer using already-gathered evidence or ask the user to retry shortly.';
+          }
+        }
+
         const result = await readUrlTool.execute({ url }, signal);
         if (!result.item) {
           onTrace({
@@ -461,6 +541,14 @@ export async function runAgenticToolTurn(
           externalSources: [citation],
         });
 
+        rememberConversationUrl(userId, cacheScope, {
+          url: result.item.url,
+          title: result.item.title,
+          domain: result.item.domain,
+          snippet: result.item.snippet,
+          content: result.item.content,
+        });
+
         return `[${citation.label}] ${result.item.title} (${result.item.url}):\n${result.item.content.slice(0, MAX_URL_CONTENT_CHARS)}`;
       },
     });
@@ -474,10 +562,40 @@ export async function runAgenticToolTurn(
     attachedUrls,
   });
 
+  const recentUrls =
+    history.length > 0 ? getRecentConversationUrls(userId, cacheScope) : [];
+  const recentUrlContextBlock =
+    recentUrls.length > 0
+      ? [
+          '<recent_conversation_urls>',
+          'Pages already read earlier in this conversation (cite using their exact [W#] tags; only call read_url again if you need another page):',
+          ...recentUrls.map((entry) => {
+            const label = `W${++webCounter}`;
+            collectedExternalSources.push({
+              id: `url-${label}`,
+              label,
+              sourceType: 'url',
+              title: entry.title,
+              url: entry.url,
+              domain: entry.domain,
+              snippet: entry.snippet,
+              provider: 'Link',
+            });
+            seenExternalUrls.add(entry.url);
+            return `[${label}] ${entry.title} (${entry.url}):\n${entry.content}`;
+          }),
+          '</recent_conversation_urls>',
+        ].join('\n\n')
+      : null;
+
+  const combinedEvidenceBlock = [visionEvidenceBlock, recentUrlContextBlock]
+    .filter((block): block is string => Boolean(block && block.length > 0))
+    .join('\n\n');
+
   const messages = buildConversationMessages({
     history,
     userQuery,
-    visionEvidenceBlock,
+    visionEvidenceBlock: combinedEvidenceBlock || null,
     directImages,
   });
 
@@ -516,10 +634,11 @@ export async function runAgenticToolTurn(
   let text = '';
   for await (const part of stream.fullStream) {
     if (part.type === 'reasoning-delta') {
-      sink.reasoningDelta(part.text);
+      sink.reasoningDelta(redactSecrets(part.text));
     } else if (part.type === 'text-delta') {
-      text += part.text;
-      sink.answerDelta(part.text);
+      const safeDelta = redactSecrets(part.text);
+      text += safeDelta;
+      sink.answerDelta(safeDelta);
     }
   }
   sink.liveOutputDone();

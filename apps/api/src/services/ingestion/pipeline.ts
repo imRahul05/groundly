@@ -34,6 +34,8 @@ import { chunkParsedPages } from '../chunker.js';
 import { resolveEmbeddingProvider } from '../providers.js';
 import { embedChunksReusingUnchanged } from './embed-chunks.js';
 import { UserFacingError, toClientErrorMessage } from '../../lib/errors.js';
+import { invalidateUserDocumentCache } from '../../langgraph/documents.js';
+import { invalidateUserRetrievalCache } from '../rag.js';
 import { resolveProviderKey, type SessionKeyOverrides } from '../vault.js';
 import {
   generateDocumentOrientation,
@@ -269,6 +271,9 @@ export async function finalizeParsedDocumentVersion(params: {
         .where(eq(users.id, userId));
     }
   });
+
+  invalidateUserDocumentCache(userId);
+  invalidateUserRetrievalCache(userId);
 
   console.info(
     `[ingestion] indexed mode=${mode} version=${versionId} parser=${parsed.parserUsed} pages=${parsed.pageCount} chunks=${chunks.length} reusedEmbeddings=${embedResult.reusedCount} parseMs=${parseMs} embedAndOrientMs=${embedMs} totalMs=${Date.now() - startedAt}`

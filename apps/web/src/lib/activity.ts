@@ -161,7 +161,11 @@ function getRowTone(step: TraceStep): ActivityTone {
     : 'neutral';
 }
 
-function summarize(rows: ActivityRow[], documentCount: number): string {
+function summarize(
+  rows: ActivityRow[],
+  documentCount: number,
+  steps: TraceStep[]
+): string {
   const failed = rows.find((row) => row.tone === 'error');
   if (failed) return failed.label;
 
@@ -176,9 +180,35 @@ function summarize(rows: ActivityRow[], documentCount: number): string {
   );
   if (unanswered) return unanswered.label;
 
-  return documentCount > 0
-    ? `Read ${pluralize(documentCount, 'document')}`
-    : 'Searched your documents';
+  if (documentCount > 0) {
+    return `Read ${pluralize(documentCount, 'document')}`;
+  }
+
+  const searchedDocs = steps.some(
+    (step) => step.id === 'retrieve' || step.id.startsWith('doc-search-')
+  );
+  if (searchedDocs) {
+    return 'Searched your documents';
+  }
+
+  const linkCount = steps.filter(
+    (step) => step.id.startsWith('read-url-') && step.status === 'done'
+  ).length;
+  const webSearchCount = steps.filter(
+    (step) => step.id.startsWith('web-search-') && step.status === 'done'
+  ).length;
+
+  if (linkCount > 0 && webSearchCount > 0) {
+    return `Checked the web & ${pluralize(linkCount, 'link')}`;
+  }
+  if (linkCount > 0) {
+    return `Read ${pluralize(linkCount, 'link')}`;
+  }
+  if (webSearchCount > 0) {
+    return 'Checked the web';
+  }
+
+  return 'Thought it through';
 }
 
 export function buildActivity({
@@ -240,7 +270,9 @@ export function buildActivity({
     (step) => step.id === 'vision' && step.status === 'running'
   );
   const runningExternal = allSteps.find(
-    (step) => step.id === 'external-search' && step.status === 'running'
+    (step) =>
+      (step.id === 'external-search' || Boolean(step.subagent)) &&
+      step.status === 'running'
   );
   const activeRow = rows.findLast((row) => row.isActive);
   // Not the "document 5 of 14" label: screen readers hear one message for the
@@ -273,7 +305,7 @@ export function buildActivity({
 
   const totalMs = rows.reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
   return {
-    headline: summarize(rows, documentCount),
+    headline: summarize(rows, documentCount, allSteps),
     stage,
     tone: rows.some((row) => row.tone === 'error') ? 'error' : 'neutral',
     rows,

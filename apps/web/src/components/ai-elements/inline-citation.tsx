@@ -40,6 +40,19 @@ interface ElementWithChildrenProps {
   children?: ReactNode;
 }
 
+function formatBareUrlLabel(href: string): string {
+  try {
+    const parsed = new URL(href);
+    const host = parsed.hostname.replace(/^www\./i, '');
+    const path =
+      parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/$/, '');
+    const compact = `${host}${path}`;
+    return compact.length > 36 ? `${compact.slice(0, 33)}…` : compact;
+  } catch {
+    return href;
+  }
+}
+
 function isSafeHttpUrl(href: string | undefined): href is string {
   if (!href) return false;
   try {
@@ -285,7 +298,15 @@ const MARKDOWN_COMPONENTS: Components = {
     </h4>
   ),
   a: ({ href, children }) => {
-    const enhanced = <Cited>{children}</Cited>;
+    const isBareUrlText =
+      typeof children === 'string' &&
+      href !== undefined &&
+      children.trim().replace(/\/$/, '') === href.trim().replace(/\/$/, '');
+    const enhanced = isBareUrlText ? (
+      formatBareUrlLabel(href)
+    ) : (
+      <Cited>{children}</Cited>
+    );
     if (!isSafeHttpUrl(href)) {
       return <span>{enhanced}</span>;
     }
@@ -294,6 +315,7 @@ const MARKDOWN_COMPONENTS: Components = {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
+        title={isBareUrlText ? href : undefined}
         className="inline-flex items-baseline gap-0.5 rounded-[3px] px-0.5 -mx-0.5 font-medium text-blue-600 underline decoration-blue-600/45 underline-offset-[3px] transition-colors hover:bg-blue-500/10 hover:text-blue-700 hover:decoration-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 dark:text-blue-400 dark:decoration-blue-400/45 dark:hover:text-blue-300 dark:hover:decoration-blue-400"
       >
         <span>{enhanced}</span>
@@ -309,14 +331,14 @@ const MARKDOWN_COMPONENTS: Components = {
   // is sticky with an opaque fill so it stays in view while scrolling.
   td: ({ children }) => (
     <td className="border border-border/70 px-3 py-2 group align-top text-[13px] leading-snug first:sticky first:left-0 first:z-[1] first:bg-card first:shadow-[inset_-1px_0_0_var(--border)]">
-      <div className="max-w-52 min-w-24 wrap-break-word group-first:max-w-36">
+      <div className="max-w-72 min-w-24 wrap-break-word group-first:max-w-44">
         <Cited>{children}</Cited>
       </div>
     </td>
   ),
   th: ({ children }) => (
     <th className="border border-border/70 bg-muted px-3 py-2 text-left group align-bottom text-[12.5px] font-semibold text-foreground first:sticky first:left-0 first:z-[1] first:shadow-[inset_-1px_0_0_var(--border)]">
-      <div className="max-w-52 min-w-20 wrap-break-word group-first:max-w-36">
+      <div className="max-w-72 min-w-20 wrap-break-word group-first:max-w-44">
         <Cited>{children}</Cited>
       </div>
     </th>

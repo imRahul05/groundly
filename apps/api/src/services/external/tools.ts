@@ -9,6 +9,8 @@ import { searchWebWithFallback } from './web-search/index.js';
 const WEB_SEARCH_CACHE_TTL_MS = 4 * 60 * 1000;
 const URL_READ_CACHE_TTL_MS = 10 * 60 * 1000;
 const EXTERNAL_CACHE_MAX_ENTRIES = 200;
+const EXTERNAL_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const EXTERNAL_RATE_LIMIT_MAX_CALLS = 20;
 
 const webSearchCache = createTtlCache<WebSearchToolOutput>({
   maxEntries: EXTERNAL_CACHE_MAX_ENTRIES,
@@ -19,6 +21,61 @@ const urlReadCache = createTtlCache<ReadUrlToolOutput>({
   maxEntries: EXTERNAL_CACHE_MAX_ENTRIES,
   ttlMs: URL_READ_CACHE_TTL_MS,
 });
+
+const externalCallTimestamps = new Map<string, number[]>();
+
+export interface RateLimitCheckResult {
+  allowed: boolean;
+  retryAfterMs: number;
+}
+
+/**
+ * Per-user sliding-window rate limiter for uncached external web/URL fetches
+ * (20 calls / 60s). Cached hits do not consume quota.
+ */
+export function checkExternalToolRateLimit(
+  userId: string,
+  now = Date.now(),
+  maxCalls = EXTERNAL_RATE_LIMIT_MAX_CALLS
+): RateLimitCheckResult {
+  const cutoff = now - EXTERNAL_RATE_LIMIT_WINDOW_MS;
+  const recent = (externalCallTimestamps.get(userId) ?? []).filter(
+    (ts) => ts > cutoff
+  );
+  if (recent.length >= maxCalls) {
+    externalCallTimestamps.set(userId, recent);
+    const oldest = recent[0] ?? now;
+    return {
+      allowed: false,
+      retryAfterMs: Math.max(1_000, oldest + EXTERNAL_RATE_LIMIT_WINDOW_MS - now),
+    };
+  }
+  recent.push(now);
+  externalCallTimestamps.set(userId, recent);
+  // Cap map size to prevent unbounded memory growth under churn.
+  if (externalCallTimestamps.size > 5_000) {
+    const oldestUser = externalCallTimestamps.keys().next().value;
+    if (oldestUser !== undefined) {
+      externalCallTimestamps.delete(oldestUser);
+    }
+  }
+  return { allowed: true, retryAfterMs: 0 };
+}
+
+/** Clears per-user external tool rate-limit windows (useful in tests). */
+export function clearExternalToolRateLimits(): void {
+  externalCallTimestamps.clear();
+}
+
+/** Returns true when a normalized URL is already warm in the read_url cache. */
+export function isUrlCached(rawUrl: string): boolean {
+  return urlReadCache.get(normalizeUrlCacheKey(rawUrl)) !== undefined;
+}
+
+/** Returns true when a normalized web_search query is already warm in cache. */
+export function isWebSearchCached(query: string, scope: WebSearchScope): boolean {
+  return webSearchCache.get(buildWebSearchCacheKey(query, scope)) !== undefined;
+}
 
 function buildWebSearchCacheKey(query: string, scope: WebSearchScope): string {
   const normalized = query
