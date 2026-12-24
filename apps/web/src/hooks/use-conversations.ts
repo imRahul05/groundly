@@ -11,7 +11,8 @@ import {
 } from '@/lib/api/conversations.api';
 
 export const CONVERSATIONS_QUERY_KEY = ['conversations'] as const;
-export const CONVERSATION_MESSAGES_STALE_MS = 5 * 60_000;
+export const CONVERSATION_MESSAGES_STALE_MS = 15 * 60_000;
+export const CONVERSATION_MESSAGES_GC_MS = 30 * 60_000;
 
 export function conversationMessagesQueryKey(conversationId: string) {
   return ['conversations', conversationId, 'messages'] as const;
@@ -60,7 +61,19 @@ export function useConversations(isAuthenticated: boolean) {
         queryKey: conversationMessagesQueryKey(conversationId),
         queryFn: () => fetchConversationMessages(conversationId),
         staleTime: CONVERSATION_MESSAGES_STALE_MS,
+        gcTime: CONVERSATION_MESSAGES_GC_MS,
       });
+    },
+    [queryClient]
+  );
+
+  const getCachedConversationMessages = useCallback(
+    (conversationId: string): PersistedMessage[] | null => {
+      return (
+        queryClient.getQueryData<PersistedMessage[]>(
+          conversationMessagesQueryKey(conversationId)
+        ) ?? null
+      );
     },
     [queryClient]
   );
@@ -93,6 +106,7 @@ export function useConversations(isAuthenticated: boolean) {
     deleteConversationMutation,
     rewindMutation,
     loadConversationMessages,
+    getCachedConversationMessages,
     hasFreshConversationCache,
     invalidateConversationMessages,
   };
@@ -106,5 +120,6 @@ export function useConversationMessages(conversationId: string | null) {
     queryFn: () => fetchConversationMessages(conversationId!),
     enabled: Boolean(conversationId),
     staleTime: CONVERSATION_MESSAGES_STALE_MS,
+    gcTime: CONVERSATION_MESSAGES_GC_MS,
   });
 }

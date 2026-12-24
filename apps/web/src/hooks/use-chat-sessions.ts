@@ -36,6 +36,8 @@ interface ChatSessionManager {
   stopAndRemoveSession: (convId: string) => void;
 }
 
+const MAX_CACHED_IDLE_SESSIONS = 20;
+
 function isChatBusy(session: Chat<GroundlyUIMessage>): boolean {
   return session.status === 'submitted' || session.status === 'streaming';
 }
@@ -61,10 +63,7 @@ function createChatSessionManager(): ChatSessionManager {
     onStreamingChange(next);
   }
 
-  function cleanupIfIdleBackground(session: Chat<GroundlyUIMessage>): void {
-    if (session === activeChat || isChatBusy(session)) {
-      return;
-    }
+  function disposeSession(session: Chat<GroundlyUIMessage>): void {
     const convId = convIdBySession.get(session);
     if (convId && sessionsByConvId.get(convId) === session) {
       sessionsByConvId.delete(convId);
@@ -75,6 +74,39 @@ function createChatSessionManager(): ChatSessionManager {
       unsub();
       unsubBySession.delete(session);
     }
+  }
+
+  function evictExcessIdleSessions(): void {
+    const idleSessions: Chat<GroundlyUIMessage>[] = [];
+    for (const session of sessionsByConvId.values()) {
+      if (session !== activeChat && !isChatBusy(session)) {
+        idleSessions.push(session);
+      }
+    }
+    const excess = idleSessions.length - MAX_CACHED_IDLE_SESSIONS;
+    for (let i = 0; i < excess; i += 1) {
+      const oldest = idleSessions[i];
+      if (oldest) {
+        disposeSession(oldest);
+      }
+    }
+  }
+
+  function cleanupIfIdleBackground(session: Chat<GroundlyUIMessage>): void {
+    if (session === activeChat || isChatBusy(session)) {
+      return;
+    }
+    const convId = convIdBySession.get(session);
+    // Empty/unsaved draft sessions can be discarded immediately; persisted
+    // conversations stay warm in LRU memory for instant 0ms switching.
+    if (!convId || session.messages.length === 0) {
+      disposeSession(session);
+      return;
+    }
+    // Promote to most-recently-used in the Map insertion order.
+    sessionsByConvId.delete(convId);
+    sessionsByConvId.set(convId, session);
+    evictExcessIdleSessions();
   }
 
   function buildSession(
@@ -147,6 +179,9 @@ function createChatSessionManager(): ChatSessionManager {
     openOrReuseSession(convId) {
       const existing = sessionsByConvId.get(convId);
       if (existing && (isChatBusy(existing) || existing.messages.length > 0)) {
+        // Promote to most-recently-used.
+        sessionsByConvId.delete(convId);
+        sessionsByConvId.set(convId, existing);
         setActive(existing);
         return { session: existing, isLiveInMemory: true };
       }

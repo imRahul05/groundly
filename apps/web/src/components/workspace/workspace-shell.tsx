@@ -645,7 +645,16 @@ export function WorkspaceShell({
     const requestId = ++activeLoadRequestRef.current;
     pendingLoadIdRef.current = convId;
     setFailedConversationId(null);
-    if (!convs.hasFreshConversationCache(convId)) {
+    const cachedPersisted = convs.getCachedConversationMessages(convId);
+    if (cachedPersisted && cachedPersisted.length > 0) {
+      // Stale-while-revalidate: render cached messages immediately with zero spinner.
+      activeConversationIdRef.current = convId;
+      setActiveConversationId(convId);
+      setChatUrl(convId, historyMode);
+      setLastFailedPrompt(null);
+      session.messages = mapPersistedToUiMessages(cachedPersisted);
+      setLoadingConversationId(null);
+    } else if (!convs.hasFreshConversationCache(convId)) {
       setLoadingConversationId(convId);
     }
 
