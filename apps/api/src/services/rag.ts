@@ -25,6 +25,7 @@ import {
   type TenantMeta,
 } from './tenant-meta.js';
 import { createTtlCache } from './ttl-cache.js';
+import { escapeUntrustedContent, sanitizeXmlAttribute } from './untrusted-text.js';
 import type { SessionKeyOverrides } from './vault.js';
 import {
   buildScopedDocumentFilterSql,
@@ -34,6 +35,8 @@ import {
   normalizeVersionIds,
   resolveScopeBucketKey,
 } from './version-scope.js';
+
+export { escapeUntrustedContent };
 
 export interface HybridCandidate {
   chunkId: string;
@@ -868,31 +871,6 @@ export function applyTokenBudget(
   return selectDiverseCandidates(candidates, maxChunks, maxTokens);
 }
 
-function sanitizeXmlAttribute(value: string | number): string {
-  return String(value)
-    .replace(/[\r\n<>]/g, ' ')
-    .replace(/"/g, "'")
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function escapeUntrustedContent(content: string, tagPrefix?: string): string {
-  let escaped = content
-    .replace(/<\/untrusted_document_chunk\s*>/gi, '&lt;/untrusted_document_chunk&gt;')
-    // Opening tags too: otherwise a document could fake a passage of its own.
-    .replace(/<(\s*\/?\s*untrusted_)/gi, '&lt;$1');
-
-  if (tagPrefix && !tagPrefix.toLowerCase().startsWith('untrusted_')) {
-    const safePrefix = tagPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    escaped = escaped.replace(
-      new RegExp(`<\\/${safePrefix}`, 'gi'),
-      `&lt;/${tagPrefix}`
-    );
-  }
-
-  return escaped;
-}
-
 export function buildSafeUntrustedBlock(
   tagPrefix: string,
   content: string,
@@ -1174,11 +1152,30 @@ function isDerivedFigure(
     });
 }
 
+/** Text of a web page or search result the answer may cite as `[W1]` or `[D1]`. */
+export interface ExternalEvidenceText {
+  label: string;
+  content: string;
+}
+
+const EXTERNAL_LABEL_REGEX = /\[[WD]\d+\]/g;
+
+/** The web citation labels used in an answer, without brackets. */
+export function findExternalLabels(answerText: string): Set<string> {
+  return new Set(
+    (answerText.match(EXTERNAL_LABEL_REGEX) ?? []).map((label) => label.slice(1, -1))
+  );
+}
+
 export function verifyGroundedAnswer(
   rawAnswerText: string,
-  citations: CitationItem[]
+  citations: CitationItem[],
+  externalEvidence: readonly ExternalEvidenceText[] = []
 ): CitationVerification {
-  const answerText = stripChartHints(rawAnswerText);
+  const labelled = stripChartHints(rawAnswerText);
+  const citedLabels = findExternalLabels(labelled);
+  const citedExternal = externalEvidence.filter((e) => citedLabels.has(e.label));
+  const answerText = labelled.replace(EXTERNAL_LABEL_REGEX, '');
   const validSet = new Set<number>();
   const invalidSet = new Set<number>();
 
@@ -1204,9 +1201,10 @@ export function verifyGroundedAnswer(
   const citedIndices = Array.from(validSet).sort((a, b) => a - b);
   const invalidIndices = Array.from(invalidSet).sort((a, b) => a - b);
 
+  const hasCitedSource = citedIndices.length > 0 || citedExternal.length > 0;
   const wasSelfAbstained = isAbstentionAnswer(
-    answerText,
-    citedIndices.length > 0
+    citedExternal.length > 0 ? labelled.replace(EXTERNAL_LABEL_REGEX, '[1]') : answerText,
+    hasCitedSource
   );
 
   // Strip inline citations and leading Markdown ordered-list markers before scanning for factual numbers
@@ -1226,13 +1224,12 @@ export function verifyGroundedAnswer(
     }
   }
 
-  const verificationCitations =
-    citedIndices.length > 0
-      ? citations.filter((c) => validSet.has(c.index))
-      : citations;
+  const verificationSources = hasCitedSource
+    ? [...citations.filter((c) => validSet.has(c.index)), ...citedExternal]
+    : [...citations, ...externalEvidence];
 
-  const corpusNoCommas = verificationCitations
-    .map((c) => c.content)
+  const corpusNoCommas = verificationSources
+    .map((source) => source.content)
     .join('\n')
     .toLowerCase()
     .replace(/(\d),(?=\d)/g, '$1');
@@ -1251,7 +1248,7 @@ export function verifyGroundedAnswer(
   const hasUncitedFactualClaims =
     !wasSelfAbstained &&
     answerText.trim().length > 80 &&
-    citedIndices.length === 0 &&
+    !hasCitedSource &&
     (numericTotal > 0 || FACTUAL_CLAIM_MARKER_REGEX.test(answerText));
 
   return {

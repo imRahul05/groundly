@@ -80,7 +80,6 @@ Groundly is a `pnpm` TypeScript monorepo: Next.js 16 + Tailwind v4 + TanStack Qu
 ## What I Chose Not to Build (and Why)
 
 - **Redis / BullMQ worker cluster:** Push webhooks, Postgres status transitions, and a lightweight reconciler handle async parsing cleanly without operating extra infrastructure for v1.
-- **Separate cross-encoder reranker:** Hybrid `pgvector` + `tsvector` RRF already handles policy codes, numbers, and tables well without adding latency or another external API dependency.
 - **A screen for long jobs:** The API can read up to 200 documents in a job that pauses for approval and resumes after a restart (`/api/jobs`). The chat covers up to 25 documents per question, and there is no job screen yet.
 - **Team workspaces & shared folders:** The core promise is strict privacy (*"nobody else should ever see my documents"*), so airtight single-tenant RLS came before collaboration features.
 - **PDF bounding-box highlights:** Rendering the exact page number, section heading, and verbatim passage/table works consistently across PDF, DOCX, CSV, and Markdown without brittle coordinate mapping.
@@ -89,7 +88,7 @@ Groundly is a `pnpm` TypeScript monorepo: Next.js 16 + Tailwind v4 + TanStack Qu
 
 ## Biggest Risks I See
 
-1. **Indirect prompt injection from third-party files:** Random-nonce XML delimiters, zero tool permissions, and post-generation checks reduce the risk, but prompt injection in RAG is still an active cat-and-mouse problem.
+1. **Indirect prompt injection from third-party files:** Random-nonce XML delimiters and post-generation checks reduce the risk. With web search on, the model can also search and open links, but only links the user pasted or web search returned, never one found inside a document. Search queries themselves still go to the search provider, and prompt injection in RAG is still an active cat-and-mouse problem.
 2. **Mixing embedding providers in one workspace:** Comparing Gemini and OpenAI embeddings in the same corpus degrades similarity scores. Groundly locks active embeddings to the tenant's active provider, so switching embedding providers later requires re-indexing.
 3. **Scanned PDFs without OCR credits:** If a user's LlamaParse credits run out and they don't add their own key, uploads fall back to local `unpdf`, which works well for digital PDFs but degrades on image-only scans.
 4. **Heavy serverless burst traffic:** Presigned S3 uploads and webhooks remove most Vercel bottlenecks, but extreme bursts of simultaneous multi-hundred-page embedding jobs would eventually warrant moving indexing to a dedicated worker queue.
