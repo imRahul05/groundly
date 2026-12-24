@@ -10,6 +10,7 @@ import {
   Loader2Icon,
   SearchIcon,
   WrenchIcon,
+  ZapIcon,
 } from 'lucide-react';
 import type { TraceStep } from '@groundly/shared';
 import { Badge } from '@/components/ui/badge';
@@ -97,6 +98,15 @@ export function SubagentRuns({ steps }: SubagentRunsProps) {
                     <TraceDescription>
                       {formatDuration(step.durationMs)}
                     </TraceDescription>
+                  )}
+                  {step.cached && step.status === 'done' && (
+                    <Badge
+                      variant="secondary"
+                      className="h-5 gap-1 border border-emerald-500/30 bg-emerald-500/10 px-1.5 font-mono text-[10px] font-medium text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300"
+                    >
+                      <ZapIcon className="size-2.5" aria-hidden="true" />
+                      Cached
+                    </Badge>
                   )}
                 </TraceLine>
               </TraceCollapsibleTrigger>

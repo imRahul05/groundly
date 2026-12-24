@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import type { Element, ElementContent } from 'hast';
-import { ChartColumn, Table2 } from 'lucide-react';
+import { ChartColumn, Check, Copy, Table2 } from 'lucide-react';
 import { buildChartSpec, parseChartHint } from '@groundly/shared';
 import { CHART_HINT_ATTRIBUTE } from '@/lib/remark-chart-hints';
 import { cn } from '@/lib/utils';
@@ -45,6 +45,18 @@ function readTable(table: Element): string[][] {
   return findElements(table, ['tr']).map((row) =>
     findElements(row, ['th', 'td']).map(getText)
   );
+}
+
+function escapeCsvCell(value: string): string {
+  const cleaned = value.replace(/\s+/g, ' ').trim();
+  if (/[",\n]/.test(cleaned)) {
+    return `"${cleaned.replace(/"/g, '""')}"`;
+  }
+  return cleaned;
+}
+
+function toCsv(rows: string[][]): string {
+  return rows.map((row) => row.map(escapeCsvCell).join(',')).join('\n');
 }
 
 /**
@@ -112,11 +124,13 @@ export function AnswerTable({
   children,
 }: AnswerTableProps) {
   const [chosenView, setChosenView] = useState<View | null>(null);
+  const [isCopied, setIsCopied] = useState(false);
 
-  const { spec, isSuggested, sources } = useMemo(() => {
+  const { spec, isSuggested, sources, csvText } = useMemo(() => {
     const hintText = node?.properties[CHART_HINT_ATTRIBUTE];
     const hint = typeof hintText === 'string' ? parseChartHint(hintText) : null;
-    const [headers = [], ...rows] = node ? readTable(node) : [];
+    const allRows = node ? readTable(node) : [];
+    const [headers = [], ...rows] = allRows;
     const suggested = hint ? buildChartSpec(headers, rows, hint) : null;
     const marks = [headers, ...rows].flat().join(' ').match(/\[\d+\]/g) ?? [];
     return {
@@ -124,12 +138,52 @@ export function AnswerTable({
         suggested ?? (isStreaming ? null : buildChartSpec(headers, rows, null)),
       isSuggested: suggested !== null,
       sources: Array.from(new Set(marks)).join(''),
+      csvText: allRows.length > 0 ? toCsv(allRows) : '',
     };
   }, [node, isStreaming]);
 
+  const handleCopyCsv = useCallback(() => {
+    if (!csvText || typeof navigator === 'undefined' || !navigator.clipboard) {
+      return;
+    }
+    void navigator.clipboard.writeText(csvText).then(() => {
+      setIsCopied(true);
+      window.setTimeout(() => setIsCopied(false), 1800);
+    });
+  }, [csvText]);
+
+  const copyButton =
+    !isStreaming && csvText ? (
+      <button
+        type="button"
+        onClick={handleCopyCsv}
+        aria-label="Copy table as CSV"
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground outline-none transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {isCopied ? (
+          <>
+            <Check className="size-3.5 text-emerald-500" aria-hidden="true" />
+            <span>Copied CSV</span>
+          </>
+        ) : (
+          <>
+            <Copy className="size-3.5" aria-hidden="true" />
+            <span>Copy CSV</span>
+          </>
+        )}
+      </button>
+    ) : null;
+
   const table = <ScrollableTable>{children}</ScrollableTable>;
   if (!spec) {
-    return <div className="my-4">{table}</div>;
+    return (
+      <div className="my-4">
+        {copyButton && (
+          <div className="mb-1.5 flex justify-end">{copyButton}</div>
+        )}
+        {table}
+      </div>
+    );
   }
 
   const view = chosenView ?? (isSuggested ? VIEWS.CHART : VIEWS.TABLE);
@@ -140,8 +194,9 @@ export function AnswerTable({
       <div
         role="group"
         aria-label="Show data as"
-        className="mb-2 flex justify-end gap-0.5"
+        className="mb-2 flex items-center justify-end gap-0.5"
       >
+        {copyButton}
         {VIEW_OPTIONS.map(({ view: option, label, Icon }) => (
           <button
             key={option}

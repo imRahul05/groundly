@@ -22,8 +22,22 @@ export function LoginRoute() {
     }
   }, [user, router]);
 
-  if (isLoading || user) {
-    return <WorkspaceLoading />;
+  if (user) {
+    return (
+      <WorkspaceLoading
+        label="Signing you in…"
+        detail="Taking you to your workspace"
+      />
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <WorkspaceLoading
+        label="Checking your session…"
+        detail="Verifying your Groundly account"
+      />
+    );
   }
 
   return (

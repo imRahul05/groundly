@@ -5,7 +5,50 @@ import type { ExternalEvidenceItem } from './types.js';
 const URL_IN_TEXT_RE = /https?:\/\/[^\s<>()[\]"'`]+/gi;
 const TRAILING_PUNCT_RE = /[.,;:!?)]+$/;
 
-/** Extracts unique http(s) URLs pasted directly inside a user's prompt. */
+function isPrivateOrInternalHostname(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '::' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+  if (
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('fe80:') ||
+    host.startsWith('::ffff:127.') ||
+    host.startsWith('::ffff:10.') ||
+    host.startsWith('::ffff:169.254.') ||
+    host.startsWith('::ffff:192.168.')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Extracts unique public http(s) URLs pasted directly inside a user's prompt. */
 export function extractUrlsFromText(text: string, maxUrls = 4): string[] {
   const matches = text.match(URL_IN_TEXT_RE) ?? [];
   const seen = new Set<string>();
@@ -16,6 +59,7 @@ export function extractUrlsFromText(text: string, maxUrls = 4): string[] {
     try {
       const parsed = new URL(cleaned);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      if (isPrivateOrInternalHostname(parsed.hostname)) continue;
       const normalized = parsed.toString();
       if (seen.has(normalized)) continue;
       seen.add(normalized);

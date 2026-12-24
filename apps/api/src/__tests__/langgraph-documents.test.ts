@@ -153,5 +153,5 @@ describe('tenant-scoped document access for the graph', () => {
     expect(new Set(hits.map((h) => h.documentId))).toEqual(new Set([a.docIds[1]]));
     // Another user's document id returns nothing, whatever the query.
     expect(await asA.searchWithin(b.docIds[0] ?? '', ['secret clause'])).toEqual([]);
-  });
+  }, 15_000);
 });

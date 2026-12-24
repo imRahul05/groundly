@@ -24,6 +24,7 @@ import {
   loadTenantMeta,
   type TenantMeta,
 } from './tenant-meta.js';
+import { createTtlCache } from './ttl-cache.js';
 import type { SessionKeyOverrides } from './vault.js';
 import {
   buildScopedDocumentFilterSql,
@@ -2373,6 +2374,45 @@ export interface PlainHybridSearchOutput {
   confidence: ConfidenceLevel;
 }
 
+const HYBRID_SEARCH_CACHE_TTL_MS = 30 * 1000;
+const HYBRID_SEARCH_CACHE_MAX_ENTRIES = 200;
+
+const hybridSearchCache = createTtlCache<PlainHybridSearchOutput>({
+  maxEntries: HYBRID_SEARCH_CACHE_MAX_ENTRIES,
+  ttlMs: HYBRID_SEARCH_CACHE_TTL_MS,
+});
+
+/** Evicts cached hybrid retrieval results for a user after document mutations. */
+export function invalidateUserRetrievalCache(userId: string): void {
+  hybridSearchCache.deleteByPrefix(`${userId}:`);
+}
+
+/** Clears all cached hybrid retrieval results (useful in tests). */
+export function clearHybridSearchCache(): void {
+  hybridSearchCache.clear();
+}
+
+function buildHybridSearchCacheKey(params: {
+  userId: string;
+  queries: readonly string[];
+  documentIds?: readonly string[];
+  versionIds?: readonly string[];
+  topPerQuery: number;
+}): string {
+  const docs = [...(params.documentIds ?? [])].sort().join(',');
+  const vers = [...(params.versionIds ?? [])].sort().join(',');
+  const normalizedQueries = params.queries
+    .map((q) =>
+      q
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s./:-]+/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    )
+    .join('\0');
+  return `${params.userId}:${params.topPerQuery}:${docs}:${vers}:${normalizedQueries}`;
+}
+
 /**
  * Hybrid search (semantic + keyword + RRF) for several queries, with none of
  * the selection steps of `retrieveGroundedContext`: no pinning, section
@@ -2392,6 +2432,22 @@ export async function searchHybridQueries(params: {
   const topPerQuery = params.topPerQuery ?? FOCUSED_MAX_CHUNKS;
   const queries = params.queries.filter((q) => q.trim().length > 0);
   const normalizedVersionIds = normalizeVersionIds(versionIds);
+  const cacheKey =
+    queries.length > 0
+      ? buildHybridSearchCacheKey({
+          userId,
+          queries,
+          documentIds,
+          versionIds: normalizedVersionIds,
+          topPerQuery,
+        })
+      : null;
+  if (cacheKey) {
+    const cached = hybridSearchCache.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+  }
   const versionClause = buildVersionFilterSql(normalizedVersionIds);
   const docFilterClause = buildScopedDocumentFilterSql(
     documentIds,
@@ -2437,10 +2493,14 @@ export async function searchHybridQueries(params: {
   });
 
   const gate = evaluateAbstention(perQuery.flat(), embedded.provider);
-  return {
+  const output: PlainHybridSearchOutput = {
     perQuery,
     activeDocumentCount: tenantMeta.activeDocumentCount,
     shouldAbstain: gate.shouldAbstain,
     confidence: gate.confidence,
   };
+  if (cacheKey) {
+    hybridSearchCache.set(cacheKey, output);
+  }
+  return output;
 }

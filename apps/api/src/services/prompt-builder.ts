@@ -10,7 +10,7 @@ type ProviderOptions = ResolvedLanguageModel['providerOptions'];
  * Marks the end of a prefix Anthropic should cache. OpenAI and Google cache
  * shared prefixes on their own, so for them only the ordering matters.
  */
-const CACHE_BREAKPOINT = {
+export const CACHE_BREAKPOINT = {
   anthropic: { cacheControl: { type: 'ephemeral' } },
 } satisfies ProviderOptions;
 

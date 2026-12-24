@@ -437,6 +437,8 @@ export const traceStepSchema = z.object({
   subagent: traceSubagentSchema.optional(),
   /** External web, URL, or Context7 doc sources retrieved in this step. */
   externalSources: z.array(externalCitationSchema).optional(),
+  /** True when this tool step was served from a warm cache hit. */
+  cached: z.boolean().optional(),
 });
 
 export const scopedVersionRefSchema = z.object({
