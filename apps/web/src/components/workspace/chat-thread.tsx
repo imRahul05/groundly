@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { CitationItem, DocumentItem } from '@groundly/shared';
 import { Activity } from '@/components/ai-elements/activity';
 import { getAskNextSuggestions } from '@/lib/ask-next';
@@ -65,6 +65,26 @@ export function ChatThread({
 }: ChatThreadProps) {
   const [expandedCitationIds, setExpandedCitationIds] = useState<string[]>([]);
   const [expandedUncitedIds, setExpandedUncitedIds] = useState<string[]>([]);
+
+  // Stable callbacks, so a keystroke or a new word re-renders only what changed.
+  const latest = useRef({ onSelectCitation, onRegenerate, onRestoreCheckpoint });
+  useEffect(() => {
+    latest.current = { onSelectCitation, onRegenerate, onRestoreCheckpoint };
+  });
+  const actions = useMemo(
+    () => ({
+      onToggleCitations: (id: string) =>
+        setExpandedCitationIds((prev) => toggled(prev, id)),
+      onToggleUncited: (id: string) =>
+        setExpandedUncitedIds((prev) => toggled(prev, id)),
+      onSelectCitation: (citation: CitationItem) =>
+        latest.current.onSelectCitation(citation),
+      onRegenerate: (index: number) => latest.current.onRegenerate(index),
+      onRestoreCheckpoint: (targetId: string, uiMessageId: string) =>
+        latest.current.onRestoreCheckpoint(targetId, uiMessageId),
+    }),
+    []
+  );
 
   /** Label of the new model, by id of the first answer it gave. */
   const modelSwitches = useMemo(() => {
@@ -136,11 +156,7 @@ export function ChatThread({
           isCitationsExpanded={expandedCitationIds.includes(msg.id)}
           isUncitedExpanded={expandedUncitedIds.includes(msg.id)}
           isRewindPending={isRewindPending}
-          onToggleCitations={(id) => setExpandedCitationIds((prev) => toggled(prev, id))}
-          onToggleUncited={(id) => setExpandedUncitedIds((prev) => toggled(prev, id))}
-          onSelectCitation={onSelectCitation}
-          onRegenerate={onRegenerate}
-          onRestoreCheckpoint={onRestoreCheckpoint}
+          {...actions}
         />
       ))}
       {isStreaming && messages.at(-1)?.role === 'user' && (

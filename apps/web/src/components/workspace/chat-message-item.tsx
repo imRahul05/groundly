@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -51,7 +52,7 @@ interface ChatMessageItemProps {
  * Renders one chat turn: the user's prompt, or the assistant's answer with
  * its activity, citations, verification badges and actions.
  */
-export function ChatMessageItem({
+export const ChatMessageItem = memo(function ChatMessageItem({
   msg,
   index,
   switchedToModel,
@@ -349,4 +350,4 @@ export function ChatMessageItem({
       )}
     </div>
   );
-}
+});
